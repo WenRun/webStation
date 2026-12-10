@@ -5,6 +5,7 @@ const LEGACY_COLUMNS = 12;
 const LEGACY_ROWS_PER_GROUP = 24;
 const MAX_ROWS = 100 * LEGACY_ROWS_PER_GROUP;
 const STYLES = StationComponents.styles;
+const NETWORK_MODES = new Set(['auto', 'lan', 'wan']);
 const sampleLinks = [
   { id: 'nas', name: '家用 NAS', note: '文件与家庭备份', lan: 'https://nas.home.example.com', wan: 'https://nas.example.com', icon: 'drive' },
   { id: 'photos', name: '家庭相册', note: '照片与日常回忆', lan: '', wan: 'https://photos.example.com', icon: 'image' },
@@ -81,7 +82,7 @@ function workspaceFor(name) {
   const allowedPublic = Station.isPublishingWorkspace(name);
   const cards = (Array.isArray(savedCards) ? savedCards : legacyCards(data)).map(({ group, ...card }) => ({ ...card, public: allowedPublic && card.public === true }));
   return {
-    network: 'auto', ...saved, columns: COLUMNS, cards, published, draft,
+    ...saved, network: NETWORK_MODES.has(saved.network) ? saved.network : 'auto', columns: COLUMNS, cards, published, draft,
   };
 }
 function onlyPublicCard(card) {
@@ -175,8 +176,19 @@ function renderHome() {
 function renderHomeShell() {
   $('private-actions').hidden = guestHome;
   $('visitor-login').hidden = !guestHome;
-  $('network-mode').hidden = guestHome;
-  $('network-mode').value = state.network;
+  const networkMenu = $('network-mode');
+  networkMenu.hidden = guestHome;
+  if (!guestHome) {
+    const trigger = networkMenu.querySelector('summary');
+    networkMenu.querySelectorAll('[data-network-mode]').forEach(option => {
+      const active = option.dataset.networkMode === state.network;
+      option.setAttribute('aria-pressed', String(active));
+      if (active) {
+        trigger.textContent = option.textContent;
+        trigger.setAttribute('aria-label', `网络模式：${option.textContent}`);
+      }
+    });
+  }
   $('actual-network').textContent = selectedMode() === 'lan' ? '内网' : '外网';
   if (guestHome && Station.user) {
     $('visitor-login').href = 'index.html';
@@ -468,11 +480,31 @@ function deleteCard(id) {
 function focusBack(selector) { document.querySelector(selector)?.focus({ preventScroll: true }); }
 document.querySelector('.skip')?.addEventListener('click', event => { event.preventDefault(); $('main-content').focus(); });
 $('data-search')?.addEventListener('input', renderData);
-$('network-mode')?.addEventListener('change', event => {
-  if (guestHome) return;
-  state.network = event.target.value;
-  persistWorkspace(); renderHomeShell();
-});
+if (state.route === 'home' && !guestHome) {
+  const menus = document.querySelectorAll('.home-actions .header-menu');
+  const networkMenu = $('network-mode');
+  const closeAndFocus = menu => { menu.open = false; menu.querySelector('summary').focus(); };
+  document.addEventListener('click', event => {
+    for (const menu of menus) if (menu.open && !menu.contains(event.target)) menu.open = false;
+  });
+  menus.forEach(menu => {
+    menu.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || !menu.open) return;
+      event.preventDefault();
+      closeAndFocus(menu);
+    });
+  });
+  networkMenu.addEventListener('click', event => {
+    const mode = event.target.closest('[data-network-mode]')?.dataset.networkMode;
+    if (!NETWORK_MODES.has(mode)) return;
+    if (state.network !== mode) {
+      state.network = mode;
+      persistWorkspace();
+      renderHomeShell();
+    }
+    closeAndFocus(networkMenu);
+  });
+}
 if (state.route === 'layout' && Station.user) $('inspector-fields').addEventListener('change', event => {
   const input = event.target;
   if (!Station.canPublishCards()) return;

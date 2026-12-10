@@ -45,6 +45,83 @@ function changeAccount(name, apply) {
   apply(record);
   return Station.put('accounts', accounts) ? record : null;
 }
+async function readProfileAvatar(file) {
+  if (!file.size || file.size > Station.avatarMaxBytes) throw new Error('请选择不超过 512 KiB 的头像图片。');
+  const header = String.fromCharCode(...new Uint8Array(await file.slice(0, 12).arrayBuffer()));
+  const type = /^\x89PNG\r\n\x1a\n/.test(header) ? 'image/png'
+    : /^\xff\xd8\xff/.test(header) ? 'image/jpeg'
+    : /^RIFF.{4}WEBP/s.test(header) ? 'image/webp' : '';
+  if (!type) throw new Error('头像仅支持 PNG、JPEG 或 WebP 图片。');
+  const source = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    const fail = () => reject(new Error('无法读取头像图片，请重试。'));
+    reader.addEventListener('load', () => {
+      const data = Station.avatarSource(reader.result);
+      if (data) resolve(data); else fail();
+    }, { once: true });
+    reader.addEventListener('error', fail, { once: true });
+    reader.addEventListener('abort', fail, { once: true });
+    reader.readAsDataURL(new Blob([file], { type }));
+  });
+  const image = new Image();
+  image.src = source;
+  try { await image.decode(); }
+  catch { throw new Error('图片无法打开，请选择有效的头像图片。'); }
+  return source;
+}
+function editProfileAvatar(form, owner) {
+  const input = $('profile-avatar-file');
+  const preview = $('profile-avatar-preview');
+  const remove = $('remove-profile-avatar');
+  const error = $('profile-avatar-error');
+  const submit = form.querySelector('[type=submit]');
+  let draft = Station.avatarSource(owner.avatar);
+  let changed = false;
+  let request = 0;
+  const render = () => { Station.renderAvatar(preview, { name: owner.name, avatar: draft }); remove.hidden = !draft; };
+  const report = (message = '') => {
+    error.textContent = message;
+    error.hidden = !message;
+    if (message) input.setAttribute('aria-invalid', 'true');
+    else input.removeAttribute('aria-invalid');
+  };
+  input.addEventListener('change', async () => {
+    const file = input.files[0];
+    if (!file) return;
+    const current = ++request;
+    submit.disabled = true;
+    report();
+    try {
+      const source = await readProfileAvatar(file);
+      if (current === request) { draft = source; changed = true; render(); }
+    } catch (failure) {
+      if (current === request) report(failure.message || '无法读取头像图片，请重试。');
+    } finally {
+      if (current === request) { input.value = ''; submit.disabled = false; }
+    }
+  });
+  remove.addEventListener('click', () => {
+    request++;
+    input.value = '';
+    submit.disabled = false;
+    draft = '';
+    changed = true;
+    report(); render(); input.focus();
+  });
+  render();
+  return {
+    apply(record) {
+      if (!changed) return;
+      if (draft) record.avatar = draft;
+      else delete record.avatar;
+    },
+    saved(record) {
+      changed = false;
+      draft = Station.avatarSource(record.avatar);
+      report(); render(); Station.applyUserAvatar(record);
+    },
+  };
+}
 function appendAudit(site, message) {
   site.audit = [{ message, operator: readonlyUser.name, time: new Date().toISOString() }, ...site.audit].slice(0, 40);
   return Station.put('site', site);
@@ -110,6 +187,7 @@ if (Station.page === 'setup') {
   });
 } else if (Station.page === 'account' && readonlyUser) {
   const form = $('profile-form');
+  const avatar = editProfileAvatar(form, readonlyUser);
   form.elements.username.value = readonlyUser.name;
   form.elements.email.value = readonlyUser.email || '';
   form.elements.phone.value = readonlyUser.phone || '';
@@ -121,7 +199,10 @@ if (Station.page === 'setup') {
     const email = fields.get('email').trim();
     const phone = fields.get('phone').trim();
     if (phone && (!/^\+?[\d ()-]+$/.test(phone) || !/^\d{7,15}$/.test(phone.replace(/\D/g, '')))) return reportForm(form, '请输入有效的手机号码，或保留为空。');
-    if (!changeAccount(readonlyUser.name, row => Object.assign(row, { email, phone }))) return reportForm(form, '无法保存个人资料。');
+    if (Station.account()?.name !== readonlyUser.name) return reportForm(form, '登录状态已变化，请刷新后重试。');
+    const updated = changeAccount(readonlyUser.name, row => { Object.assign(row, { email, phone }); avatar.apply(row); });
+    if (!updated) return reportForm(form, '无法保存个人资料，请检查浏览器存储设置或释放空间。');
+    avatar.saved(updated);
     notify('个人资料已保存。');
   });
   const passwordForm = $('password-form');

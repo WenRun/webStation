@@ -48,6 +48,27 @@ const Station = (() => {
   const isPublishingWorkspace = name => name === defaultWorkspace && accounts().some(isPublishingAccount);
   const canManageSite = () => account()?.role === 'admin';
   const validSiteImage = value => typeof value === 'string' && /^data:image\/(?:png|jpeg|webp|gif);base64,[\da-z+/]+=*$/i.test(value);
+  const avatarMaxBytes = 512 * 1024;
+  function avatarSource(value) {
+    if (typeof value !== 'string' || value.length > Math.ceil(avatarMaxBytes / 3) * 4 + 32) return '';
+    return /^data:image\/(?:png|jpeg|webp);base64,[\da-z+/]+={0,2}$/i.test(value) ? value : '';
+  }
+  function renderAvatar(node, owner) {
+    const initial = owner.name.charAt(0).toUpperCase();
+    const source = avatarSource(owner.avatar);
+    if (!source) { node.textContent = initial; return; }
+    const image = document.createElement('img');
+    image.alt = '';
+    image.addEventListener('error', () => {
+      if (node.firstChild === image) node.textContent = initial;
+    }, { once: true });
+    image.src = source;
+    node.replaceChildren(image);
+  }
+  function applyUserAvatar(owner = user) {
+    if (!owner || visitorHome) return;
+    document.querySelectorAll('[data-user-avatar]').forEach(node => renderAvatar(node, owner));
+  }
   function filingURL(value) {
     if (typeof value !== 'string' || !/^https?:\/\//i.test(value)) return '';
     try {
@@ -145,10 +166,9 @@ const Station = (() => {
     const sidebar = document.getElementById('workspace-sidebar');
     if (!sidebar || !user) return;
     const render = entries => entries.map(([id, label, mark]) => `<a href="${id}.html"${page === id ? ' aria-current="page"' : ''}>${icon(mark)}${label}</a>`).join('');
-    const avatar = text(user.name.charAt(0).toUpperCase());
     const isAdmin = user.role === 'admin';
     const userSettings = isAdmin ? settingsLinks : [siteConfigLink, ...settingsLinks];
-    sidebar.innerHTML = `${brand}<div class="work-badge"><span class="avatar" aria-hidden="true">${avatar}</span><div><strong>个人工作区</strong><small>${text(user.name)}</small></div></div><p class="side-caption">工作区</p><nav class="side-nav" aria-label="工作区">${render(workspaceLinks)}</nav><p class="side-caption">设置</p><nav class="side-nav settings-nav" aria-label="工作区设置">${render(userSettings)}</nav>${isAdmin ? `<p class="side-caption">站点</p><nav class="side-nav" aria-label="站点设置">${render(adminLinks)}</nav>` : ''}<div class="side-bottom"><a href="index.html">${icon('back')} 返回导航首页</a></div>`;
+    sidebar.innerHTML = `${brand}<div class="work-badge"><span class="avatar" data-user-avatar aria-hidden="true"></span><div><strong>个人工作区</strong><small>${text(user.name)}</small></div></div><p class="side-caption">工作区</p><nav class="side-nav" aria-label="工作区">${render(workspaceLinks)}</nav><p class="side-caption">设置</p><nav class="side-nav settings-nav" aria-label="工作区设置">${render(userSettings)}</nav>${isAdmin ? `<p class="side-caption">站点</p><nav class="side-nav" aria-label="站点设置">${render(adminLinks)}</nav>` : ''}<div class="side-bottom"><a href="index.html">${icon('back')} 返回导航首页</a></div>`;
     const bar = document.getElementById('workspace-header');
     const guestPreview = isPublishingAccount(user) && ['layout', 'data'].includes(page) ? '<a class="button subtle" href="index.html?view=public">查看访客页</a>' : '';
     bar.innerHTML = `<div class="crumb"><span>${isAdmin && adminLinks.some(([id]) => id === page) ? '站点' : '个人工作区'}</span><span aria-hidden="true">/</span><strong>${labels[page] || '站点管理'}</strong></div><div class="inline admin-bar-actions">${guestPreview}<a class="button subtle" href="index.html">${icon('monitor')} 查看导航</a></div>`;
@@ -161,7 +181,7 @@ const Station = (() => {
     location.replace('layout.html');
   } else {
     buildNavigation();
-    document.querySelectorAll('[data-user-avatar]').forEach(node => { if (user) node.textContent = user.name.charAt(0).toUpperCase(); });
+    applyUserAvatar();
     const publicHeader = document.getElementById('public-header');
     if (publicHeader) {
       publicHeader.innerHTML = `${brand}<nav class="inline public-links" aria-label="站点信息"><a href="index.html">${user ? '我的导航' : '导航首页'}</a><a href="help.html">帮助</a><a href="privacy.html">隐私</a></nav>`;
@@ -170,5 +190,5 @@ const Station = (() => {
     }
     applySiteIdentity();
   }
-  return { page, text, icon, get, put, accounts, account, user, settings, defaultWorkspace, isFixedTestAccount, canPublishCards, isPublishingWorkspace, canManageSite, visitorHome, defaultPresentation, editablePresentation, presentation, savePresentation, applySiteIdentity, brandContents, validSiteImage, filingURL };
+  return { page, text, icon, get, put, accounts, account, user, settings, defaultWorkspace, isFixedTestAccount, canPublishCards, isPublishingWorkspace, canManageSite, visitorHome, defaultPresentation, editablePresentation, presentation, savePresentation, applySiteIdentity, brandContents, validSiteImage, filingURL, avatarMaxBytes, avatarSource, renderAvatar, applyUserAvatar };
 })();
