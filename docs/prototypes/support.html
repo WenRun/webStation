@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>webStation</title>
+<script>
+  const page = new URLSearchParams(location.search).get('frame') || location.hash.slice(1);
+  const pages = new Map([['access', 'login'], ['edit', 'layout'], ['widgets', 'data'], ['appearance', 'site-config'], ['profile', 'account'], ['transfer', 'backup'], ['admin', 'admin']]);
+  location.replace((pages.get(page) || 'index') + '.html');
+</script>
+<a href="index.html">返回导航首页</a>
+</html>

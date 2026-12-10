@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>数据管理 · webStation</title>
+  <link rel="stylesheet" href="station.css">
+  <script defer src="station-icons.js"></script>
+  <script defer src="station-shell.js"></script>
+  <script defer src="station-components.js"></script>
+  <script defer src="plugins/link.js"></script>
+  <script defer src="plugins/clock.js"></script>
+  <script defer src="plugins/memo.js"></script>
+  <script defer src="plugins/weather.js"></script>
+  <script defer src="station.js"></script>
+</head>
+<body data-page="data">
+<a class="skip" href="#main-content">跳转到主要内容</a>
+<main id="main-content" tabindex="-1" class="admin-screen" aria-label="个人管理后台">
+  <aside class="admin-sidebar" id="workspace-sidebar"></aside>
+  <section class="admin-main">
+    <header class="admin-bar" id="workspace-header"></header>
+    <div id="screen-data" class="admin-content">
+        <header class="page-heading">
+          <div><h1>数据管理</h1><p class="lead">管理自己的卡片、内容和样式。布局位置和大小在「布局配置」调整。</p></div>
+          <div class="inline action-group"><a class="button subtle" href="backup.html">导入与导出</a><button type="button" class="button primary" id="new-card"><svg class="ico" aria-hidden="true"><use href="#icon-add"></use></svg>新建卡片</button></div>
+        </header>
+        <div class="data-stats" id="data-stats"></div>
+        <section class="panel data-panel" aria-label="组件数据">
+          <div class="data-tabs" id="data-tabs" role="group" aria-label="卡片类型"></div>
+          <div class="data-toolbar"><label class="search"><svg class="ico" aria-hidden="true"><use href="#icon-search"></use></svg><input id="data-search" type="search" aria-label="查找卡片" placeholder="查找名称、地址或城市"></label></div><div class="data-table"><table role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">卡片</th><th role="columnheader" scope="col">内容</th><th role="columnheader" scope="col">首页状态</th><th role="columnheader" scope="col">操作</th></tr></thead><tbody id="link-rows" role="rowgroup"></tbody></table></div>
+          <footer class="data-foot" id="data-foot"></footer>
+        </section>
+      </div>
+  </section>
+</main>
+<dialog id="station-dialog" class="dialog" aria-labelledby="dialog-title"></dialog>
+<div id="station-toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

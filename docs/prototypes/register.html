@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>创建账号 · webStation</title>
+  <link rel="stylesheet" href="station.css">
+  <script defer src="station-icons.js"></script>
+  <script defer src="station-shell.js"></script>
+  <script defer src="station-components.js"></script>
+  <script defer src="plugins/link.js"></script>
+  <script defer src="plugins/clock.js"></script>
+  <script defer src="plugins/memo.js"></script>
+  <script defer src="plugins/weather.js"></script>
+  <script defer src="station.js"></script>
+  <script defer src="station-auth.js"></script>
+</head>
+<body data-page="register">
+<a class="skip" href="#main-content">跳转到主要内容</a>
+<header class="public-header" id="public-header"></header>
+<main id="main-content" tabindex="-1" class="public-main">
+  <section class="auth-card panel"><h1>创建账号</h1><p>注册后即可建立自己的导航页。</p><form id="register-form"><label class="field">用户名<input name="username" minlength="3" maxlength="32" pattern="[A-Za-z0-9_]{3,32}" autocomplete="username" autocapitalize="none" required><small>3–32 个英文字母、数字或下划线。</small></label><label class="field">密码<input name="password" type="password" autocomplete="new-password" required><small>15–128 个字符。</small></label><label class="field">确认密码<input name="confirm" type="password" autocomplete="new-password" required></label><p class="form-error" data-form-error hidden role="alert"></p><button class="button primary" type="submit">注册</button></form><p class="auth-bottom">已有账号？ <a href="login.html">返回登录</a></p></section>
+</main>
+<dialog id="station-dialog" class="dialog" aria-labelledby="dialog-title"></dialog>
+<div id="station-toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

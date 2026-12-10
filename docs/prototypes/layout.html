@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>布局配置 · webStation</title>
+  <link rel="stylesheet" href="station.css">
+  <script defer src="station-icons.js"></script>
+  <script defer src="station-shell.js"></script>
+  <script defer src="station-components.js"></script>
+  <script defer src="plugins/link.js"></script>
+  <script defer src="plugins/clock.js"></script>
+  <script defer src="plugins/memo.js"></script>
+  <script defer src="plugins/weather.js"></script>
+  <script defer src="station.js"></script>
+</head>
+<body data-page="layout">
+<a class="skip" href="#main-content">跳转到主要内容</a>
+<main id="main-content" tabindex="-1" class="admin-screen" aria-label="个人管理后台">
+  <aside class="admin-sidebar" id="workspace-sidebar"></aside>
+  <section class="admin-main">
+    <header class="admin-bar" id="workspace-header"></header>
+    <div id="screen-layout" class="admin-content">
+        <header class="page-heading">
+          <div><h1>布局配置</h1><p class="lead">把要显示的卡片拖到画布，调整位置和大小，再保存到首页。</p></div>
+          <div class="inline action-group"><span id="draft-state" class="pill state"></span><button id="reset-layout" type="button" class="button subtle">还原草稿</button><button id="publish-layout" type="button" class="button primary">保存到首页</button></div>
+        </header>
+        <div class="builder">
+          <section class="panel library" aria-labelledby="library-title"><div class="panel-head"><h2 id="library-title">组件库</h2><p>拖入组件后设置内容和样式。</p></div><div id="library-items"></div><div class="panel-tail"><a href="data.html">管理我的卡片 <svg class="ico" aria-hidden="true"><use href="#icon-arrow"></use></svg></a></div></section>
+          <section class="panel board-panel" aria-labelledby="board-title">
+            <div class="panel-head board-head"><div><h2 id="board-title">网格画布</h2><p id="board-count"></p></div><span class="pill"><svg class="ico" aria-hidden="true"><use href="#icon-grid"></use></svg> 24 列网格</span></div>
+            <p id="board-mobile-tip" class="board-mobile-tip" hidden>可左右滑动画布。点组件的「＋」添加，再在<a href="#inspector-title">卡片属性</a>中精确调整位置和大小。</p>
+            <div id="board-scroll" class="board-scroll" tabindex="0" role="region" aria-label="24 列布局画布" aria-describedby="board-mobile-tip"><div class="board-pad"><div id="board-ruler" class="board-ruler" aria-hidden="true"></div><div id="edit-grid" class="edit-grid" aria-label="可拖放的网格画布"></div></div></div>
+            <footer class="board-foot"><span><svg class="ico" aria-hidden="true"><use href="#icon-move"></use></svg> 拖手柄移动</span><span><svg class="ico" aria-hidden="true"><use href="#icon-resize"></use></svg> 拖右下角改尺寸</span></footer>
+          </section>
+          <section class="panel inspector" aria-labelledby="inspector-title"><div class="panel-head"><h2 id="inspector-title">卡片属性</h2><p>精确调整位置和大小。</p></div><div id="inspector-fields"></div></section>
+        </div>
+        <div class="layout-endnote"><svg class="ico" aria-hidden="true"><use href="#icon-shield"></use></svg> 首页只显示已放置并保存的卡片。移出布局不会删除卡片资料。</div>
+      </div>
+  </section>
+</main>
+<dialog id="station-dialog" class="dialog" aria-labelledby="dialog-title"></dialog>
+<div id="station-toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

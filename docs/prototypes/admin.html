@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>站点管理 · webStation</title>
+  <link rel="stylesheet" href="station.css">
+  <script defer src="station-icons.js"></script>
+  <script defer src="station-shell.js"></script>
+  <script defer src="station-components.js"></script>
+  <script defer src="plugins/link.js"></script>
+  <script defer src="plugins/clock.js"></script>
+  <script defer src="plugins/memo.js"></script>
+  <script defer src="plugins/weather.js"></script>
+  <script defer src="station.js"></script>
+  <script defer src="station-auth.js"></script>
+</head>
+<body data-page="admin">
+<a class="skip" href="#main-content">跳转到主要内容</a>
+<main id="main-content" tabindex="-1" class="admin-screen" aria-label="个人管理后台">
+  <aside class="admin-sidebar" id="workspace-sidebar"></aside>
+  <section class="admin-main">
+    <header class="admin-bar" id="workspace-header"></header>
+    <div class="admin-content">
+      <header class="page-heading"><div><h1>站点管理</h1><p class="lead">管理注册、账号状态与站点内网入口。</p></div></header>
+<div class="settings-grid">
+  <section class="panel setting-card"><h2>开放注册</h2><p>暂停注册不影响已有账号登录。</p><button class="button" id="signup-switch" type="button" role="switch" aria-checked="true"></button></section>
+  <form class="panel setting-card" id="origin-form"><h2>内网入口</h2><p>一行一个站点来源，需包含协议、主机及非默认端口（如有）。</p><label class="field">入口列表<textarea name="origins" placeholder="https://station.home.example.com"></textarea></label><p class="form-error" data-form-error hidden role="alert"></p><button class="button primary" type="submit">保存入口</button></form>
+</div>
+<section class="panel data-panel manage-users" aria-labelledby="users-title"><div class="panel-head"><h2 id="users-title">用户账号</h2></div><div class="data-toolbar"><label class="search"><svg class="ico" aria-hidden="true"><use href="#icon-search"></use></svg><input id="user-search" aria-label="搜索用户名" type="search" placeholder="搜索用户名"></label></div><div class="data-table"><table><thead><tr><th scope="col">用户名</th><th scope="col">角色</th><th scope="col">状态</th><th scope="col">创建日期</th><th scope="col">操作</th></tr></thead><tbody id="user-rows"></tbody></table></div></section>
+<section class="panel setting-card manage-users"><h2>近期操作</h2><ul class="audit-list" id="audit-rows"></ul></section>
+    </div>
+  </section>
+</main>
+<dialog id="station-dialog" class="dialog" aria-labelledby="dialog-title"></dialog>
+<div id="station-toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

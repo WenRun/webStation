@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>初始化管理员 · webStation</title>
+  <link rel="stylesheet" href="station.css">
+  <script defer src="station-icons.js"></script>
+  <script defer src="station-shell.js"></script>
+  <script defer src="station-components.js"></script>
+  <script defer src="plugins/link.js"></script>
+  <script defer src="plugins/clock.js"></script>
+  <script defer src="plugins/memo.js"></script>
+  <script defer src="plugins/weather.js"></script>
+  <script defer src="station.js"></script>
+  <script defer src="station-auth.js"></script>
+</head>
+<body data-page="setup">
+<a class="skip" href="#main-content">跳转到主要内容</a>
+<header class="public-header" id="public-header"></header>
+<main id="main-content" tabindex="-1" class="public-main">
+  <section class="auth-card panel"><h1>初始化管理员</h1><p>为站点的首个管理员设置密码。</p><form id="setup-form"><label class="field">用户名<input name="username" readonly></label><label class="field">密码<input name="password" type="password" autocomplete="new-password" required><small>15–128 个字符。</small></label><label class="field">确认密码<input name="confirm" type="password" autocomplete="new-password" required></label><p class="form-error" data-form-error hidden role="alert"></p><button class="button primary" type="submit">保存并进入首页</button></form><p class="auth-bottom" id="setup-completed" hidden>管理员已初始化。<a href="login.html">前往登录</a></p></section>
+</main>
+<dialog id="station-dialog" class="dialog" aria-labelledby="dialog-title"></dialog>
+<div id="station-toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

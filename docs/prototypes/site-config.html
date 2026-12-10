@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>站点配置 · webStation</title>
+  <link rel="stylesheet" href="station.css">
+  <script defer src="station-icons.js"></script>
+  <script defer src="station-shell.js"></script>
+  <script defer src="station-components.js"></script>
+  <script defer src="plugins/link.js"></script>
+  <script defer src="plugins/clock.js"></script>
+  <script defer src="plugins/memo.js"></script>
+  <script defer src="plugins/weather.js"></script>
+  <script defer src="station.js"></script>
+  <script defer src="station-site.js"></script>
+</head>
+<body data-page="site-config">
+<a class="skip" href="#main-content">跳转到主要内容</a>
+<main id="main-content" tabindex="-1" class="admin-screen" aria-label="站点配置后台">
+  <aside class="admin-sidebar" id="workspace-sidebar"></aside>
+  <section class="admin-main">
+    <header class="admin-bar" id="workspace-header"></header>
+    <div class="admin-content site-settings">
+      <form id="site-config-form">
+        <header class="page-heading">
+          <div><h1>站点配置</h1><p class="lead" id="site-config-description">设置访客及未个性化用户使用的站点标识、备案和背景。</p></div>
+          <div class="inline action-group"><button class="button subtle" type="button" id="restore-personal-site" hidden>恢复站点默认</button><button class="button primary" type="submit" id="save-site-config">保存站点配置</button></div>
+        </header>
+        <div class="settings-grid site-settings-top">
+          <section class="panel setting-card site-identity" aria-labelledby="site-brand-title">
+            <h2 id="site-brand-title">站点标识</h2>
+            <p id="site-identity-description">名称和 Logo 用于公开页面及沿用默认标识的个人页面。</p>
+            <div class="brand site-brand-preview" id="site-brand-preview" aria-label="导航页顶部预览"></div>
+            <label class="field">站点名称<input type="text" name="siteName" required maxlength="40" autocomplete="off"></label>
+            <div class="site-file-row">
+              <label class="field">站点 Logo<input id="site-logo-upload" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label>
+              <button class="button compact" id="remove-site-logo" type="button">恢复默认 Logo</button>
+            </div>
+            <p class="small-note">PNG、JPG、WebP 或 GIF，单张最大 512 KB。</p>
+          </section>
+          <section class="panel setting-card site-filing-settings" aria-labelledby="site-filing-title">
+            <h2 id="site-filing-title">备案信息</h2>
+            <p id="site-filings-description">仅显示已填写的备案号。配置链接后可点击。</p>
+            <label class="field">ICP备案号<input name="icpLabel" type="text" maxlength="100" autocomplete="off"></label>
+            <label class="field">ICP备案链接 <span class="optional-text">选填</span><input name="icpUrl" type="url" maxlength="2048" placeholder="https://…"></label>
+            <label class="field">公安备案号<input name="policeLabel" type="text" maxlength="100" autocomplete="off"></label>
+            <label class="field">公安备案链接 <span class="optional-text">选填</span><input name="policeUrl" type="url" maxlength="2048" placeholder="https://…"></label>
+          </section>
+        </div>
+        <section class="panel setting-card site-visibility" aria-labelledby="site-visibility-title">
+          <h2 id="site-visibility-title">显示设置</h2>
+          <p>Logo 和站点名称的开关只影响导航页顶部。隐藏不会删除已填写的内容。</p>
+          <div class="site-visibility-fields">
+            <label class="field">顶部 Logo<select name="showLogo"></select></label>
+            <label class="field">顶部站点名称<select name="showName"></select></label>
+            <label class="field">底部备案信息<select name="showFilings"></select></label>
+          </div>
+        </section>
+        <section class="panel setting-card site-backgrounds" aria-labelledby="site-background-title">
+          <div class="site-background-head">
+            <div><h2 id="site-background-title">导航页背景</h2><p id="site-background-description">这组图片用于访客和未上传个人背景的用户，可调整轮播顺序。</p></div>
+            <label class="field site-background-add">添加背景图片<input id="site-background-upload" type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif"></label>
+          </div>
+          <fieldset class="background-mode-options" id="site-background-mode-options">
+            <legend>展示模式</legend>
+            <div class="background-mode-grid">
+              <label><input name="backgroundMode" type="radio" value="random"><span><strong>随机</strong><small>每次进入首页随机选一张</small></span></label>
+              <label><input name="backgroundMode" type="radio" value="rotation"><span><strong>轮播</strong><small>按下方图片顺序依次切换</small></span></label>
+              <label><input name="backgroundMode" type="radio" value="fixed"><span><strong>固定</strong><small>始终使用指定的一张图片</small></span></label>
+            </div>
+          </fieldset>
+          <label class="field mode-field" id="site-rotation-field" hidden>轮播间隔（秒）<input name="rotationInterval" type="number" min="5" max="120" step="1" value="15" disabled></label>
+          <label class="field mode-field" id="site-fixed-field" hidden>固定图片<select name="fixedBackground" disabled></select></label>
+          <div id="site-background-list" class="site-background-list" aria-label="背景图片库"></div>
+          <p id="site-background-limit" class="small-note">最多 8 张，单张最大 1 MB，总计最大 2 MB。</p>
+        </section>
+        <p class="form-error" id="site-config-error" role="alert" hidden></p>
+      </form>
+    </div>
+  </section>
+</main>
+<dialog id="station-dialog" class="dialog" aria-labelledby="dialog-title"></dialog>
+<div id="station-toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

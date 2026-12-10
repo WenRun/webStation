@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>导入与导出 · webStation</title>
+  <link rel="stylesheet" href="station.css">
+  <script defer src="station-icons.js"></script>
+  <script defer src="station-shell.js"></script>
+  <script defer src="station-components.js"></script>
+  <script defer src="plugins/link.js"></script>
+  <script defer src="plugins/clock.js"></script>
+  <script defer src="plugins/memo.js"></script>
+  <script defer src="plugins/weather.js"></script>
+  <script defer src="station.js"></script>
+  <script defer src="station-workspace.js"></script>
+</head>
+<body data-page="backup">
+<a class="skip" href="#main-content">跳转到主要内容</a>
+<main id="main-content" tabindex="-1" class="admin-screen" aria-label="个人管理后台">
+  <aside class="admin-sidebar" id="workspace-sidebar"></aside>
+  <section class="admin-main">
+    <header class="admin-bar" id="workspace-header"></header>
+    <div class="admin-content">
+      <header class="page-heading"><div><h1>导入与导出</h1><p class="lead">带走你的导航，或把浏览器收藏导入工作区。</p></div></header>
+<div class="settings-grid">
+  <section class="panel setting-card"><div class="setting-icon">↓</div><h2>导出个人配置</h2><p>保存已发布的网格和卡片资料。导出文件可能包含私有服务地址、城市及便签，请妥善保管。</p><button class="button primary" id="export-workspace" type="button">下载 JSON</button></section>
+  <section class="panel setting-card"><div class="setting-icon">↑</div><h2>恢复个人配置</h2><p>先预览文件内容，再确认替换本工作区的导航配置。</p><label class="field">选择 JSON 配置文件<input type="file" id="import-workspace" accept=".json,application/json"></label></section>
+  <section class="panel setting-card"><div class="setting-icon">＋</div><h2>导入浏览器书签</h2><p>将书签追加为未放置的链接资料，不会修改现有布局。</p><label class="field">选择 HTML 书签文件<input type="file" id="import-bookmarks" accept=".html,.htm,text/html"></label></section>
+</div>
+    </div>
+  </section>
+</main>
+<dialog id="station-dialog" class="dialog" aria-labelledby="dialog-title"></dialog>
+<div id="station-toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

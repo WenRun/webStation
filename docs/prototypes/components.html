@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>组件库 · webStation</title>
+  <link rel="stylesheet" href="station.css">
+  <script defer src="station-icons.js"></script>
+  <script defer src="station-shell.js"></script>
+  <script defer src="station-components.js"></script>
+  <script defer src="plugins/link.js"></script>
+  <script defer src="plugins/clock.js"></script>
+  <script defer src="plugins/memo.js"></script>
+  <script defer src="plugins/weather.js"></script>
+  <script defer src="station.js"></script>
+  <script defer src="station-plugin-admin.js"></script>
+</head>
+<body data-page="components">
+<a class="skip" href="#main-content">跳转到主要内容</a>
+<main id="main-content" tabindex="-1" class="admin-screen" aria-label="平台组件管理">
+  <aside class="admin-sidebar" id="workspace-sidebar"></aside>
+  <section class="admin-main">
+    <header class="admin-bar" id="workspace-header"></header>
+    <div class="admin-content">
+      <header class="page-heading"><div><h1>组件库</h1><p class="lead">维护平台提供的组件插件，控制用户可以新增哪些卡片。</p></div></header>
+      <div class="data-stats" id="component-stats" aria-label="组件数量"></div>
+      <section class="plugin-grid" id="platform-components" aria-label="平台插件"></section>
+      <p class="layout-endnote"><svg class="ico" aria-hidden="true"><use href="#icon-shield"></use></svg> 下架只暂停新增，不会移除已保存的卡片或改变用户的布局。</p>
+    </div>
+  </section>
+</main>
+<dialog id="station-dialog" class="dialog" aria-labelledby="dialog-title"></dialog>
+<div id="station-toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

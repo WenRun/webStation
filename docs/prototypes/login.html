@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>登录 · webStation</title>
+  <link rel="stylesheet" href="station.css">
+  <script defer src="station-icons.js"></script>
+  <script defer src="station-shell.js"></script>
+  <script defer src="station-components.js"></script>
+  <script defer src="plugins/link.js"></script>
+  <script defer src="plugins/clock.js"></script>
+  <script defer src="plugins/memo.js"></script>
+  <script defer src="plugins/weather.js"></script>
+  <script defer src="station.js"></script>
+  <script defer src="station-auth.js"></script>
+</head>
+<body data-page="login">
+<a class="skip" href="#main-content">跳转到主要内容</a>
+<header class="public-header" id="public-header"></header>
+<main id="main-content" tabindex="-1" class="public-main">
+  <section class="auth-card panel"><h1>登录 <span data-site-name>webStation</span></h1><p>打开你的个人导航。</p><form id="login-form"><label class="field">用户名<input name="username" autocomplete="username" autocapitalize="none" required></label><label class="field">密码<input name="password" type="password" autocomplete="current-password" required></label><p class="form-error" data-form-error hidden role="alert"></p><button class="button primary" type="submit">登录</button></form><p class="auth-bottom">还没有账号？ <a href="register.html">创建账号</a></p></section>
+</main>
+<dialog id="station-dialog" class="dialog" aria-labelledby="dialog-title"></dialog>
+<div id="station-toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
