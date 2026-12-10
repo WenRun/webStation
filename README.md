@@ -16,6 +16,7 @@ docs/
     ├── index.html           导航首页
     ├── login.html           登录
     ├── register.html        自助注册
+    ├── setup.html           初始化引导
     ├── groups.html          布局配置
     ├── components.html      组件库
     ├── appearance.html      站点配置
@@ -25,6 +26,7 @@ docs/
     ├── backup.html          导入与导出
     ├── help.html            使用帮助
     ├── support.html         支持
+    ├── privacy.html         隐私告知
     └── plugins/             组件实现（链接 / 时钟 / 便签 / 天气）
 ```
 
