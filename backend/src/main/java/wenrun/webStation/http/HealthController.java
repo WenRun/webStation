@@ -15,16 +15,19 @@ class HealthController {
     private final PublicSiteService site;
     private final Path storageRoot;
 
+    /** 绑定就绪检查使用的站点服务和数据目录。 */
     HealthController(PublicSiteService site, @Value("${webstation.storage.root}") String storageRoot) {
         this.site = site;
         this.storageRoot = Path.of(storageRoot);
     }
 
+    /** 进程存活探针，不查询数据库或其他服务。 */
     @GetMapping("/livez")
     HealthStatus live() {
         return new HealthStatus("UP");
     }
 
+    /** 核对数据目录和数据库迁移版本，任一不满足时返回 503。 */
     @GetMapping("/readyz")
     ResponseEntity<HealthStatus> ready() {
         try {

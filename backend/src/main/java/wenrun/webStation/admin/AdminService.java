@@ -57,6 +57,7 @@ public class AdminService {
         return new SiteSettings(row.registrationOpen(), List.copyOf(origins));
     }
 
+    /** 同一次提交中的开关、入口归一化和审计要么一起成功，要么一起回滚。 */
     public SiteSettings updateSite(SessionIdentity actor, String requestId, Boolean registrationOpen, List<String> lanOrigins) {
         var registration = new Action("REGISTRATION_UPDATE", null);
         var origins = new Action("LAN_ORIGINS_UPDATE", null);
@@ -92,6 +93,7 @@ public class AdminService {
         return pageOf(admin.audit(size + 1, offset), page, size);
     }
 
+    /** 在管理操作的串行锁内判定最后一个管理员，避免并行请求同时停用所有管理员。 */
     public void updateUserStatus(SessionIdentity actor, String requestId, String requestedId, String status) {
         var action = new Action("ACCOUNT_STATUS_UPDATE", userId(requestedId));
         change(actor, requestId, List.of(action), () -> {
@@ -111,6 +113,7 @@ public class AdminService {
         });
     }
 
+    /** 推进目标账号的代数，不枚举或删除各设备会话，下次授权检查统一失效。 */
     public void revokeSessions(SessionIdentity actor, String requestId, String requestedId) {
         var action = new Action("SESSIONS_REVOKE", userId(requestedId));
         change(actor, requestId, List.of(action), () -> {

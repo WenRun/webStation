@@ -26,6 +26,7 @@ class AuthController {
     private final AuthRateLimiter limits;
     private final JsonMapper json;
 
+    /** 绑定认证、账号生命周期和限流依赖。 */
     AuthController(LoginService login, AccountLifecycleService accounts, AuthRateLimiter limits, JsonMapper json) {
         this.login = login;
         this.accounts = accounts;
@@ -33,6 +34,7 @@ class AuthController {
         this.json = json;
     }
 
+    /** 在限流检查后签发当前会话的 CSRF 令牌；登录用户仅附本人展示信息。 */
     @GetMapping("/api/auth/csrf")
     CsrfResponse csrf(HttpServletRequest request, @AuthenticationPrincipal SessionIdentity identity) {
         limits.checkCsrf(request.getRemoteAddr());
@@ -40,14 +42,17 @@ class AuthController {
         return new CsrfResponse(exposed.getToken(), identity == null ? null : identity.viewer());
     }
 
+    /** 注册开关开启时创建普通账号和工作区，成功返回 201，不自动登录。 */
     @PostMapping(value = "/api/auth/register", consumes = MediaType.APPLICATION_JSON_VALUE)
-    ResponseEntity<Void> register(HttpServletRequest request) throws IOException {
+    ResponseEntity<ApiResponse<Void>> register(HttpServletRequest request) throws IOException {
         var body = JsonRequest.read(request, json, "username", "password", "confirmPassword");
         accounts.register(JsonRequest.requiredText(body, "username"), JsonRequest.requiredText(body, "password"),
                 JsonRequest.requiredText(body, "confirmPassword"), request.getRemoteAddr());
-        return ResponseEntity.status(HttpStatus.CREATED).build();
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success(null, RequestMetadataFilter.requestId(request)));
     }
 
+    /** 核验凭据后销毁旧会话并签发新会话，不在响应正文中返回凭据。 */
     @PostMapping(value = "/api/auth/login", consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<Void> login(HttpServletRequest request) throws IOException {
         var body = JsonRequest.read(request, json, "username", "password");
@@ -58,12 +63,14 @@ class AuthController {
         return ResponseEntity.noContent().build();
     }
 
+    /** 经 CSRF 校验后销毁当前会话，返回 204。 */
     @PostMapping("/api/auth/logout")
     ResponseEntity<Void> logout(HttpServletRequest request) {
         SessionAccessFilter.endSession(request);
         return ResponseEntity.noContent().build();
     }
 
+    /** 展示当前用户和管理入口资格，不替代管理接口自身的授权校验。 */
     @GetMapping("/api/me/session")
     SessionIdentity.SessionView session(@AuthenticationPrincipal SessionIdentity identity) {
         return identity.sessionView();

@@ -79,14 +79,16 @@ final class SessionAccessFilter extends OncePerRequestFilter {
         } catch (DataAccessException error) {
             log.warn("无法检查会话，请求 {}（{}）", request.getAttribute(RequestMetadataFilter.REQUEST_ID),
                     error.getClass().getSimpleName());
-            ApiProblem.write(json, request, response, HttpStatus.SERVICE_UNAVAILABLE,
-                    "DATABASE_UNAVAILABLE", "站点数据库暂不可用，请稍后重试。");
+            ApiErrors.write(json, response, HttpStatus.SERVICE_UNAVAILABLE,
+                    ApiErrors.error(request, "DATABASE_UNAVAILABLE", "站点数据库暂不可用，请稍后重试。"));
             return;
         }
         chain.doFilter(request, response);
     }
 
     private void resolveIdentity(HttpServletRequest request) {
+        // 会话记录仅提供旧代数；每次请求按库中的状态、角色和工作区重建身份。
+        // 这样停用、改密或撤销会话后，旧 Cookie 不能恢复授权。
         HttpSession session = request.getSession(false);
         if (session == null) return;
         Object userId = session.getAttribute(USER_ID);
@@ -105,7 +107,7 @@ final class SessionAccessFilter extends OncePerRequestFilter {
     }
 
     private void rejectCsrf(HttpServletRequest request, HttpServletResponse response) throws IOException {
-        ApiProblem.write(json, request, response, HttpStatus.FORBIDDEN, "FORBIDDEN", "不允许执行此操作。");
+        ApiErrors.write(json, request, response, HttpStatus.FORBIDDEN);
     }
 
     static String path(HttpServletRequest request) {

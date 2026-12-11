@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | 1.9 · 站点管理与审计 |
+| 文档版本 | 1.10 · 统一响应与异常处理规范 |
 | 更新日期 | 2026-12-11 |
 | 需求基线 | [PRD v0.18 · 账号头像与导航菜单](requirements.md) |
 | 交互参照 | [导航首页](prototypes/index.html) · [账号设置](prototypes/account.html) · [布局配置](prototypes/layout.html) · [管理员组件库](prototypes/components.html) |
@@ -259,15 +259,25 @@ API 同源，默认 JSON；登录会话由 Cookie 提供，写接口带 CSRF 令
 
 ### 7.1 公开首页响应示例
 
+`/api/**` 的业务 JSON 使用 `ApiResponse`：成功时 `code` 为 `OK`、原业务数据放在 `data`；`requestId` 与响应头 `X-Request-Id` 相同。以下示例包含后续导航配置的业务字段，当前未实现的卡片数据不由骨架伪造。
+
 ```json
 {
-  "view": "public",
-  "appearance": {"name": "webStation", "logoUrl": null, "filings": [], "visibility": {"logo": true, "name": true, "filings": true}, "background": {"mode": "builtin", "images": []}},
-  "network": {"mode": "wan"},
-  "layout": {"columns": 24, "items": [{"cardId": "4210dd63-ae65-4250-a874-a40d5d0b5bd3", "x": 0, "y": 0, "w": 6, "h": 1}]},
-  "cards": [{"id": "4210dd63-ae65-4250-a874-a40d5d0b5bd3", "type": "link", "title": "帮助中心", "style": "light", "config": {"wanUrl": "https://example.com/help"}}]
+  "code": "OK",
+  "message": "操作成功。",
+  "data": {
+    "view": "public",
+    "appearance": {"name": "webStation", "logoUrl": null, "filings": [], "visibility": {"logo": true, "name": true, "filings": true}, "background": {"mode": "builtin", "images": []}},
+    "network": {"mode": "wan"},
+    "layout": {"columns": 24, "items": [{"cardId": "4210dd63-ae65-4250-a874-a40d5d0b5bd3", "x": 0, "y": 0, "w": 6, "h": 1}]},
+    "cards": [{"id": "4210dd63-ae65-4250-a874-a40d5d0b5bd3", "type": "link", "title": "帮助中心", "style": "light", "config": {"wanUrl": "https://example.com/help"}}]
+  },
+  "requestId": "1452c18f-d7bb-43f4-be24-6bb5abb97f31",
+  "fieldErrors": []
 }
 ```
+
+注册成功仍返回 `201`，用 `data: null` 表示无业务数据。HTTP `204` 保持无正文，页面、下载/流式响应以及 `/livez`、`/readyz` 保持原格式。业务 JSON 由 MVC 统一包装，前端在 API 层解包，不要求各页面、Controller 重复处理。
 
 个人响应复用外形，另含当前账号展示信息（用户名及可空的 `avatarUrl`）、网络模式所需的内网入口与本人已保存卡片数据，仍不含联系方式、未放置卡片和草稿。公开响应使用独立 DTO，无当前账号信息、内网地址字段、私人位置、权限开关或私人图片地址。无公开卡片时数组为空、顶栏可用，不跳登录也不显示默认卡片。
 
@@ -288,7 +298,8 @@ API 同源，默认 JSON；登录会话由 Cookie 提供，写接口带 CSRF 令
 
 ### 7.3 错误与缓存
 
-- 失败响应统一：`{"code":"GRID_OVERLAP","message":"卡片位置有重叠","requestId":"…","fieldErrors":[]}`。只返回当前用户可见字段，绝不返回内部 SQL、堆栈或邻接工作区的数据。
+- 失败响应同样使用 `ApiResponse`：`{"code":"GRID_OVERLAP","message":"卡片位置有重叠","data":null,"requestId":"…","fieldErrors":[]}`。用真实 HTTP 状态传达失败，不以 `200` 代替错误。请求编号由服务端生成；参数校验只返回字段和安全提示，绝不回显被拒绝的值、内部 SQL 或堆栈。
+- MVC 的业务异常、框架异常和未知异常由 `ApiExceptionHandler` 处理；登录授权、CSRF、防火墙和会话检查的拒绝，以及 Servlet 错误转发，使用同一个错误结构。保留限流的 `Retry-After`、方法不支持时的 `Allow` 等协议响应头。
 - `400` 用于格式错误；`401` 登录或会话失效；`403` 禁止的操作；本人范围内找不到或请求他人资源统一 `404`；`409` 修订冲突、同名账号或 `PLUGIN_NOT_LISTED`；`413` 文件/请求体超限；`422` 业务校验/账号配额拒绝；`429` 限流并提供合理重试时间；`503` 必需依赖暂时不可用。
 - 动态首页、个人数据、媒体授权与导出使用 `Cache-Control: no-store`，反代不得共享缓存。匿名与登录态用同一入口也不做按 Cookie 复用缓存。静态 SPA 壳可重新验证；仅内容指纹化的构建资源如 `/assets/*` 使用长期 `immutable`。不把用户文件放进静态 `/assets/`。
 

@@ -22,26 +22,29 @@ class AccountController {
     private final AccountLifecycleService accounts;
     private final JsonMapper json;
 
+    /** 绑定本人资料、密码维护与请求解析所需依赖。 */
     AccountController(AccountProfileService profiles, AccountLifecycleService accounts, JsonMapper json) {
         this.profiles = profiles;
         this.accounts = accounts;
         this.json = json;
     }
 
+    /** 按当前会话读取本人资料，不接受客户端指定其他账号。 */
     @GetMapping("/api/me/profile")
     AccountProfileService.Profile profile(@AuthenticationPrincipal SessionIdentity identity) {
         return profiles.profile(identity);
     }
 
+    /** 修改本人的联系方式；省略保留原值，显式 null 或空白文本清空。 */
     @PatchMapping(value = "/api/me/profile", consumes = MediaType.APPLICATION_JSON_VALUE)
     AccountProfileService.Profile updateProfile(@AuthenticationPrincipal SessionIdentity identity,
                                                  HttpServletRequest request) throws IOException {
         var body = JsonRequest.read(request, json, "email", "phone");
-        // 缺省字段不变，显式 null 或空白文本清空。
         return profiles.update(identity, new AccountProfileService.Edit(body.has("email"), JsonRequest.nullableText(body, "email"),
                 body.has("phone"), JsonRequest.nullableText(body, "phone")));
     }
 
+    /** 核验当前密码后为本人改密并轮换会话；旧设备失效，成功无正文。 */
     @PostMapping(value = "/api/me/password", consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<Void> changePassword(@AuthenticationPrincipal SessionIdentity identity,
                                         HttpServletRequest request) throws IOException {

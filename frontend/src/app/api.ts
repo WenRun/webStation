@@ -73,6 +73,29 @@ export class ApiError extends Error {
   }
 }
 
+interface ApiEnvelope {
+  code?: unknown
+  data?: unknown
+  requestId?: unknown
+}
+
+async function readEnvelope(response: Response): Promise<ApiEnvelope | undefined> {
+  if (!response.headers.get('content-type')?.startsWith('application/json')) return undefined
+  try {
+    const value: unknown = await response.json()
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : undefined
+  } catch {
+    // 反代或服务不可用时，保留 HTTP 状态，不把 HTML 或 JSON 解析异常交给页面。
+    return undefined
+  }
+}
+
+function apiError(response: Response, payload?: ApiEnvelope) {
+  return new ApiError(response.status,
+    response.headers.get('x-request-id') ?? (typeof payload?.requestId === 'string' ? payload.requestId : null),
+    typeof payload?.code === 'string' ? payload.code : undefined)
+}
+
 async function request(path: string, init?: RequestInit): Promise<Response> {
   const response = await fetch(path, {
     ...init,
@@ -80,27 +103,15 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
     cache: 'no-store',
     credentials: 'same-origin',
   })
-  if (!response.ok) {
-    let code: string | undefined
-    try {
-      if (response.headers.get('content-type')?.startsWith('application/json')) {
-        const problem: { code?: unknown } | null = await response.json()
-        if (typeof problem?.code === 'string') code = problem.code
-      }
-    } catch {
-      // 反代或服务不可用时，状态码仍可用于选择安全的提示。
-    }
-    throw new ApiError(response.status, response.headers.get('x-request-id'), code)
-  }
+  if (!response.ok) throw apiError(response, await readEnvelope(response))
   return response
 }
 
 async function jsonBody<T>(response: Response): Promise<T> {
-  // 反代配置错误时可能返回状态为 200 的 HTML，不把它当作 API 数据。
-  if (!response.headers.get('content-type')?.startsWith('application/json')) {
-    throw new ApiError(response.status, response.headers.get('x-request-id'))
-  }
-  return (await response.json()) as T
+  const payload = await readEnvelope(response)
+  // 业务码也要成功，拒绝被错误代理的页面和未按约定包装的数据。
+  if (!payload || payload.code !== 'OK' || !Object.hasOwn(payload, 'data')) throw apiError(response, payload)
+  return payload.data as T
 }
 
 async function load<T>(path: string, signal?: AbortSignal): Promise<T> {
@@ -142,7 +153,10 @@ export const login = (username: string, password: string, signal?: AbortSignal) 
 
 export const register = (username: string, password: string, confirmPassword: string, signal?: AbortSignal) =>
   writeWithCsrf('/api/auth/register', 'POST', { username, password, confirmPassword }, signal)
-    .then(response => expectStatus(response, 201))
+    .then(async (response) => {
+      expectStatus(response, 201)
+      await jsonBody<null>(response)
+    })
 
 export const logout = (signal?: AbortSignal) =>
   writeWithCsrf('/api/auth/logout', 'POST', undefined, signal).then(response => expectStatus(response, 204))

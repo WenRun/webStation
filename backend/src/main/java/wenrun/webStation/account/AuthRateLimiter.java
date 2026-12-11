@@ -60,6 +60,7 @@ public class AuthRateLimiter {
     }
 
     void startPasswordCheck() {
+        // 三类口令操作共用内存开销上限；无空闲名额就拒绝，不让请求线程排队消耗资源。
         if (!passwordChecks.tryAcquire()) throw limited(1);
     }
 

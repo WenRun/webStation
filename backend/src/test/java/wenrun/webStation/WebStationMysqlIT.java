@@ -46,6 +46,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -179,13 +180,28 @@ class WebStationMysqlIT {
     @Test
     void publishesOnlyAnUncachedGuestPayload() throws Exception {
         var response = get("/api/home?view=public");
-        assertThat(response.statusCode()).isEqualTo(200);
+        var payload = successData(response);
+        assertThat(payload.path("view").stringValue()).isEqualTo("public");
+        assertThat(payload.has("code")).isFalse();
         assertThat(response.body()).contains("\"view\":\"public\"", "\"mode\":\"wan\"", "\"columns\":24", "\"cards\":[]")
                 .doesNotContain("password", "username", "workspaceId", "lanOrigins");
         assertThat(response.headers().firstValue("cache-control")).contains("no-store");
         assertThat(response.headers().firstValue("set-cookie")).isEmpty();
         assertThat(get("/api/site/public").body()).contains("\"registrationAvailable\":true");
         assertThat(get("/api/home?workspaceId=not-public").statusCode()).isEqualTo(400);
+    }
+
+    @Test
+    void usesSameErrorEnvelopeForMvcSecurityAndRequestFirewall() throws Exception {
+        assertError(get("/api/home?workspaceId=not-public"), 400, "INVALID_HOME_VIEW");
+        assertError(get("/api/me/session"), 401, "UNAUTHENTICATED");
+        assertError(api("POST", "/api/auth/login", null, null, "{}"), 403, "FORBIDDEN");
+        assertError(get("/api/missing"), 404, "NOT_FOUND");
+        assertError(get("/api/home;fixture=1"), 400, "INVALID_REQUEST");
+        var health = get("/livez");
+        assertThat(health.statusCode()).isEqualTo(200);
+        assertThat(json.readTree(health.body()).path("status").stringValue()).isEqualTo("UP");
+        assertThat(json.readTree(health.body()).has("data")).isFalse();
     }
 
     @Test
@@ -357,6 +373,8 @@ class WebStationMysqlIT {
         var b = register("SignupBeta", password, csrf(null));
         assertThat(a.statusCode()).isEqualTo(201);
         assertThat(b.statusCode()).isEqualTo(201);
+        assertThat(successData(a).isNull()).isTrue();
+        assertThat(successData(b).isNull()).isTrue();
         assertThat(sessionCookie(a)).isNull();
         var jdbc = new JdbcTemplate(dataSource);
         var account = jdbc.queryForMap("SELECT id, username, role FROM users WHERE username_key = 'signupalpha'");
@@ -372,7 +390,7 @@ class WebStationMysqlIT {
         assertThat(viewer(aCookie)).isEqualTo("SignupAlpha");
         assertThat(viewer(bCookie)).isEqualTo("SignupBeta");
         assertThat(api("GET", "/api/admin/users", aCookie, null, null).statusCode()).isEqualTo(403);
-        var profile = json.readTree(api("GET", "/api/me/profile", aCookie, null, null).body());
+        var profile = successData(api("GET", "/api/me/profile", aCookie, null, null));
         assertThat(profile.path("email").isNull()).isTrue();
         assertThat(profile.path("phone").isNull()).isTrue();
     }
@@ -384,7 +402,7 @@ class WebStationMysqlIT {
         var jdbc = new JdbcTemplate(dataSource);
         jdbc.update("UPDATE site_settings SET registration_open = FALSE WHERE id = 1");
         try {
-            assertThat(json.readTree(get("/api/site/public").body()).path("registrationAvailable").asBoolean()).isFalse();
+            assertThat(successData(get("/api/site/public")).path("registrationAvailable").asBoolean()).isFalse();
             var response = register("PausedSignup", password, csrf(null));
             assertThat(response.statusCode()).isEqualTo(403);
             assertThat(response.body()).contains("REGISTRATION_CLOSED");
@@ -481,11 +499,11 @@ class WebStationMysqlIT {
 
         var partial = api("PATCH", "/api/me/profile", aCookie, token.token(), "{\"email\":null}");
         assertThat(partial.statusCode()).isEqualTo(200);
-        assertThat(json.readTree(partial.body()).path("email").isNull()).isTrue();
+        assertThat(successData(partial).path("email").isNull()).isTrue();
         assertThat(partial.body()).contains(number);
         var cleared = api("PATCH", "/api/me/profile", aCookie, token.token(), "{\"phone\":\"   \"}");
         assertThat(cleared.statusCode()).isEqualTo(200);
-        var current = json.readTree(api("GET", "/api/me/profile", aCookie, null, null).body());
+        var current = successData(api("GET", "/api/me/profile", aCookie, null, null));
         assertThat(current.path("phone").isNull()).isTrue();
         assertThat(current.path("email").isNull()).isTrue();
     }
@@ -499,7 +517,7 @@ class WebStationMysqlIT {
         String other = loggedInCookie(account.username(), oldPassword);
         var currentCsrf = csrf(current);
         var otherCsrf = csrf(other);
-        assertThat(json.readTree(api("GET", "/api/auth/csrf", current, null, null).body()).path("viewer").path("username").stringValue())
+        assertThat(successData(api("GET", "/api/auth/csrf", current, null, null)).path("viewer").path("username").stringValue())
                 .isEqualTo(account.username());
         var wrong = api("POST", "/api/me/password", current, currentCsrf.token(), passwordChange("a wrong old password", newPassword));
         assertThat(wrong.statusCode()).isEqualTo(400);
@@ -527,7 +545,7 @@ class WebStationMysqlIT {
         String password = "a disposable test password";
         var member = createMember("OrdinaryManageProbe", "ACTIVE", password);
         String cookie = loggedInCookie(member.username(), password);
-        var info = json.readTree(api("GET", "/api/me/session", cookie, null, null).body());
+        var info = successData(api("GET", "/api/me/session", cookie, null, null));
         assertThat(info.path("canManageSite").asBoolean()).isFalse();
         var token = csrf(cookie);
         for (String path : new String[] { "/api/admin/site", "/api/admin/users", "/api/admin/audit" }) {
@@ -580,6 +598,7 @@ class WebStationMysqlIT {
         var login = api("POST", "/api/auth/login", before.cookie(), before.token(),
                 credentials("  " + admin.getUsername().toUpperCase(Locale.ROOT) + "  ", password));
         assertThat(login.statusCode()).isEqualTo(204);
+        assertThat(login.body()).isEmpty();
         String active = sessionCookie(login);
         assertThat(active).isNotNull().isNotEqualTo(before.cookie());
         assertThat(login.headers().firstValue("Set-Cookie").orElseThrow()).contains("HttpOnly", "SameSite=Lax");
@@ -587,17 +606,22 @@ class WebStationMysqlIT {
         assertThat(api("GET", "/api/me/session", before.cookie(), null, null).statusCode()).isEqualTo(401);
         assertThat(viewer(active)).isEqualTo(admin.getUsername());
         var personal = api("GET", "/api/home", active, null, null);
-        assertThat(json.readTree(personal.body()).path("view").stringValue()).isEqualTo("personal");
-        assertThat(json.readTree(personal.body()).path("viewer").path("username").stringValue()).isEqualTo(admin.getUsername());
+        var personalData = successData(personal);
+        assertThat(personalData.path("view").stringValue()).isEqualTo("personal");
+        assertThat(personalData.path("viewer").path("username").stringValue()).isEqualTo(admin.getUsername());
         var publicView = api("GET", "/api/home?view=public", active, null, null);
         assertThat(publicView.body()).contains("\"view\":\"public\"").doesNotContain("\"viewer\"", admin.getUsername());
         assertThat(api("GET", "/api/admin/users", active, null, null).statusCode()).isEqualTo(200);
 
         assertThat(api("POST", "/api/auth/logout", active, before.token(), null).statusCode()).isEqualTo(403);
         var after = csrf(active);
+        var wrongMethod = api("DELETE", "/api/me/profile", after.cookie(), after.token(), null);
+        assertError(wrongMethod, 405, "METHOD_NOT_ALLOWED");
+        assertThat(wrongMethod.headers().firstValue("Allow").orElseThrow()).contains("GET", "PATCH");
         assertThat(api("POST", "/api/auth/logout", active, before.token(), null).statusCode()).isEqualTo(403);
         var logout = api("POST", "/api/auth/logout", after.cookie(), after.token(), null);
         assertThat(logout.statusCode()).isEqualTo(204);
+        assertThat(logout.body()).isEmpty();
         assertThat(logout.headers().firstValue("Set-Cookie").orElseThrow()).contains("Max-Age=0");
         assertThat(api("GET", "/api/me/session", after.cookie(), null, null).statusCode()).isEqualTo(401);
         assertThat(api("GET", "/api/home", after.cookie(), null, null).body()).contains("\"view\":\"public\"");
@@ -606,7 +630,7 @@ class WebStationMysqlIT {
     private void verifySiteManagement(UserRow adminUser, String password) throws Exception {
         String adminCookie = loggedInCookie(adminUser.getUsername(), password);
         var token = csrf(adminCookie);
-        var info = json.readTree(api("GET", "/api/me/session", adminCookie, null, null).body());
+        var info = successData(api("GET", "/api/me/session", adminCookie, null, null));
         assertThat(info.path("canManageSite").asBoolean()).isTrue();
         var member = createMember("Managed_Fixture", "ACTIVE", password);
         var jdbc = new JdbcTemplate(dataSource);
@@ -619,6 +643,7 @@ class WebStationMysqlIT {
                 .doesNotContain("private-managed@example.test", "139-0013", "password", "workspace", "avatar", "sessionEpoch");
         assertThat(api("GET", "/api/admin/users?size=1", adminCookie, null, null).body()).contains("\"hasMore\":true");
         assertThat(api("GET", "/api/admin/users?page=0", adminCookie, null, null).statusCode()).isEqualTo(400);
+        assertError(api("GET", "/api/admin/users?page=not-a-number", adminCookie, null, null), 400, "INVALID_REQUEST");
 
         try {
             var settings = api("PATCH", "/api/admin/site", adminCookie, token.token(), json.writeValueAsString(Map.of(
@@ -719,7 +744,7 @@ class WebStationMysqlIT {
     private String viewer(String cookie) throws Exception {
         var response = api("GET", "/api/me/session", cookie, null, null);
         assertThat(response.statusCode()).isEqualTo(200);
-        var body = json.readTree(response.body());
+        var body = successData(response);
         assertThat(body.size()).isEqualTo(2);
         assertThat(body.path("canManageSite").isBoolean()).isTrue();
         return body.get("username").stringValue();
@@ -731,9 +756,30 @@ class WebStationMysqlIT {
         assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
         String returned = sessionCookie(response);
         assertThat(returned != null || cookie != null).isTrue();
-        String token = json.readTree(response.body()).path("token").stringValue();
+        String token = successData(response).path("token").stringValue();
         assertThat(token).isNotBlank();
         return new CsrfFixture(returned == null ? cookie : returned, token);
+    }
+
+    private JsonNode successData(HttpResponse<String> response) {
+        assertThat(response.statusCode()).isBetween(200, 299);
+        return envelope(response, "OK");
+    }
+
+    private void assertError(HttpResponse<String> response, int status, String code) {
+        assertThat(response.statusCode()).isEqualTo(status);
+        assertThat(envelope(response, code).isNull()).isTrue();
+        assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
+    }
+
+    private JsonNode envelope(HttpResponse<String> response, String code) {
+        var body = json.readTree(response.body());
+        assertThat(body.path("code").stringValue()).isEqualTo(code);
+        assertThat(body.path("message").stringValue()).isNotBlank();
+        assertThat(body.path("requestId").stringValue()).isEqualTo(response.headers().firstValue("X-Request-Id").orElseThrow());
+        assertThat(body.path("fieldErrors").isArray()).isTrue();
+        assertThat(body.has("data")).isTrue();
+        return body.get("data");
     }
 
     private String credentials(String username, String password) {

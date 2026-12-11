@@ -33,6 +33,7 @@ public class AccountLifecycleService {
         transaction = new TransactionTemplate(transactionManager);
     }
 
+    /** 注册限流先于哈希，入库时在同一事务内确认注册开关并创建账号、工作区。 */
     public void register(String username, String password, String confirmPassword, String address) {
         limits.checkRegistration(address);
         requireOpenRegistration(site.selectRegistrationOpen());
@@ -65,6 +66,7 @@ public class AccountLifecycleService {
         });
     }
 
+    /** 只为当前有效会话改密，提交时用旧代数作条件，阻止迟到的请求覆盖新口令。 */
     public SessionIdentity changePassword(SessionIdentity identity, String currentPassword, String newPassword,
                                           String confirmPassword) {
         limits.checkPasswordChange(identity.userId());

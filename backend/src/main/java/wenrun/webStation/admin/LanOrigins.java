@@ -17,6 +17,7 @@ final class LanOrigins {
 
     private LanOrigins() {}
 
+    /** 归一化为与浏览器比较的原点字符串，只做格式校验，不将内网来源当成授权条件。 */
     static List<String> normalize(List<String> values) {
         if (values.size() > MAX_ORIGINS) {
             throw new RequestFailure(HttpStatus.BAD_REQUEST, "INVALID_LAN_ORIGIN", "内网入口最多配置 24 项。");
@@ -78,6 +79,7 @@ final class LanOrigins {
             bytes = mapped;
         }
         String[] groups = new String[8];
+        // 浏览器用最早出现的最长连续零段压缩；单个零不压缩。
         int bestStart = 0, bestLength = 1, runStart = 0, run = 0;
         for (int i = 0; i < groups.length; i++) {
             int group = ((bytes[2 * i] & 0xff) << 8) | (bytes[2 * i + 1] & 0xff);

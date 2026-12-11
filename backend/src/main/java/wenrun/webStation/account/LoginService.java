@@ -23,6 +23,7 @@ public class LoginService {
         this.limits = limits;
     }
 
+    /** 先做来源与账号限流，再校验哈希和账号状态，只返回服务端解析的授权身份。 */
     public SessionIdentity authenticate(String username, String password, String address) {
         String key;
         try {

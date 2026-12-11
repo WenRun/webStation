@@ -15,13 +15,14 @@ import org.springframework.web.bind.annotation.RestController;
 class PublicSiteController {
     private final PublicSiteService site;
 
+    /** 绑定站点公开展示所需的配置服务。 */
     PublicSiteController(PublicSiteService site) {
         this.site = site;
     }
 
+    /** 服务端按当前会话确定本人视图；公开视图不返回当前账号或接受指定工作区。 */
     @GetMapping("/api/home")
     HomeView home(@RequestParam MultiValueMap<String, String> query, @AuthenticationPrincipal SessionIdentity identity) {
-        // 访客可以明确选公开视图，但不能用 URL 参数选择工作区。
         if (!query.isEmpty() && !(query.size() == 1 && List.of("public").equals(query.get("view")))) {
             throw new RequestFailure(HttpStatus.BAD_REQUEST, "INVALID_HOME_VIEW", "无效的首页参数。");
         }
@@ -31,11 +32,13 @@ class PublicSiteController {
                 new Network("wan"), new Layout(24, List.of()), List.of(), viewer);
     }
 
+    /** 为匿名页面读取站点名称和注册可用状态，不返回站点管理配置。 */
     @GetMapping("/api/site/public")
     PublicSite metadata() {
         return new PublicSite(siteName(), site.registrationOpen());
     }
 
+    /** 尚未完成数据库初始化时明确返回 503，不用空名称掩盖异常。 */
     private String siteName() {
         String name = site.name();
         if (name == null) {

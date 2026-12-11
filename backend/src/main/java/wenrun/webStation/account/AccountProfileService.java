@@ -29,6 +29,7 @@ public class AccountProfileService {
         return toProfile(identity, findProfile(identity.userId()));
     }
 
+    /** 在本人账号的锁范围内按需建档或部分更新，保留未提交字段并防止并发建档。 */
     @Transactional
     public Profile update(SessionIdentity identity, Edit edit) {
         String email = edit.hasEmail() ? normalizeEmail(edit.email()) : null;

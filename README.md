@@ -10,7 +10,7 @@
 | 未开放 | 头像维护、个人布局、组件插件、浏览器书签导入和按内外网切换的导航仍在后续阶段。登录后个人导航暂为空；不依赖 Redis。 |
 | 交互原型 | `docs/prototypes/` 中的 HTML 原型独立存在，只用于评审交互，不连接正式 API。不要向原型输入真实账号信息。 |
 
-**当前版本只用于本地开发与内部验证，不要直接开放公网。** 功能规划见 [PRD v0.18](docs/requirements.md)，实施阶段和接口约定见 [技术开发文档](docs/technical-design.md)。剩余平台功能按 [平台开发计划](docs/platform-development-plan.md) 推进；PLAT-03 已验收，下一项为 PLAT-04。
+**当前版本只用于本地开发与内部验证，不要直接开放公网。** 功能规划见 [PRD v0.18](docs/requirements.md)，实施阶段和接口约定见 [技术开发文档](docs/technical-design.md)。PLAT-03 已验收并提交，PLAT-04 暂缓，当前先完善接口响应和开发注释规范。进度见 [平台开发计划](docs/platform-development-plan.md)。
 
 ## 数据库连接配置
 
@@ -54,6 +54,7 @@ java -jar backend/target/webstation.jar
 - 应用默认监听 `127.0.0.1:8080`。用 `/livez` 和 `/readyz` 检查进程及数据库/数据目录；在 `/login` 可用现有账号登录，开放注册时可进入 `/register` 创建普通账号。`/workspace/account` 是登录后的账号设置，可保存或清空自己的邮箱、手机号，也可凭当前密码修改密码。改密后其他设备需重新登录。访客首页仍可直接打开。
 - 管理员登录后可从「个人后台」进入「站点管理」（`/workspace/admin`）。暂停注册不会影响已有账号；停用不删除账号和工作区，恢复后需重新登录。内网入口只保存规范化的站点来源，供后续导航择址，不授予权限。
 - 前端开发时可在另一个终端运行 `(cd frontend && npm run dev)`，在同一个 Vite 地址浏览与登录。`/api` 通过同源代理转发到 `http://127.0.0.1:8080`；后端换端口时用 `WEBSTATION_DEV_API_ORIGIN` 指定目标。仅回环监听的 `dev` 可用本地 HTTP 会话；`prod` 保持 `Secure` Cookie，部署时使用 HTTPS。
+- `/api/**` 的 JSON 使用统一响应结构，业务数据在 `data` 字段；前后端应同步更新，避免新前端连接旧后端。HTTP `204`、页面、文件和健康探针不套用业务包装。此次整理不新增数据库迁移。
 
 ## 部署与测试
 

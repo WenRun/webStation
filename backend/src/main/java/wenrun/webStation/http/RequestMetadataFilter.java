@@ -23,14 +23,25 @@ public class RequestMetadataFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        String requestId = UUID.randomUUID().toString();
-        request.setAttribute(REQUEST_ID, requestId);
-        response.setHeader(REQUEST_ID_HEADER, requestId);
+        response.setHeader(REQUEST_ID_HEADER, requestId(request));
         String path = request.getRequestURI().substring(request.getContextPath().length());
-        // 首页会扩展到个人视图，动态响应从骨架阶段就不允许共享缓存。
-        if (path.startsWith("/api/") || path.equals("/livez") || path.equals("/readyz")) {
+        // 个人会话与可撤回的导航数据都不能被客户端中间层缓存。
+        if (isApi(request) || path.equals("/livez") || path.equals("/readyz")) {
             response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
         }
         chain.doFilter(request, response);
+    }
+
+    static boolean isApi(HttpServletRequest request) {
+        String path = request.getRequestURI().substring(request.getContextPath().length());
+        return path.equals("/api") || path.startsWith("/api/");
+    }
+
+    static String requestId(HttpServletRequest request) {
+        // 只复用服务器写入的属性，不采信客户端传入的同名请求头。
+        if (request.getAttribute(REQUEST_ID) instanceof String existing) return existing;
+        String generated = UUID.randomUUID().toString();
+        request.setAttribute(REQUEST_ID, generated);
+        return generated;
     }
 }

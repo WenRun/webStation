@@ -10,6 +10,7 @@ import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.WebSecurityCustomizer;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.context.NullSecurityContextRepository;
@@ -57,14 +58,21 @@ public class SecurityConfiguration {
                 .exceptionHandling(handlers -> handlers
                         .authenticationEntryPoint((request, response, error) -> {
                             if (isPrivateApi(SessionAccessFilter.path(request))) {
-                                ApiProblem.write(json, request, response, HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "需要登录。");
+                                ApiErrors.write(json, request, response, HttpStatus.UNAUTHORIZED);
                             } else {
-                                ApiProblem.write(json, request, response, HttpStatus.NOT_FOUND, "NOT_FOUND", "请求的资源不存在。");
+                                ApiErrors.write(json, request, response, HttpStatus.NOT_FOUND);
                             }
                         })
                         .accessDeniedHandler((request, response, error) ->
-                                ApiProblem.write(json, request, response, HttpStatus.FORBIDDEN, "FORBIDDEN", "不允许执行此操作。")))
+                                ApiErrors.write(json, request, response, HttpStatus.FORBIDDEN)))
                 .build();
+    }
+
+    @Bean
+    WebSecurityCustomizer rejectedRequests(JsonMapper json) {
+        // 防火墙拒绝的请求还未到达 MVC，直接使用同一错误契约。
+        return security -> security.requestRejectedHandler((request, response, error) ->
+                ApiErrors.write(json, request, response, HttpStatus.BAD_REQUEST));
     }
 
     @Bean

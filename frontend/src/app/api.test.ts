@@ -4,7 +4,10 @@ import {
   loadPublicSite, loadSession, login, logout, register, revokeManagedAccountSessions, saveAdminSite, saveProfile,
 } from './api'
 
-const json = (body: unknown) => new Response(JSON.stringify(body), {
+const json = (data: unknown, status = 200) => new Response(JSON.stringify({
+  code: 'OK', message: '操作成功。', data, requestId: 'request-fixture', fieldErrors: [],
+}), {
+  status,
   headers: { 'content-type': 'application/json' },
 })
 
@@ -95,7 +98,7 @@ describe('session requests', () => {
 describe('registration and private account settings', () => {
   it('sends only username and both password fields when registering', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(json({ token: 'signup-token' }))
-      .mockResolvedValueOnce(new Response(null, { status: 201 }))
+      .mockResolvedValueOnce(json(null, 201))
     vi.stubGlobal('fetch', fetchMock)
     const password = '  test account password  '
     await register('Fixture', password, password)
@@ -136,12 +139,12 @@ describe('registration and private account settings', () => {
 
   it('uses only the API error code to distinguish a closed registration', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(json({ token: 'signup-token' }))
-      .mockResolvedValueOnce(new Response('{"code":"REGISTRATION_CLOSED"}', {
+      .mockResolvedValueOnce(new Response('{"code":"REGISTRATION_CLOSED","data":null,"requestId":"registration-fixture","fieldErrors":[]}', {
         status: 403, headers: { 'content-type': 'application/json' },
       }))
     vi.stubGlobal('fetch', fetchMock)
     await expect(register('Fixture', 'fixture test password', 'fixture test password'))
-      .rejects.toMatchObject({ status: 403, code: 'REGISTRATION_CLOSED' })
+      .rejects.toMatchObject({ status: 403, code: 'REGISTRATION_CLOSED', requestId: 'registration-fixture' })
   })
 })
 
@@ -183,5 +186,19 @@ describe('public navigation requests', () => {
       headers: { 'content-type': 'text/html' },
     })))
     await expect(loadHome()).rejects.toBeInstanceOf(ApiError)
+  })
+
+  it('rejects json without the unified success envelope', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"view":"public"}', {
+      headers: { 'content-type': 'application/json' },
+    })))
+    await expect(loadHome()).rejects.toMatchObject({ status: 200 })
+  })
+
+  it('returns a typed error for malformed JSON instead of a parsing exception', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{', {
+      headers: { 'content-type': 'application/json', 'x-request-id': 'invalid-json-fixture' },
+    })))
+    await expect(loadHome()).rejects.toMatchObject({ status: 200, requestId: 'invalid-json-fixture' })
   })
 })
