@@ -10,6 +10,7 @@ import wenrun.webStation.account.UserRow;
 import wenrun.webStation.bootstrap.DatabaseMigration;
 import wenrun.webStation.bootstrap.FirstAdminInitializer;
 import wenrun.webStation.card.CardService;
+import wenrun.webStation.http.AuthenticatedSessionFixture;
 import wenrun.webStation.workspace.WorkspaceMapper;
 import wenrun.webStation.workspace.WorkspaceRow;
 import java.io.IOException;
@@ -120,7 +121,17 @@ class WebStationMysqlIT {
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'card_instances'
                 """, Long.class)).isZero();
+        assertThat(Flyway.configure().dataSource(dataSource).target("5").load().migrate().migrationsExecuted).isEqualTo(1);
+        var existingCard = fixtureCard("迁移前卡片", json.createObjectNode().put("wanUrl", "https://retained.test/"));
+        jdbc.update("""
+                INSERT INTO card_instances (id, workspace_id, type, config_version, title, style, config, data_bytes)
+                VALUES (?, ?, 'link', 1, ?, 'light', ?, ?)
+                """, existingCard.id(), workspaceId, existingCard.title(), json.writeValueAsString(existingCard.config()), json.writeValueAsBytes(existingCard).length);
+        assertThat(get("/readyz").statusCode()).isEqualTo(503);
         assertThat(DatabaseMigration.migrate(dataSource).migrationsExecuted).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT title FROM card_instances WHERE id = ?", String.class, existingCard.id()))
+                .isEqualTo("迁移前卡片");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM layout_items", Long.class)).isZero();
         assertThat(DatabaseMigration.migrate(dataSource).migrationsExecuted).isZero();
         assertThat(jdbc.queryForObject("SELECT username FROM users WHERE id = ?", String.class, userId))
                 .isEqualTo("LegacyMember");
@@ -146,7 +157,7 @@ class WebStationMysqlIT {
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.TABLES
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'flyway_schema_history' AND TABLE_COMMENT <> ''
-                """, Long.class)).isEqualTo(9L);
+                """, Long.class)).isEqualTo(10L);
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.COLUMNS
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'flyway_schema_history' AND COLUMN_COMMENT = ''
@@ -154,7 +165,7 @@ class WebStationMysqlIT {
         assertThat(jdbc.queryForList("""
                 SELECT COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'flyway_schema_history' AND CONSTRAINT_NAME = 'PRIMARY'
-                """, String.class)).containsExactly("id", "id", "id", "id", "id", "id", "id", "id", "id");
+                """, String.class)).containsExactly("id", "id", "id", "id", "id", "id", "id", "id", "id", "id");
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()
                 """, Long.class)).isZero();
@@ -216,7 +227,7 @@ class WebStationMysqlIT {
 
     @Test
     void servesOnlyKnownSpaRoutesAndFingerprintedResources() throws Exception {
-        for (String path : new String[] { "/", "/help", "/privacy", "/login", "/register", "/workspace", "/workspace/account", "/workspace/cards", "/workspace/admin" }) {
+        for (String path : new String[] { "/", "/help", "/privacy", "/login", "/register", "/workspace", "/workspace/account", "/workspace/cards", "/workspace/layout", "/workspace/admin" }) {
             var response = get(path);
             assertThat(response.statusCode()).isEqualTo(200);
             assertThat(response.headers().firstValue("cache-control")).contains("no-cache");
@@ -826,6 +837,204 @@ class WebStationMysqlIT {
     private record CardOwner(AccountFixture account, String cookie, String token) {}
 
     @Test
+    void savesAndReadsOnlyTheCurrentWorkspacesPlacedCards() throws Exception {
+        var a = layoutOwner("LayoutOwnerA");
+        var b = layoutOwner("LayoutOwnerB");
+        String aId = cardId(createLink(a, 0, "本人相册", "dark", Map.of("lanUrl", "http://album.home.test/a")));
+        String unplaced = cardId(createLink(a, 1, "未放置备份", null, Map.of("wanUrl", "https://backup.test/")));
+        String bId = cardId(createLink(b, 0, "乙的服务", null, Map.of("wanUrl", "https://other.test/")));
+        assertError(get("/api/me/layout"), 401, "UNAUTHENTICATED");
+        assertError(api("PUT", "/api/me/layout", a.cookie(), null, "{\"baseRevision\":2,\"items\":[]}"), 403, "FORBIDDEN");
+        var before = layout(a);
+        assertThat(before.path("maxRows").asInt()).isEqualTo(2400);
+        assertThat(before.path("layout").path("columns").asInt()).isEqualTo(24);
+        assertThat(before.path("revision").asLong()).isEqualTo(2);
+        assertThat(before.path("cards").size()).isEqualTo(2);
+        assertThat(before.toString()).doesNotContain(bId, "other.test");
+        assertThat(home(a).path("cards").size()).isZero();
+
+        // 一次提交同时放置已有卡、创建临时卡并编辑资料；两个矩形恰好贴边。
+        var saved = successData(putLayout(a, 2,
+                List.of(position(aId, 1, 0, 5, 1), temporaryPosition("tmp-1", 6, 0, 6, 1)),
+                List.of(newLink("tmp-1", "新建的入口")), List.of(Map.of("cardId", aId, "title", "画布相册", "style", "soft"))));
+        assertThat(saved.path("revision").asLong()).isEqualTo(3);
+        String created = saved.path("newCardIds").path("tmp-1").stringValue();
+        assertThat(UUID.fromString(created).toString()).isEqualTo(created);
+        var aHome = home(a);
+        assertThat(aHome.path("layout").path("items").get(0)).isEqualTo(json.valueToTree(position(aId, 1, 0, 5, 1)));
+        assertThat(aHome.path("cards").size()).isEqualTo(2);
+        assertThat(aHome.toString()).contains(aId, created, "画布相册", "album.home.test", "新建的入口").doesNotContain(unplaced, bId, "backup.test");
+        assertThat(layout(a).path("layout")).isEqualTo(aHome.path("layout"));
+        assertThat(home(b).path("cards").size()).isZero();
+        assertThat(successData(putLayout(b, 1, List.of(position(bId, 0, 0, 12, 1)), List.of(), List.of()))
+                .path("revision").asLong()).isEqualTo(2);
+        assertThat(home(b).toString()).contains(bId).doesNotContain(aId, created, "album.home.test");
+        for (String cookie : new String[] { null, a.cookie(), b.cookie() }) {
+            var guest = successData(api("GET", "/api/home?view=public", cookie, null, null));
+            assertThat(guest.has("viewer")).isFalse();
+            assertThat(guest.path("cards").size()).isZero();
+            assertThat(guest.path("layout").path("items").size()).isZero();
+        }
+        assertThat(placed(a, aId)).isTrue();
+        assertThat(placed(a, unplaced)).isFalse();
+
+        // 数据管理的内容更新不改变坐标。画布移出只改摆放，重新放置仍可使用原卡片 ID。
+        successData(api("PATCH", "/api/me/cards/" + aId, a.cookie(), a.token(), "{\"baseRevision\":3,\"title\":\"资料编辑\"}"));
+        var afterEdit = home(a);
+        assertThat(afterEdit.path("layout")).isEqualTo(aHome.path("layout"));
+        assertThat(afterEdit.toString()).contains("资料编辑").doesNotContain("画布相册");
+        assertThat(successData(putLayout(a, 4, List.of(position(created, 6, 0, 6, 1)), List.of(), List.of()))
+                .path("revision").asLong()).isEqualTo(5);
+        assertThat(home(a).toString()).doesNotContain(aId);
+        assertThat(placed(a, aId)).isFalse();
+        assertThat(successData(api("GET", "/api/me/cards/" + aId, a.cookie(), null, null)).path("card").path("title").stringValue())
+                .isEqualTo("资料编辑");
+        successData(putLayout(a, 5, List.of(position(aId, 20, 2399, 4, 1)), List.of(), List.of()));
+        assertThat(placed(a, aId)).isTrue();
+        assertThat(api("DELETE", "/api/me/cards/" + aId + "?baseRevision=6", a.cookie(), a.token(), null).statusCode()).isEqualTo(204);
+        assertThat(layout(a).path("layout").path("items").size()).isZero();
+        assertThat(new JdbcTemplate(dataSource).queryForObject("SELECT COUNT(*) FROM layout_items WHERE card_id = ?", Long.class, aId)).isZero();
+        assertError(putLayout(a, 6, List.of(position(aId, 0, 0, 5, 1)), List.of(), List.of()), 409, "REVISION_CONFLICT");
+    }
+
+    @Test
+    void rejectsInvalidReferencesAndGeometryWithoutChangingTheSnapshot() throws Exception {
+        var owner = layoutOwner("LayoutValidationA");
+        var other = layoutOwner("LayoutValidationB");
+        var cfg = Map.of("wanUrl", "https://valid.test/");
+        String a = cardId(createLink(owner, 0, "第一张", null, cfg));
+        String b = cardId(createLink(owner, 1, "第二张", null, cfg));
+        String otherId = cardId(createLink(other, 0, "他人卡片", null, cfg));
+        var before = layout(owner);
+        assertError(putLayout(owner, 2, List.of(position(otherId, 0, 0, 6, 1)), List.of(), List.of()), 404, "CARD_NOT_FOUND");
+        assertError(putLayout(owner, 2, List.of(), List.of(), List.of(Map.of("cardId", otherId, "title", "不是我的卡片"))), 404, "CARD_NOT_FOUND");
+        assertError(putLayout(owner, 2, List.of(position(a, 0, 0, 6, 2), position(b, 5, 1, 6, 1)), List.of(), List.of()), 422, "GRID_OVERLAP");
+        assertError(putLayout(owner, 2, List.of(position(a, 0, 0, 6, 1), position(a, 6, 0, 6, 1)), List.of(), List.of()), 422, "GRID_DUPLICATE_CARD");
+        assertError(putLayout(owner, 2, List.of(position(a, 20, 0, 6, 1)), List.of(), List.of()), 422, "GRID_BOUNDS");
+        assertError(putLayout(owner, 2, List.of(position(a, 0, 2399, 6, 2)), List.of(), List.of()), 422, "GRID_BOUNDS");
+        assertError(putLayout(owner, 2, List.of(position(a, 0, 0, 3, 1)), List.of(), List.of()), 422, "GRID_MIN_SIZE");
+        assertError(putLayout(owner, 2, List.of(), List.of(newLink("void", "幽灵卡片")), List.of()), 422, "LAYOUT_REFERENCE");
+        assertError(putLayout(owner, 2, List.of(temporaryPosition("missing", 0, 0, 6, 1)), List.of(), List.of()), 422, "LAYOUT_REFERENCE");
+        assertError(putLayout(owner, 2, List.of(), List.of(), List.of(Map.of("cardId", a, "isPublic", true))), 400, "INVALID_REQUEST");
+        for (String decimal : List.of("1.0", "\"1\"", "2147483648")) {
+            String body = "{\"baseRevision\":2,\"items\":[{\"cardId\":\"%s\",\"x\":%s,\"y\":0,\"w\":6,\"h\":1}]}".formatted(a, decimal);
+            assertError(api("PUT", "/api/me/layout", owner.cookie(), owner.token(), body), 400, "INVALID_REQUEST");
+        }
+        assertError(putLayout(owner, 2, java.util.Collections.nCopies(1001, position(a, 0, 0, 6, 1)), List.of(), List.of()), 422, "LAYOUT_LIMIT");
+        assertThat(layout(owner)).isEqualTo(before);
+    }
+
+    @Test
+    void rollsBackNewCardsEditsAndReplacedPositionsIfLayoutInsertFails() throws Exception {
+        var owner = layoutOwner("LayoutRollbackProbe");
+        String id = cardId(createLink(owner, 0, "不会被覆盖", null, Map.of("wanUrl", "https://keep.test/")));
+        successData(putLayout(owner, 1, List.of(position(id, 0, 2, 6, 1)), List.of(), List.of()));
+        var before = layout(owner);
+        var jdbc = new JdbcTemplate(dataSource);
+        jdbc.execute("""
+                CREATE TRIGGER reject_fixture_layout BEFORE INSERT ON layout_items FOR EACH ROW
+                BEGIN
+                    IF NEW.workspace_id = '%s' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fixture layout failure'; END IF;
+                END
+                """.formatted(owner.account().workspaceId()));
+        try {
+            var failed = putLayout(owner, 2, List.of(position(id, 0, 1, 6, 1), temporaryPosition("tmp", 6, 1, 6, 1)),
+                    List.of(newLink("tmp", "不会入库")), List.of(Map.of("cardId", id, "title", "不会保存")));
+            assertError(failed, 503, "DATABASE_UNAVAILABLE");
+            assertThat(failed.body()).doesNotContain("fixture layout failure");
+            assertThat(layout(owner)).isEqualTo(before);
+            assertThat(home(owner).path("layout")).isEqualTo(before.path("layout"));
+        } finally {
+            jdbc.execute("DROP TRIGGER reject_fixture_layout");
+        }
+    }
+
+    @Test
+    void cardCreationAndLayoutSaveShareOneRevisionUnderConcurrency() throws Exception {
+        var owner = layoutOwner("LayoutRaceProbe");
+        var start = new CountDownLatch(1);
+        HttpResponse<String> a;
+        HttpResponse<String> b;
+        try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+            var layout = workers.submit(() -> {
+                start.await();
+                return putLayout(owner, 0, List.of(temporaryPosition("tmp", 0, 0, 6, 1)), List.of(newLink("tmp", "布局事务")), List.of());
+            });
+            var card = workers.submit(() -> {
+                start.await();
+                return postLink(owner, 0, "资料事务", Map.of("wanUrl", "https://race.test/"));
+            });
+            start.countDown();
+            a = layout.get(10, TimeUnit.SECONDS);
+            b = card.get(10, TimeUnit.SECONDS);
+        }
+        if (a.statusCode() == 200) assertError(b, 409, "REVISION_CONFLICT");
+        else { assertError(a, 409, "REVISION_CONFLICT"); assertThat(b.statusCode()).isEqualTo(201); }
+        var saved = layout(owner);
+        assertThat(saved.path("revision").asLong()).isOne();
+        assertThat(saved.path("cards").size()).isOne();
+        assertThat(home(owner).path("cards").size()).isEqualTo(a.statusCode() == 200 ? 1 : 0);
+    }
+
+    @Test
+    void layoutCreationSharesTheDataPagesWorkspaceQuota() throws Exception {
+        var owner = layoutOwner("LayoutQuotaProbe");
+        var rows = new ArrayList<CardService.Card>();
+        var config = json.createObjectNode().put("wanUrl", "https://example.test/");
+        for (int i = 0; i < 999; i++) rows.add(fixtureCard("个人资料 " + i, config));
+        seedCards(owner, rows);
+        assertError(putLayout(owner, 0, List.of(temporaryPosition("tmp-1", 0, 0, 6, 1), temporaryPosition("tmp-2", 6, 0, 6, 1)),
+                List.of(newLink("tmp-1", "新卡 1"), newLink("tmp-2", "新卡 2")), List.of()), 409, "CARD_COUNT_LIMIT");
+        assertThat(layout(owner).path("revision").asLong()).isZero();
+        assertThat(layout(owner).path("cards").size()).isEqualTo(999);
+        assertThat(home(owner).path("cards").size()).isZero();
+    }
+
+    private CardOwner layoutOwner(String username) throws Exception {
+        var account = createMember(username, "ACTIVE", "a disposable test password");
+        var identity = identities.findActiveIdentity(account.id(), 0);
+        assertThat(identity).isNotNull();
+        // HTTP 测试仍通过真实 Cookie、CSRF 和代数校验；已有登录测试继续覆盖限流本身。
+        var csrf = csrf(AuthenticatedSessionFixture.cookie(sessions, identity));
+        return new CardOwner(account, csrf.cookie(), csrf.token());
+    }
+
+    private JsonNode layout(CardOwner owner) throws Exception {
+        var response = api("GET", "/api/me/layout", owner.cookie(), null, null);
+        assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
+        return successData(response);
+    }
+
+    private JsonNode home(CardOwner owner) throws Exception {
+        return successData(api("GET", "/api/home", owner.cookie(), null, null));
+    }
+
+    private boolean placed(CardOwner owner, String id) throws Exception {
+        var items = successData(api("GET", "/api/me/cards", owner.cookie(), null, null)).path("items");
+        for (var row : items) if (id.equals(cardId(row))) return row.path("placed").asBoolean();
+        throw new AssertionError("Missing card summary");
+    }
+
+    private HttpResponse<String> putLayout(CardOwner owner, long revision, List<?> items, List<?> newCards, List<?> updates) throws Exception {
+        return api("PUT", "/api/me/layout", owner.cookie(), owner.token(), json.writeValueAsString(
+                Map.of("baseRevision", revision, "items", items, "newCards", newCards, "cardUpdates", updates)));
+    }
+
+    private static String cardId(JsonNode row) { return row.path("id").stringValue(); }
+
+    private static Map<String, Object> position(String id, int x, int y, int w, int h) {
+        return Map.of("cardId", id, "x", x, "y", y, "w", w, "h", h);
+    }
+
+    private static Map<String, Object> temporaryPosition(String id, int x, int y, int w, int h) {
+        return Map.of("clientId", id, "x", x, "y", y, "w", w, "h", h);
+    }
+
+    private static Map<String, Object> newLink(String id, String title) {
+        return Map.of("clientId", id, "type", "link", "title", title, "style", "dark", "config", Map.of("wanUrl", "https://new.test/"));
+    }
+
+    @Test
     void packagesMapperMigrationAndVueAssetsTogether() throws IOException {
         try (var jar = new ZipFile("target/webstation.jar")) {
             assertThat(jar.getEntry("BOOT-INF/classes/wenrun/webStation/WebStationApplication.class")).isNotNull();
@@ -834,11 +1043,13 @@ class WebStationMysqlIT {
             assertThat(jar.getEntry("BOOT-INF/classes/application-prod.yml")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/mapper/SiteMapper.xml")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/mapper/CardMapper.xml")).isNotNull();
+            assertThat(jar.getEntry("BOOT-INF/classes/mapper/LayoutMapper.xml")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V1__platform_baseline.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V2__standardize_table_definitions.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V3__add_user_profiles.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V4__add_admin_audit.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V5__add_card_instances.sql")).isNotNull();
+            assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V6__add_layout_items.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/static/index.html")).isNotNull();
         }
     }

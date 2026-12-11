@@ -3,7 +3,7 @@ import { onMounted, reactive, ref, type Component } from 'vue'
 import type { CardDraft, CardTemplate } from '../app/api'
 import { buildLinkDraft, CARD_TITLE_LIMIT, LINK_URL_LIMIT } from './linkDraft'
 
-const props = defineProps<{ definition: CardTemplate; initial: CardDraft; preview?: Component; disabled: boolean; stale: boolean }>()
+const props = defineProps<{ definition: CardTemplate; initial: CardDraft; preview?: Component; disabled: boolean; stale: boolean; submitLabel?: string }>()
 const emit = defineEmits<{ save: [draft: CardDraft] }>()
 const text = (value: unknown) => typeof value === 'string' ? value : ''
 const fields = reactive({
@@ -46,7 +46,7 @@ function save() {
       <component :is="preview" :title="fields.title.trim() || definition.name" :variant="fields.style" />
     </div>
     <p v-if="validation" class="form-error" role="alert">{{ validation }}</p>
-    <button class="outline-link" type="submit" :disabled="disabled || stale">保存卡片</button>
+    <button class="outline-link" type="submit" :disabled="disabled || stale">{{ submitLabel ?? '保存卡片' }}</button>
   </form>
 </template>
 

@@ -1,0 +1,109 @@
+import { onMounted, onUnmounted, shallowRef } from 'vue'
+import type { GridPosition, GridRect } from '../app/api'
+import { COLUMNS } from '../station/grid'
+import { inBounds, placementProblem } from './geometry'
+
+interface DragSource {
+  kind: 'add' | 'move' | 'resize'
+  rect: GridRect
+  minimum: { w: number; h: number }
+  currentId?: string
+  drop: (rect: GridRect) => void
+}
+
+interface ActiveDrag extends DragSource {
+  id: number
+  originX: number
+  originY: number
+  gridLeft: number
+  gridTop: number
+  target: HTMLElement
+}
+
+export function useLayoutDrag(grid: () => HTMLElement | undefined, viewport: () => HTMLElement | undefined,
+                              positions: () => readonly GridPosition[], maxRows: () => number,
+                              feedback: (notice: string) => void) {
+  const ghost = shallowRef<{ rect: GridRect; valid: boolean }>()
+  let active: ActiveDrag | undefined
+  let candidate: GridRect | undefined
+  let moved = false
+  let issue = ''
+
+  function start(event: PointerEvent, source: DragSource) {
+    const bounds = grid()?.getBoundingClientRect()
+    if (!bounds || active || event.button !== 0 || !event.isPrimary || event.pointerType === 'touch') return
+    const target = event.currentTarget as HTMLElement
+    active = { ...source, id: event.pointerId, originX: event.clientX, originY: event.clientY,
+      gridLeft: bounds.left, gridTop: bounds.top, target }
+    target.setPointerCapture(event.pointerId)
+    event.preventDefault()
+  }
+
+  function update(event: PointerEvent) {
+    const current = active
+    const el = grid(), scroll = viewport()
+    if (!current || current.id !== event.pointerId || !el || !scroll) return
+    const { clientX: x, clientY: y } = event
+    if (!moved && Math.hypot(x - current.originX, y - current.originY) < 5) return
+    moved = true
+    const bounds = el.getBoundingClientRect(), clip = scroll.getBoundingClientRect(), css = getComputedStyle(el)
+    const inside = x >= Math.max(bounds.left, clip.left) && x < Math.min(bounds.right, clip.right)
+      && y >= Math.max(bounds.top, clip.top) && y < Math.min(bounds.bottom, clip.bottom)
+    if (!inside) {
+      candidate = undefined
+      ghost.value = undefined
+      issue = '请把卡片拖到画布内。'
+      return
+    }
+    const gap = parseFloat(css.columnGap), stepX = (bounds.width + gap) / COLUMNS
+    const stepY = parseFloat(css.getPropertyValue('--station-row')) + parseFloat(css.rowGap)
+    // 根据真正渲染的网格计算列距；滚动容器移动后仍保留拖动起点和手柄偏移。
+    const dx = Math.round((x - current.originX + current.gridLeft - bounds.left) / stepX)
+    const dy = Math.round((y - current.originY + current.gridTop - bounds.top) / stepY)
+    const rect = current.rect
+    candidate = current.kind === 'add' ? { ...rect, x: Math.floor((x - bounds.left) / stepX), y: Math.floor((y - bounds.top) / stepY) }
+      : current.kind === 'move' ? { ...rect, x: rect.x + dx, y: rect.y + dy }
+        : { ...rect, w: rect.w + dx, h: rect.h + dy }
+    issue = placementProblem(candidate, current.minimum, positions(), current.currentId, maxRows())
+    ghost.value = inBounds(candidate, maxRows()) ? { rect: candidate, valid: !issue } : undefined
+  }
+
+  function cancel() {
+    if (active?.target.hasPointerCapture(active.id)) active.target.releasePointerCapture(active.id)
+    active = undefined
+    candidate = undefined
+    ghost.value = undefined
+    moved = false
+    issue = ''
+  }
+
+  function end(event: PointerEvent) {
+    const current = active
+    if (!current || current.id !== event.pointerId) return
+    update(event)
+    const result = moved && !issue ? candidate : undefined
+    const failed = moved ? issue : ''
+    cancel()
+    if (result) current.drop(result)
+    else if (failed) feedback(failed)
+  }
+
+  function pointerCancel(event: PointerEvent) { if (active?.id === event.pointerId) cancel() }
+  function keyboard(event: KeyboardEvent) { if (event.key === 'Escape' && active) cancel() }
+
+  onMounted(() => {
+    window.addEventListener('pointermove', update)
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', pointerCancel)
+    window.addEventListener('keydown', keyboard)
+  })
+  onUnmounted(() => {
+    cancel()
+    window.removeEventListener('pointermove', update)
+    window.removeEventListener('pointerup', end)
+    window.removeEventListener('pointercancel', pointerCancel)
+    window.removeEventListener('keydown', keyboard)
+  })
+
+  return { start, cancel, ghost }
+}

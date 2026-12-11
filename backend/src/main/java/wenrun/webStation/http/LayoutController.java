@@ -1,0 +1,103 @@
+package wenrun.webStation.http;
+
+import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Function;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import wenrun.webStation.account.SessionIdentity;
+import wenrun.webStation.card.CardRules;
+import wenrun.webStation.card.CardService;
+import wenrun.webStation.layout.LayoutService;
+
+@RestController
+@RequestMapping("/api/me/layout")
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+class LayoutController {
+    // 单次提交可包含整个工作区，紧凑卡片数据上限 2 MiB；再给坐标和传输开销留出余量。
+    private static final int MAX_LAYOUT_REQUEST_BYTES = 4 * 1024 * 1024;
+    private final LayoutService layouts;
+    private final JsonMapper json;
+
+    /** 绑定本人布局服务与 JSON 解析，不从 URL 或请求体取得账号或工作区。 */
+    LayoutController(LayoutService layouts, JsonMapper json) {
+        this.layouts = layouts;
+        this.json = json;
+    }
+
+    /** 读取本人编辑快照：已保存位置、可放置资料、站名和对应的工作区修订号。 */
+    @GetMapping
+    LayoutService.Snapshot snapshot(@AuthenticationPrincipal SessionIdentity identity) {
+        return layouts.read(identity);
+    }
+
+    /** 保存本人完整布局；位置、新卡和资料编辑在一个事务内成功或整体回滚。 */
+    @PutMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
+    LayoutService.Saved save(@AuthenticationPrincipal SessionIdentity identity, HttpServletRequest request) throws IOException {
+        var body = JsonRequest.read(request, json, MAX_LAYOUT_REQUEST_BYTES, "baseRevision", "items", "newCards", "cardUpdates");
+        return layouts.save(identity, new LayoutService.Save(JsonRequest.requiredRevision(body),
+                readList(body.path("items"), false, LayoutController::item),
+                readList(body.path("newCards"), true, LayoutController::newCard),
+                readList(body.path("cardUpdates"), true, LayoutController::update)));
+    }
+
+    /** 只读布局允许的引用和零基整数坐标，拒绝浮点、字符串和越过整数范围的值。 */
+    private static LayoutService.Item item(JsonNode row) {
+        JsonRequest.onlyFields(row, "cardId", "clientId", "x", "y", "w", "h");
+        return new LayoutService.Item(optionalReference(row, "cardId"), optionalReference(row, "clientId"),
+                JsonRequest.requiredInt(row, "x"), JsonRequest.requiredInt(row, "y"),
+                JsonRequest.requiredInt(row, "w"), JsonRequest.requiredInt(row, "h"));
+    }
+
+    /** 解析本次布局内的临时实例；公开标记、配置版本和最终 ID 一律由服务端决定。 */
+    private static LayoutService.NewCard newCard(JsonNode row) {
+        JsonRequest.onlyFields(row, "clientId", "type", "title", "style", "config");
+        return new LayoutService.NewCard(reference(row, "clientId"),
+                new CardService.Create(JsonRequest.requiredText(row, "type"), JsonRequest.requiredText(row, "title"),
+                        optionalText(row, "style"), row.get("config")));
+    }
+
+    /** 解析已有卡片的可编辑字段；配置出现时整体替换，省略则保留原值。 */
+    private static LayoutService.Update update(JsonNode row) {
+        JsonRequest.onlyFields(row, "cardId", "title", "style", "config");
+        if (row.size() < 2) throw JsonRequest.invalidRequest();
+        return new LayoutService.Update(reference(row, "cardId"),
+                new CardService.Edit(optionalText(row, "title"), optionalText(row, "style"), row.get("config")));
+    }
+
+    /** 限制批量清单的数量，空位置清单表示清空画布，不删除现有卡片。 */
+    private static <T> List<T> readList(JsonNode value, boolean optional, Function<JsonNode, T> decode) {
+        if (optional && value.isMissingNode()) return List.of();
+        if (!value.isArray()) throw JsonRequest.invalidRequest();
+        if (value.size() > CardRules.MAX_CARDS) throw LayoutService.tooMany();
+        var result = new ArrayList<T>(value.size());
+        for (JsonNode entry : value) result.add(decode.apply(entry));
+        return result;
+    }
+
+    /** 被省略的文本交由服务默认或保留；显式空值不是文本。 */
+    private static String optionalText(JsonNode body, String key) {
+        return body.has(key) ? JsonRequest.requiredText(body, key) : null;
+    }
+
+    /** 区分未提交的引用和错误值，最终要求恰好选择一种引用。 */
+    private static String optionalReference(JsonNode body, String key) {
+        return body.has(key) ? reference(body, key) : null;
+    }
+
+    /** 引用是有界标识，不允许长字符串进入归属查询。 */
+    private static String reference(JsonNode body, String key) {
+        String value = JsonRequest.requiredText(body, key);
+        if (value.isEmpty() || value.length() > 64) throw JsonRequest.invalidRequest();
+        return value;
+    }
+}

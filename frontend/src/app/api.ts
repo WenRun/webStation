@@ -74,12 +74,41 @@ export interface CardSummary {
   type: string
   title: string
   style: string
+  placed: boolean
 }
 
 export type CardPage = ResultPage<CardSummary> & { viewer: SessionViewer; revision: number }
+export type StationCardData = CardDraft & { id: string; type: string }
+export type SavedCard = StationCardData & { configVersion: number; isPublic: boolean }
+
 export interface CardSnapshot {
   revision: number
-  card: CardSummary & CardDraft & { configVersion: number; isPublic: boolean }
+  card: SavedCard
+}
+
+export interface GridRect { x: number; y: number; w: number; h: number }
+export type GridPosition = GridRect & { cardId: string }
+export type StationLayout = { columns: 24; items: GridPosition[] }
+
+export interface PersonalLayout {
+  viewer: SessionViewer
+  siteName: string
+  revision: number
+  maxRows: number
+  layout: StationLayout
+  cards: SavedCard[]
+}
+
+export interface LayoutSave {
+  baseRevision: number
+  items: (GridRect & ({ cardId: string } | { clientId: string }))[]
+  newCards: (CardDraft & { clientId: string; type: string })[]
+  cardUpdates: (CardDraft & { cardId: string })[]
+}
+
+export interface LayoutSaved {
+  revision: number
+  newCardIds: Record<string, string>
 }
 
 interface HomePayload {
@@ -90,8 +119,8 @@ interface HomePayload {
     background: { mode: 'builtin'; images: [] }
   }
   network: { mode: 'wan' }
-  layout: { columns: 24; items: { cardId: string; x: number; y: number; w: number; h: number }[] }
-  cards: { id: string; type: string; title: string; style: string; config: Record<string, unknown> }[]
+  layout: StationLayout
+  cards: StationCardData[]
 }
 
 export type HomeView = HomePayload & (
@@ -151,7 +180,8 @@ async function load<T>(path: string, signal?: AbortSignal): Promise<T> {
   return jsonBody<T>(await request(path, { signal }))
 }
 
-export const loadHome = (signal?: AbortSignal) => load<HomeView>('/api/home', signal)
+export const loadHome = (signal?: AbortSignal, publicOnly = false) =>
+  load<HomeView>(publicOnly ? '/api/home?view=public' : '/api/home', signal)
 export const loadPublicSite = (signal?: AbortSignal) => load<PublicSite>('/api/site/public', signal)
 export const loadSession = (signal?: AbortSignal) => load<SessionDetails>('/api/me/session', signal)
 export const loadProfile = (signal?: AbortSignal) => load<AccountProfile>('/api/me/profile', signal)
@@ -229,3 +259,8 @@ export const saveCard = (username: string, id: string, baseRevision: number, dra
 export const deleteCard = (username: string, id: string, baseRevision: number, signal?: AbortSignal) =>
   writeWithCsrf(`${cardPath(id)}?baseRevision=${baseRevision}`, 'DELETE', undefined, signal, username)
     .then(response => expectStatus(response, 204))
+
+export const loadPersonalLayout = (signal?: AbortSignal) => load<PersonalLayout>('/api/me/layout', signal)
+
+export const savePersonalLayout = (username: string, data: LayoutSave, signal?: AbortSignal) =>
+  writeWithCsrf('/api/me/layout', 'PUT', data, signal, username).then(jsonBody<LayoutSaved>)

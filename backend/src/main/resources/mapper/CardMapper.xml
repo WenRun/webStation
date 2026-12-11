@@ -2,16 +2,27 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="wenrun.webStation.card.CardMapper">
     <select id="findPage" resultType="wenrun.webStation.card.CardService$Summary">
-        SELECT id, type, title, style FROM card_instances WHERE workspace_id = #{workspaceId}
-        <if test="type != null">AND type = #{type}</if>
+        SELECT c.id, c.type, c.title, c.style, EXISTS (
+            SELECT 1 FROM layout_items l WHERE l.workspace_id = c.workspace_id AND l.card_id = c.id
+        ) AS placed
+        FROM card_instances c WHERE c.workspace_id = #{workspaceId}
+        <if test="type != null">AND c.type = #{type}</if>
         <!-- 在单个工作区的有界数据内做字面量匹配，不把 % 和 _ 解释为通配符。 -->
-        <if test="query != ''">AND LOCATE(#{query}, title) &gt; 0</if>
-        ORDER BY created_at DESC, id DESC LIMIT #{limit} OFFSET #{offset}
+        <if test="query != ''">AND LOCATE(#{query}, c.title) &gt; 0</if>
+        ORDER BY c.created_at DESC, c.id DESC LIMIT #{limit} OFFSET #{offset}
     </select>
     <select id="measureUsage" resultType="wenrun.webStation.card.CardMapper$Usage">
         SELECT COUNT(*) AS cardCount, COALESCE(SUM(data_bytes), 0) AS dataBytes
         FROM card_instances WHERE workspace_id = #{workspaceId}
     </select>
+    <!-- 在已加锁的布局保存事务内批量创建，避免每个临时 ID 都触发一次 JDBC 往返。 -->
+    <insert id="insertNewCards">
+        INSERT INTO card_instances (id, workspace_id, type, config_version, title, style, config, data_bytes) VALUES
+        <foreach collection="rows" item="r" separator=",">
+            (#{r.id}, #{r.workspaceId}, #{r.type}, #{r.configVersion}, #{r.title}, #{r.style},
+             #{r.config,typeHandler=wenrun.webStation.card.CardConfigTypeHandler}, #{r.dataBytes})
+        </foreach>
+    </insert>
     <update id="updateDetails">
         UPDATE card_instances
         SET title = #{title}, style = #{style}, config = #{config,typeHandler=wenrun.webStation.card.CardConfigTypeHandler},

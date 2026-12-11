@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 只负责呈现，不根据内外网地址发起请求或生成可点击的预览链接。
-defineProps<{ title: string; variant: string }>()
+defineProps<{ title: string; variant: string; config?: Record<string, unknown> }>()
 </script>
 
 <template>
@@ -13,10 +13,11 @@ defineProps<{ title: string; variant: string }>()
 </template>
 
 <style scoped>
-.link-card { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 48px; padding: 10px 14px;
+.link-card { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 48px; height: 100%; padding: 10px 14px;
   border: 1px solid #c6d0df; border-radius: 12px; background: #f7faff; color: #17263c; }
 .link-card[data-style="soft"] { background: #e1edf9; color: #172f57; }
 .link-card[data-style="dark"] { background: #27374f; border-color: #27374f; color: #fff; }
 .link-card svg { flex-shrink: 0; }
-.link-card strong { min-width: 0; overflow-wrap: anywhere; }
+.link-card strong { min-width: 0; overflow-wrap: anywhere; line-height: 1.2;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 </style>

@@ -43,4 +43,8 @@ public class CardRow {
     public boolean getIsPublic() { return isPublic; }
     public JsonNode getConfig() { return config; }
     public int getDataBytes() { return dataBytes; }
+
+    public CardService.Card toCard() {
+        return new CardService.Card(id, type, configVersion, title, style, isPublic, config);
+    }
 }

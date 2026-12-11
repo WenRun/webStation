@@ -51,7 +51,7 @@ const { value: state, error, pending, refresh, clear } = useSessionRead(async (s
   }
   if (!signal.aborted) knownUsername = list.viewer.username
   return { list, templates }
-}, clearIdentityState)
+}, { onInvalidate: clearIdentityState })
 
 function clearAction() {
   operation?.abort()
@@ -221,7 +221,8 @@ function confirmDelete() {
         <button class="outline-link" type="button" @click="refresh">重试</button>
       </template>
       <template v-else-if="state">
-        <p>这里的卡片仅本人可见。当前只保存资料；放置和首页展示尚未开放。</p>
+        <p>这里的卡片仅本人可见。「已展示」表示已保存到个人首页；位置和尺寸请到布局配置调整。</p>
+        <p><RouterLink to="/workspace/layout">打开布局配置</RouterLink></p>
         <p v-if="notice" role="status">{{ notice }}</p>
         <p v-if="signOutFailed" role="alert">暂时无法确认退出，请重试。</p>
         <section aria-labelledby="template-heading">
@@ -242,7 +243,7 @@ function confirmDelete() {
           <button v-if="!needsRefresh" class="outline-link cancel-card" type="button" :disabled="blocked" @click="clearAction">取消编辑</button>
         </section>
         <div v-if="confirmation" ref="deletePrompt" class="status-panel" role="group" tabindex="-1" aria-label="删除卡片确认">
-          <p>确认删除「{{ confirmation.card.title }}」？删除后无法撤销。</p>
+          <p>确认删除「{{ confirmation.card.title }}」？删除会一并移除首页位置且无法撤销。</p>
           <div v-if="!needsRefresh" class="card-actions">
             <button type="button" :disabled="blocked" @click="clearAction">取消删除</button>
             <button type="button" :disabled="blocked" @click="confirmDelete">确认删除</button>
@@ -267,7 +268,7 @@ function confirmDelete() {
             <li v-for="card in state.list.items" :key="card.id">
               <div class="card-summary">
                 <strong>{{ card.title }}</strong>
-                <small>{{ templateFor(card.type)?.name ?? card.type }} · {{ styleLabel(card) }} · 未放置</small>
+                <small>{{ templateFor(card.type)?.name ?? card.type }} · {{ styleLabel(card) }} · {{ card.placed ? '已展示' : '未放置' }}</small>
               </div>
               <div class="card-actions">
                 <button v-if="cardEditor(card.type) && templateFor(card.type)" class="outline-link" type="button" :disabled="listBlocked"

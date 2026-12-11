@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import { watch } from 'vue'
+import { computed, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { loadHome } from '../app/api'
 import { announceSessionChange, useSessionRead, useSignOut } from '../app/session'
 import StationView from '../station/StationView.vue'
 
-const { value: home, error, pending, refresh } = useSessionRead(loadHome)
+const route = useRoute()
+const publicOnly = computed(() => route.query.view === 'public')
+const { value: home, error, pending, refresh } = useSessionRead(signal => loadHome(signal, publicOnly.value))
+watch(publicOnly, refresh, { flush: 'sync' })
 const { signingOut, signOutFailed, signOut } = useSignOut(() => announceSessionChange())
 watch(home, (current) => { document.title = current?.appearance.name ?? 'webStation' })
 </script>
 
 <template>
   <StationView :site-name="home?.appearance.name ?? 'webStation'" :pending="pending"
-    :viewer="home?.viewer" :signing-out="signingOut" @logout="signOut">
+    :viewer="home?.viewer" :layout="home?.layout" :cards="home?.cards" :signing-out="signingOut" @logout="signOut">
     <p v-if="pending" class="sr-only" role="status">正在加载导航</p>
     <section v-else-if="error" class="status-panel" aria-labelledby="load-error">
       <p id="load-error" role="alert">暂时无法加载导航，请稍后重试。</p>

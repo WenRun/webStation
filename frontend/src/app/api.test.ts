@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   ApiError, changeManagedAccountStatus, changePassword, createCard, deleteCard, loadAdminAudit, loadCard, loadCards,
-  loadCardTemplates, loadHome, loadManagedAccounts, loadProfile, saveCard,
+  loadCardTemplates, loadHome, loadManagedAccounts, loadPersonalLayout, loadProfile, saveCard, savePersonalLayout,
   loadPublicSite, loadSession, login, logout, register, revokeManagedAccountSessions, saveAdminSite, saveProfile,
 } from './api'
 
@@ -10,6 +10,35 @@ const json = (data: unknown, status = 200) => new Response(JSON.stringify({
 }), {
   status,
   headers: { 'content-type': 'application/json' },
+})
+
+describe('layout requests', () => {
+  it('loads the personal workspace snapshot without a client-chosen workspace', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(json({ revision: 12, layout: { columns: 24, items: [] } }))
+    vi.stubGlobal('fetch', fetchMock)
+    expect((await loadPersonalLayout()).revision).toBe(12)
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/me/layout', expect.objectContaining({ cache: 'no-store' }))
+  })
+
+  it('sends copy-on-save through one CSRF-guarded PUT and resolves temporary IDs', async () => {
+    const payload = { baseRevision: 4, items: [{ clientId: 'tmp-1', x: 1, y: 2, w: 6, h: 1 }],
+      newCards: [{ clientId: 'tmp-1', type: 'link', title: 'A', style: 'light', config: { wanUrl: 'https://example.test/' } }],
+      cardUpdates: [] }
+    const fetchMock = vi.fn().mockResolvedValueOnce(json({ token: 'fixture-token', viewer: { username: 'Fixture' } }))
+      .mockResolvedValueOnce(json({ revision: 5, newCardIds: { 'tmp-1': 'real-id' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await savePersonalLayout('Fixture', payload)).toEqual({ revision: 5, newCardIds: { 'tmp-1': 'real-id' } })
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/me/layout', expect.objectContaining({
+      method: 'PUT', body: JSON.stringify(payload), headers: expect.objectContaining({ 'X-CSRF-TOKEN': 'fixture-token' }),
+    }))
+  })
+
+  it('does not use a personal request for an explicit public homepage', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(json({ view: 'public', cards: [] }))
+    vi.stubGlobal('fetch', fetchMock)
+    expect((await loadHome(undefined, true)).view).toBe('public')
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/home?view=public', expect.objectContaining({ cache: 'no-store' }))
+  })
 })
 
 describe('personal card requests', () => {

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="wenrun.webStation.layout.LayoutMapper">
+    <select id="findSavedPositions" resultType="wenrun.webStation.layout.GridPosition">
+        SELECT l.card_id AS cardId, l.x, l.y, l.w, l.h FROM layout_items l
+        JOIN card_instances c ON c.workspace_id = l.workspace_id AND c.id = l.card_id
+        WHERE l.workspace_id = #{workspaceId}
+        ORDER BY l.y, l.x, l.card_id
+    </select>
+    <insert id="insertPositions">
+        INSERT INTO layout_items (id, workspace_id, card_id, x, y, w, h) VALUES
+        <foreach collection="rows" item="r" separator=",">
+            (#{r.id}, #{workspaceId}, #{r.position.cardId}, #{r.position.x}, #{r.position.y}, #{r.position.w}, #{r.position.h})
+        </foreach>
+    </insert>
+</mapper>

@@ -1,6 +1,6 @@
 # webStation 开发期部署和验证
 
-本阶段只用于内部验证，支持账号会话、本人联系方式、管理员站点管理及私有链接卡管理，尚不提供拖拽布局、首页卡片展示、第三方插件安装或生产旧数据迁移。Compose 不启动 MySQL 或 Redis；`prod` 会话 Cookie 要求浏览器通过 HTTPS 访问，不能用明文 HTTP 验证生产登录。启动前先将数据库迁移到 V5。
+本阶段只用于内部验证，支持账号会话、本人联系方式、管理员站点管理、私有链接卡和个人 24 列布局。尚不提供内外网择址、访客发布、第三方插件安装或生产旧数据迁移。Compose 不启动 MySQL 或 Redis；`prod` 会话 Cookie 要求浏览器通过 HTTPS 访问，不能用明文 HTTP 验证生产登录。启动前先将数据库迁移到 V6。
 
 镜像和 Compose 默认启用生产配置 [application-prod.yml](../backend/src/main/resources/application-prod.yml)，与本地默认的 [application-dev.yml](../backend/src/main/resources/application-dev.yml) 分开。连接串、用户名、密码由部署环境提供，不在生产 YAML 中保存实际值；缺项时拒绝启动。裸 JAR 使用生产配置时，需要在运行 `migrate`、`admin init` 和 Web 服务前设置 `SPRING_PROFILES_ACTIVE=prod`。
 
@@ -57,4 +57,4 @@ export WEBSTATION_TEST_MYSQL_PASSWORD
 (cd backend && ./mvnw -B -ntp -Pmysql-it clean verify)
 ```
 
-此处的明文 JDBC 连接选项仅用于回环地址的一次性测试库，不用于部署。集成测试会建表并插入测试账号、工作区和卡片，覆盖归属隔离、并发保存与配额；完成后可删除临时库。GitHub CI 使用一次性 MySQL 服务，并验证 JAR 与 Docker 构建。
+此处的明文 JDBC 连接选项仅用于回环地址的一次性测试库，不用于部署。集成测试会建表并插入测试账号、工作区、卡片和布局，覆盖归属隔离、并发保存、事务回滚与配额；完成后可删除临时库。GitHub CI 使用一次性 MySQL 服务，并验证 JAR 与 Docker 构建。

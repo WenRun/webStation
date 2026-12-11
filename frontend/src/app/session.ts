@@ -3,6 +3,7 @@ import { logout } from './api'
 
 const revision = ref(0)
 const hidden = ref(0)
+const foreground = ref(0)
 const channel = typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined'
   ? new BroadcastChannel('webstation-session') : undefined
 
@@ -11,7 +12,7 @@ if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', () => { hidden.value++ })
   window.addEventListener('pageshow', (event) => { if (event.persisted) revision.value++ })
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') revision.value++
+    if (document.visibilityState === 'visible') foreground.value++
   })
   channel?.addEventListener('message', (event) => {
     if (event.data === 'session-changed') revision.value++
@@ -24,7 +25,9 @@ export function announceSessionChange(refreshCurrent = true) {
   channel?.postMessage('session-changed')
 }
 
-export function useSessionRead<T>(load: (signal: AbortSignal) => Promise<T>, onInvalidate?: () => void) {
+export function useSessionRead<T>(load: (signal: AbortSignal) => Promise<T>, options: {
+  onInvalidate?: () => void; onForeground?: () => void
+} = {}) {
   const value = shallowRef<T>()
   const error = shallowRef<unknown>()
   const pending = ref(true)
@@ -54,8 +57,11 @@ export function useSessionRead<T>(load: (signal: AbortSignal) => Promise<T>, onI
   onMounted(refresh)
   onUnmounted(clear)
   // 调用方可在会话重验前丢弃关联输入；常规分页或重试不属于换会话。
-  watch(revision, () => { onInvalidate?.(); void refresh() }, { flush: 'sync' })
-  watch(hidden, () => { onInvalidate?.(); clear() }, { flush: 'sync' })
+  function invalidate() { options.onInvalidate?.(); void refresh() }
+  watch(revision, invalidate, { flush: 'sync' })
+  // 有未保存画布时，回到前台先核对身份而非丢弃同账号草稿；退出/换号仍立即清空。
+  watch(foreground, () => options.onForeground ? options.onForeground() : invalidate(), { flush: 'sync' })
+  watch(hidden, () => { options.onInvalidate?.(); clear() }, { flush: 'sync' })
   return { value, error, pending, refresh, clear }
 }
 

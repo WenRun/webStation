@@ -13,6 +13,7 @@ export const router = createRouter({
     { path: '/login', component: () => import('../views/LoginView.vue') },
     { path: '/register', component: () => import('../views/RegisterView.vue') },
     { path: '/workspace', component: () => import('../views/WorkspaceView.vue') },
+    { path: '/workspace/layout', component: () => import('../views/LayoutView.vue') },
     { path: '/workspace/cards', component: () => import('../views/CardsView.vue') },
     { path: '/workspace/account', component: () => import('../views/AccountView.vue') },
     { path: '/workspace/admin', component: () => import('../views/AdminView.vue') },

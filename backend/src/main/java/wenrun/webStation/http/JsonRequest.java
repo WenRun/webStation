@@ -28,7 +28,13 @@ final class JsonRequest {
         } catch (JacksonException malformed) {
             throw invalidRequest();
         }
-        if (body == null || !body.isObject() || body.size() == 0) throw invalidRequest();
+        if (body == null || body.size() == 0) throw invalidRequest();
+        return onlyFields(body, allowed);
+    }
+
+    // 同一白名单规则也用于布局的嵌套对象，不能从子对象夹带所有者或公开选项。
+    static JsonNode onlyFields(JsonNode body, String... allowed) {
+        if (!body.isObject()) throw invalidRequest();
         int recognized = 0;
         for (String key : allowed) if (body.has(key)) recognized++;
         if (recognized != body.size()) throw invalidRequest();
@@ -46,7 +52,19 @@ final class JsonRequest {
         return value.isMissingNode() || value.isNull() ? null : requiredText(body, key);
     }
 
-    private static RequestFailure invalidRequest() {
+    static int requiredInt(JsonNode body, String key) {
+        var value = body.path(key);
+        if (!value.isIntegralNumber() || !value.canConvertToInt()) throw invalidRequest();
+        return value.intValue();
+    }
+
+    static long requiredRevision(JsonNode body) {
+        var value = body.path("baseRevision");
+        if (!value.isIntegralNumber() || !value.canConvertToLong() || value.longValue() < 0) throw invalidRequest();
+        return value.longValue();
+    }
+
+    static RequestFailure invalidRequest() {
         return new RequestFailure(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "请求内容格式不正确。");
     }
 }
