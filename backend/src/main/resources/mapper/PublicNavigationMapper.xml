@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="wenrun.webStation.layout.PublicNavigationMapper">
+    <resultMap id="candidate" type="wenrun.webStation.layout.PublicNavigationMapper$Candidate">
+        <constructor>
+            <idArg column="id" javaType="string" />
+            <arg column="type" javaType="string" />
+            <arg column="title" javaType="string" />
+            <arg column="style" javaType="string" />
+            <arg column="config_version" javaType="_int" />
+            <arg column="config" javaType="tools.jackson.databind.JsonNode" typeHandler="wenrun.webStation.card.CardConfigTypeHandler" />
+            <arg column="w" javaType="_int" />
+            <arg column="h" javaType="_int" />
+        </constructor>
+    </resultMap>
+    <!-- 单条查询读取当前已提交状态；只用原坐标排序，不读取其他卡片或把原坐标传给投影。 -->
+    <select id="findPublishedCards" resultMap="candidate">
+        SELECT c.id, c.type, c.title, c.style, c.config_version, c.config, p.w, p.h
+        FROM site_settings s
+        JOIN workspaces w ON w.id = s.publishing_workspace_id
+        JOIN users u ON u.id = w.owner_user_id AND u.role = 'ADMIN' AND u.status = 'ACTIVE'
+        JOIN layout_items p ON p.workspace_id = w.id
+        JOIN card_instances c ON c.id = p.card_id AND c.workspace_id = w.id AND c.is_public = TRUE
+        WHERE s.id = 1
+        ORDER BY p.y, p.x, p.card_id
+        LIMIT 1000
+    </select>
+</mapper>

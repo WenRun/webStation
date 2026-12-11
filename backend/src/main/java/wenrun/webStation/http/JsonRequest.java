@@ -52,6 +52,13 @@ final class JsonRequest {
         return value.isMissingNode() || value.isNull() ? null : requiredText(body, key);
     }
 
+    static Boolean optionalBoolean(JsonNode body, String key) {
+        if (!body.has(key)) return null;
+        var value = body.path(key);
+        if (!value.isBoolean()) throw invalidRequest();
+        return value.asBoolean();
+    }
+
     static int requiredInt(JsonNode body, String key) {
         var value = body.path(key);
         if (!value.isIntegralNumber() || !value.canConvertToInt()) throw invalidRequest();

@@ -41,6 +41,7 @@ function save() {
     <input id="card-wan-url" v-model="fields.wanUrl" inputmode="url" :maxlength="LINK_URL_LIMIT * 2" autocomplete="off"
       spellcheck="false" :disabled="disabled" :readonly="stale" aria-describedby="card-url-hint" />
     <small id="card-url-hint">至少填写一项 HTTP(S) 地址，不含用户名或密码，例如 https://example.com/help。</small>
+    <slot name="platform-options" />
     <div v-if="preview" class="link-preview" role="group" aria-label="样式预览">
       <small>样式预览（不访问链接）</small>
       <component :is="preview" :title="fields.title.trim() || definition.name" :variant="fields.style" />

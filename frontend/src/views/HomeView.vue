@@ -16,6 +16,7 @@ watch(home, (current) => { document.title = current?.appearance.name ?? 'webStat
 <template>
   <StationView :site-name="home?.appearance.name ?? 'webStation'" :pending="pending"
     :viewer="home?.viewer" :layout="home?.layout" :cards="home?.cards" :signing-out="signingOut"
+    :can-publish="home?.view === 'personal' && home.canPublish"
     :lan-origins="home?.view === 'personal' ? home.network.lanOrigins : undefined" navigation-enabled @logout="signOut">
     <p v-if="pending" class="sr-only" role="status">正在加载导航</p>
     <section v-else-if="error" class="status-panel" aria-labelledby="load-error">

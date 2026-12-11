@@ -39,6 +39,31 @@ class LinkCardPluginTest {
     }
 
     @Test
+    void buildsVisitorConfigOnlyFromAValidWanAddress() {
+        var input = json.readTree("""
+                {"lanUrl":"http://private.test/","wanUrl":"https://public.test/?q=1#help","extra":"private fixture"}
+                """);
+        assertThat(link.publicFields(input)).isEqualTo(json.readTree("{\"wanUrl\":\"https://public.test/?q=1#help\"}"));
+        assertThat(input.has("lanUrl")).isTrue();
+        for (String missingOrUnsafe : List.of("null", "[]", "{\"lanUrl\":\"http://private.test/\"}",
+                "{\"wanUrl\":\"http://user:private@public.test/\"}", "{\"wanUrl\":\"javascript:void(0)\"}")) {
+            assertThat(link.publicFields(json.readTree(missingOrUnsafe))).isEqualTo(json.createObjectNode());
+        }
+    }
+
+    @Test
+    void reservesTheSameQuotaForPublicAndWithdrawnVersions() {
+        var rules = new CardRules(new CardPluginRegistry(List.of(link)), json);
+        var config = json.createObjectNode().put("wanUrl", "https://public.test/");
+        var draft = rules.prepareNew("fixture", new CardService.Create("link", "示例", null, config, null));
+        var published = rules.prepareEdit(draft, new CardService.Edit(null, null, null, true));
+        var withdrawn = rules.prepareEdit(published, new CardService.Edit(null, null, null, false));
+        assertThat(published.toCard().isPublic()).isTrue();
+        assertThat(withdrawn.toCard()).isEqualTo(draft.toCard());
+        assertThat(published.getDataBytes()).isEqualTo(draft.getDataBytes()).isEqualTo(withdrawn.getDataBytes());
+    }
+
+    @Test
     void countsUrlLengthByUnicodeCodePoint() {
         String prefix = "https://example.test/";
         String limit = prefix + "😀".repeat(2048 - prefix.length());

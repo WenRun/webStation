@@ -44,7 +44,7 @@ public class CardService {
         // 列表、已保存的摆放状态和修订号来自同一快照，避免用旧资料配新修订号写回。
         long revision = workspaces.revision(identity);
         List<Summary> rows = cards.findPage(identity.workspaceId(), type, term, (page - 1) * PAGE_SIZE, PAGE_SIZE + 1);
-        return new Page(identity.viewer(), revision, rows.stream().limit(PAGE_SIZE).toList(), page, PAGE_SIZE,
+        return new Page(identity.viewer(), workspaces.canPublish(identity), revision, rows.stream().limit(PAGE_SIZE).toList(), page, PAGE_SIZE,
                 rows.size() > PAGE_SIZE);
     }
 
@@ -56,9 +56,9 @@ public class CardService {
 
     @Transactional
     public CardSnapshot create(SessionIdentity identity, long baseRevision, Create input) {
-        CardRow row = rules.prepareNew(identity.workspaceId(), input);
-        long revision = workspaces.lockForWrite(identity);
+        long revision = workspaces.lockForWrite(identity, input.isPublic() != null);
         workspaces.requireRevision(revision, baseRevision);
+        CardRow row = rules.prepareNew(identity.workspaceId(), input);
         var usage = cards.measureUsage(identity.workspaceId());
         rules.checkQuota(usage.cardCount() + 1, usage.dataBytes() + row.getDataBytes());
         requireOne(cards.insert(row));
@@ -67,13 +67,17 @@ public class CardService {
 
     @Transactional
     public CardSnapshot update(SessionIdentity identity, String id, long baseRevision, Edit input) {
-        long revision = workspaces.lockForWrite(identity);
+        long revision = workspaces.lockForWrite(identity, input.isPublic() != null);
         CardRow existing = findOwned(identity, id);
         workspaces.requireRevision(revision, baseRevision);
         CardRow updated = rules.prepareEdit(existing, input);
         if (updated != existing) {
-            var usage = cards.measureUsage(identity.workspaceId());
-            rules.checkQuota(usage.cardCount(), usage.dataBytes() - existing.getDataBytes() + updated.getDataBytes());
+            // 只在资料变大时再查配额；超限工作区仍可缩减资料或撤回公开。
+            int growth = updated.getDataBytes() - existing.getDataBytes();
+            if (growth > 0) {
+                var usage = cards.measureUsage(identity.workspaceId());
+                rules.checkQuota(usage.cardCount(), usage.dataBytes() + growth);
+            }
             requireOne(cards.updateDetails(updated));
         }
         return new CardSnapshot(workspaces.advance(identity, revision), updated.toCard());
@@ -109,10 +113,10 @@ public class CardService {
         if (affected != 1) throw new IllegalStateException("工作区写入行数异常，撤销本次卡片变更。");
     }
 
-    public record Create(String type, String title, String style, JsonNode config) {}
-    public record Edit(String title, String style, JsonNode config) {}
+    public record Create(String type, String title, String style, JsonNode config, Boolean isPublic) {}
+    public record Edit(String title, String style, JsonNode config, Boolean isPublic) {}
     public record Card(String id, String type, int configVersion, String title, String style, boolean isPublic, JsonNode config) {}
     public record CardSnapshot(long revision, Card card) {}
-    public record Summary(String id, String type, String title, String style, boolean placed) {}
-    public record Page(SessionIdentity.Viewer viewer, long revision, List<Summary> items, int page, int size, boolean hasMore) {}
+    public record Summary(String id, String type, String title, String style, boolean placed, boolean isPublic) {}
+    public record Page(SessionIdentity.Viewer viewer, boolean canPublish, long revision, List<Summary> items, int page, int size, boolean hasMore) {}
 }

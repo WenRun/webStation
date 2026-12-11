@@ -38,6 +38,21 @@ final class LinkCardPlugin implements CardPlugin {
         return normalized;
     }
 
+    @Override
+    public JsonNode publicFields(JsonNode config) {
+        var safe = JsonNodeFactory.instance.objectNode();
+        if (config != null && config.isObject()) {
+            try {
+                // 只取明确可公开的 WAN 地址。缺失、损坏或含凭据时仍可展示标题，但不可跳转。
+                String url = normalizeUrl(config.path("wanUrl"));
+                if (url != null) safe.put("wanUrl", url);
+            } catch (RequestFailure invalid) {
+                return safe;
+            }
+        }
+        return safe;
+    }
+
     private static String normalizeUrl(JsonNode input) {
         if (input.isMissingNode() || input.isNull()) return null;
         if (!input.isString()) throw invalidUrl();

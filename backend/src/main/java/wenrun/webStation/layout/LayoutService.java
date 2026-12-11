@@ -46,7 +46,7 @@ public class LayoutService {
     public Snapshot read(SessionIdentity identity) {
         // 编辑器需同时取到已放置和未放置的本人卡片；所有资料与修订号来自同一快照，受工作区配额约束。
         long revision = workspaces.revision(identity);
-        return new Snapshot(identity.viewer(), site.requireName(), site.lanOrigins(), revision, GridRules.MAX_ROWS,
+        return new Snapshot(identity.viewer(), workspaces.canPublish(identity), site.requireName(), site.lanOrigins(), revision, GridRules.MAX_ROWS,
                 new Grid(GridRules.COLUMNS, layouts.findSavedPositions(identity.workspaceId())),
                 cards.findWorkspaceCards(identity.workspaceId()).stream().map(CardRow::toCard).toList());
     }
@@ -62,7 +62,9 @@ public class LayoutService {
 
     @Transactional
     public Saved save(SessionIdentity identity, Save input) {
-        long revision = workspaces.lockForWrite(identity);
+        boolean changesPublication = input.newCards().stream().anyMatch(card -> card.input().isPublic() != null)
+                || input.cardUpdates().stream().anyMatch(card -> card.input().isPublic() != null);
+        long revision = workspaces.lockForWrite(identity, changesPublication);
         workspaces.requireRevision(revision, input.baseRevision());
         if (input.items().size() > CardRules.MAX_CARDS || input.newCards().size() > CardRules.MAX_CARDS
                 || input.cardUpdates().size() > CardRules.MAX_CARDS) throw tooMany();
@@ -99,7 +101,7 @@ public class LayoutService {
                 changed.add(after);
             }
         }
-        if (!created.isEmpty() || !changed.isEmpty()) {
+        if (!created.isEmpty() || bytesDelta > 0) {
             var usage = cards.measureUsage(workspaceId);
             rules.checkQuota(usage.cardCount() + created.size(), usage.dataBytes() + bytesDelta);
         }
@@ -154,11 +156,7 @@ public class LayoutService {
     public record Save(long baseRevision, List<Item> items, List<NewCard> newCards, List<Update> cardUpdates) {}
     public record Saved(long revision, Map<String, String> newCardIds) {}
     public record Grid(int columns, List<GridPosition> items) {}
-    public record Snapshot(SessionIdentity.Viewer viewer, String siteName, List<String> lanOrigins, long revision, int maxRows,
+    public record Snapshot(SessionIdentity.Viewer viewer, boolean canPublish, String siteName, List<String> lanOrigins, long revision, int maxRows,
                            Grid layout, List<CardService.Card> cards) {}
-    public record Navigation(Grid layout, List<CardService.Card> cards) {
-        public static Navigation empty() {
-            return new Navigation(new Grid(GridRules.COLUMNS, List.of()), List.of());
-        }
-    }
+    public record Navigation(Grid layout, List<CardService.Card> cards) {}
 }

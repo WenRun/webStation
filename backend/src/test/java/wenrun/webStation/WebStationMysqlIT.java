@@ -704,7 +704,7 @@ class WebStationMysqlIT {
                 Map.of("wanUrl", "https://example.test/"))), 400, "INVALID_CARD_STYLE");
         assertError(api("POST", path, owner.cookie(), owner.token(), linkRequest(0, "😀".repeat(65), null,
                 Map.of("wanUrl", "https://example.test/"))), 400, "INVALID_CARD_TITLE");
-        for (String field : new String[] { "isPublic", "workspaceId", "userId", "configVersion" }) {
+        for (String field : new String[] { "workspaceId", "userId", "configVersion" }) {
             var injected = json.readTree(valid).asObject().put(field, true);
             assertError(api("POST", path, owner.cookie(), owner.token(), json.writeValueAsString(injected)), 400, "INVALID_REQUEST");
         }
@@ -725,7 +725,7 @@ class WebStationMysqlIT {
         assertThat(card.path("config").path("wanUrl").stringValue()).isEqualTo(longest);
         String cardPath = path + "/" + card.path("id").stringValue();
         assertError(api("PATCH", cardPath, owner.cookie(), owner.token(), "{\"baseRevision\":1,\"type\":\"memo\"}"), 400, "INVALID_REQUEST");
-        assertError(api("PATCH", cardPath, owner.cookie(), owner.token(), "{\"baseRevision\":1,\"isPublic\":true}"), 400, "INVALID_REQUEST");
+        assertError(api("PATCH", cardPath, owner.cookie(), owner.token(), "{\"baseRevision\":1,\"isPublic\":true}"), 403, "PUBLISHING_FORBIDDEN");
         assertError(api("DELETE", cardPath + "?baseRevision=1", owner.cookie(), null, null), 403, "FORBIDDEN");
     }
 
@@ -942,7 +942,7 @@ class WebStationMysqlIT {
         assertError(putLayout(owner, 2, List.of(position(a, 0, 0, 3, 1)), List.of(), List.of()), 422, "GRID_MIN_SIZE");
         assertError(putLayout(owner, 2, List.of(), List.of(newLink("void", "幽灵卡片")), List.of()), 422, "LAYOUT_REFERENCE");
         assertError(putLayout(owner, 2, List.of(temporaryPosition("missing", 0, 0, 6, 1)), List.of(), List.of()), 422, "LAYOUT_REFERENCE");
-        assertError(putLayout(owner, 2, List.of(), List.of(), List.of(Map.of("cardId", a, "isPublic", true))), 400, "INVALID_REQUEST");
+        assertError(putLayout(owner, 2, List.of(), List.of(), List.of(Map.of("cardId", a, "isPublic", true))), 403, "PUBLISHING_FORBIDDEN");
         for (String decimal : List.of("1.0", "\"1\"", "2147483648")) {
             String body = "{\"baseRevision\":2,\"items\":[{\"cardId\":\"%s\",\"x\":%s,\"y\":0,\"w\":6,\"h\":1}]}".formatted(a, decimal);
             assertError(api("PUT", "/api/me/layout", owner.cookie(), owner.token(), body), 400, "INVALID_REQUEST");
@@ -1017,6 +1017,191 @@ class WebStationMysqlIT {
         assertThat(home(owner).path("cards").size()).isZero();
     }
 
+    @Test
+    void returnsOnlySavedPublicCardsWithCompactedPositionsAndRevokesOnTheNextRead() throws Exception {
+        var publisher = layoutOwner("PublicationSourceProbe");
+        var other = layoutOwner("PublicationReaderProbe");
+        var jdbc = new JdbcTemplate(dataSource);
+        String previousSource = publishingWorkspace(jdbc);
+        try {
+            assignPublishingFixture(jdbc, publisher);
+            assertThat(home(publisher).path("canPublish").asBoolean()).isTrue();
+            assertThat(layout(publisher).path("canPublish").asBoolean()).isTrue();
+            assertThat(home(other).path("canPublish").asBoolean()).isFalse();
+            assertThat(guest(null).path("cards").size()).isZero();
+
+            String privateId = cardId(createLink(publisher, 0, "仅本人资料", null, Map.of("wanUrl", "https://private-note.test/")));
+            var stagedRequest = json.readTree(linkRequest(1, "已授权的双地址", "dark", Map.of(
+                    "lanUrl", "http://private-lan.test/secret", "wanUrl", "https://visitor.test/guide"))).asObject().put("isPublic", true);
+            var created = api("POST", "/api/me/cards", publisher.cookie(), publisher.token(), stagedRequest.toString());
+            assertThat(created.statusCode()).isEqualTo(201);
+            String publicId = cardId(successData(created).path("card"));
+            assertThat(guest(null).path("cards").size()).isZero();
+            assertThat(placed(publisher, publicId)).isFalse();
+            var list = successData(api("GET", "/api/me/cards", publisher.cookie(), null, null));
+            assertThat(list.path("canPublish").asBoolean()).isTrue();
+            assertThat(list.toString()).contains("\"isPublic\":true");
+
+            var saved = successData(putLayout(publisher, 2,
+                    List.of(position(privateId, 0, 0, 6, 1), position(publicId, 18, 9, 6, 1), temporaryPosition("lan-only", 6, 18, 6, 1)),
+                    List.of(Map.of("clientId", "lan-only", "type", "link", "title", "无外网地址", "config", Map.of("lanUrl", "http://lan-only.test/"), "isPublic", true)), List.of()));
+            assertThat(saved.path("revision").asLong()).isEqualTo(3);
+            String lanId = saved.path("newCardIds").path("lan-only").stringValue();
+            // 模拟历史资料带有附加字段，公开 DTO 仍只构造可见字段，不透传原始 JSON。
+            jdbc.update("UPDATE card_instances SET config = JSON_SET(config, '$.privateFixture', 'keep-private') WHERE id = ?", publicId);
+            var publicView = guest(null);
+            assertThat(guest(publisher.cookie())).isEqualTo(publicView);
+            assertThat(guest(other.cookie())).isEqualTo(publicView);
+            assertThat(successData(get("/api/home"))).isEqualTo(publicView);
+            assertThat(publicView.path("layout").path("items")).isEqualTo(json.valueToTree(List.of(
+                    position(publicId, 0, 0, 6, 1), position(lanId, 6, 0, 6, 1))));
+            assertThat(publicView.path("cards")).isEqualTo(json.valueToTree(List.of(
+                    Map.of("id", publicId, "title", "已授权的双地址", "style", "dark", "type", "link", "config", Map.of("wanUrl", "https://visitor.test/guide")),
+                    Map.of("id", lanId, "title", "无外网地址", "style", "light", "type", "link", "config", Map.of()))));
+            assertThat(publicView.toString()).doesNotContain("viewer", "canPublish", "lanOrigins", "lanUrl", "isPublic", "configVersion",
+                    "keep-private", "private-lan.test", "private-note.test", "lan-only.test", privateId, publisher.account().workspaceId());
+            assertThat(home(publisher).path("layout").path("items").get(1)).isEqualTo(json.valueToTree(position(publicId, 18, 9, 6, 1)));
+            assertThat(home(other).path("cards").size()).isZero();
+            assertError(get("/api/me/cards/" + publicId), 401, "UNAUTHENTICATED");
+            assertError(api("GET", "/api/me/cards/" + publicId, other.cookie(), null, null), 404, "CARD_NOT_FOUND");
+            assertError(get("/api/home?view=public&workspaceId=" + other.account().workspaceId()), 400, "INVALID_HOME_VIEW");
+            assertError(get("/api/home?view=public&account=" + publisher.account().username()), 400, "INVALID_HOME_VIEW");
+
+            // 只有有效的指定来源；停用、丢失来源或无角色时不回退到其他工作区。
+            jdbc.update("UPDATE users SET status = 'DISABLED' WHERE id = ?", publisher.account().id());
+            assertThat(guest(null).path("cards").size()).isZero();
+            jdbc.update("UPDATE users SET status = 'ACTIVE' WHERE id = ?", publisher.account().id());
+            jdbc.update("UPDATE site_settings SET publishing_workspace_id = NULL WHERE id = 1");
+            assertThat(guest(null).path("cards").size()).isZero();
+            assignPublishingFixture(jdbc, publisher);
+
+            assertError(api("PATCH", "/api/me/cards/" + publicId, publisher.cookie(), publisher.token(),
+                    "{\"baseRevision\":2,\"isPublic\":false}"), 409, "REVISION_CONFLICT");
+            assertThat(guest(null)).isEqualTo(publicView);
+            // 旧数据即使已超限，也不能阻止撤回这种不新增资料的操作。
+            int privateBytes = jdbc.queryForObject("SELECT data_bytes FROM card_instances WHERE id = ?", Integer.class, privateId);
+            jdbc.update("UPDATE card_instances SET data_bytes = 2097152 WHERE id = ?", privateId);
+            var withdrawn = successData(api("PATCH", "/api/me/cards/" + publicId, publisher.cookie(), publisher.token(),
+                    "{\"baseRevision\":3,\"isPublic\":false}"));
+            jdbc.update("UPDATE card_instances SET data_bytes = ? WHERE id = ?", privateBytes, privateId);
+            assertThat(withdrawn.path("revision").asLong()).isEqualTo(4);
+            assertThat(guest(null).path("cards").size()).isOne();
+            assertThat(cardId(guest(null).path("cards").get(0))).isEqualTo(lanId);
+            assertThat(home(publisher).toString()).contains(publicId, "private-lan.test");
+
+            successData(putLayout(publisher, 4, List.of(position(privateId, 0, 0, 6, 1)), List.of(), List.of()));
+            assertThat(guest(null).path("cards").size()).isZero();
+            assertThat(successData(api("GET", "/api/me/cards/" + lanId, publisher.cookie(), null, null))
+                    .path("card").path("isPublic").asBoolean()).isTrue();
+            successData(putLayout(publisher, 5, List.of(position(lanId, 18, 20, 6, 1)), List.of(), List.of()));
+            assertThat(guest(null).path("cards").size()).isOne();
+            assertThat(api("DELETE", "/api/me/cards/" + lanId + "?baseRevision=6", publisher.cookie(), publisher.token(), null).statusCode()).isEqualTo(204);
+            assertThat(guest(null).path("cards").size()).isZero();
+        } finally {
+            jdbc.update("UPDATE site_settings SET publishing_workspace_id = ? WHERE id = 1", previousSource);
+            jdbc.update("UPDATE users SET role = 'MEMBER', status = 'ACTIVE' WHERE id = ?", publisher.account().id());
+        }
+    }
+
+    @Test
+    void requiresTheDesignatedAdministratorAndBooleanFlagsInEveryWritePath() throws Exception {
+        var member = layoutOwner("PublicationDeniedMember");
+        var admin = layoutOwner("PublicationDeniedAdmin");
+        var publisher = layoutOwner("PublicationCrossOwner");
+        var jdbc = new JdbcTemplate(dataSource);
+        String previousSource = publishingWorkspace(jdbc);
+        try {
+            jdbc.update("UPDATE users SET role = 'ADMIN' WHERE id = ?", admin.account().id());
+            assignPublishingFixture(jdbc, publisher);
+            for (var outsider : List.of(member, admin)) {
+                String id = cardId(createLink(outsider, 0, "不可公开", null, Map.of("wanUrl", "https://example.test/")));
+                assertThat(home(outsider).path("canPublish").asBoolean()).isFalse();
+                assertThat(layout(outsider).path("canPublish").asBoolean()).isFalse();
+                var before = layout(outsider);
+                String attempted = linkRequest(1, "公开尝试", null, Map.of("wanUrl", "https://example.test/"));
+                for (boolean flag : new boolean[] { true, false }) {
+                    assertError(api("POST", "/api/me/cards", outsider.cookie(), outsider.token(),
+                            json.readTree(attempted).asObject().put("isPublic", flag).toString()), 403, "PUBLISHING_FORBIDDEN");
+                    assertError(api("PATCH", "/api/me/cards/" + id, outsider.cookie(), outsider.token(),
+                            json.writeValueAsString(Map.of("baseRevision", 1, "isPublic", flag))), 403, "PUBLISHING_FORBIDDEN");
+                    assertError(putLayout(outsider, 1, List.of(position(id, 0, 0, 6, 1)), List.of(),
+                            List.of(Map.of("cardId", id, "isPublic", flag))), 403, "PUBLISHING_FORBIDDEN");
+                }
+                assertError(putLayout(outsider, 1, List.of(temporaryPosition("new", 0, 0, 6, 1)),
+                        List.of(Map.of("clientId", "new", "type", "link", "title", "公开尝试", "config", Map.of("wanUrl", "https://example.test/"), "isPublic", true)),
+                        List.of()), 403, "PUBLISHING_FORBIDDEN");
+                for (String malformed : List.of("null", "1", "\"true\"")) {
+                    assertError(api("PATCH", "/api/me/cards/" + id, outsider.cookie(), outsider.token(),
+                            "{\"baseRevision\":1,\"isPublic\":" + malformed + "}"), 400, "INVALID_REQUEST");
+                }
+                assertThat(layout(outsider)).isEqualTo(before);
+                assertError(api("PATCH", "/api/me/cards/" + id, publisher.cookie(), publisher.token(),
+                        "{\"baseRevision\":0,\"isPublic\":true}"), 404, "CARD_NOT_FOUND");
+                // 即使有旧标记和已保存位置，来源必须同时是指定工作区、有效账号及 ADMIN。
+                jdbc.update("UPDATE card_instances SET is_public = TRUE WHERE id = ?", id);
+                successData(putLayout(outsider, 1, List.of(position(id, 0, 0, 6, 1)), List.of(), List.of()));
+                assertThat(guest(null).path("cards").size()).isZero();
+                if (outsider == member) {
+                    jdbc.update("UPDATE site_settings SET publishing_workspace_id = ? WHERE id = 1", member.account().workspaceId());
+                    assertThat(guest(null).path("cards").size()).isZero();
+                    assertThat(home(member).path("canPublish").asBoolean()).isFalse();
+                    assignPublishingFixture(jdbc, publisher);
+                }
+                jdbc.update("UPDATE card_instances SET is_public = FALSE WHERE id = ?", id);
+            }
+        } finally {
+            jdbc.update("UPDATE site_settings SET publishing_workspace_id = ? WHERE id = 1", previousSource);
+            jdbc.update("UPDATE users SET role = 'MEMBER' WHERE id IN (?, ?)", admin.account().id(), publisher.account().id());
+        }
+    }
+
+    @Test
+    void doesNotPublishPartialChangesWhenTheWorkspaceTransactionRollsBack() throws Exception {
+        var publisher = layoutOwner("PublicationRollbackProbe");
+        var jdbc = new JdbcTemplate(dataSource);
+        String previousSource = publishingWorkspace(jdbc);
+        try {
+            assignPublishingFixture(jdbc, publisher);
+            String id = cardId(createLink(publisher, 0, "暂未公开", null, Map.of("wanUrl", "https://example.test/")));
+            var before = layout(publisher);
+            jdbc.execute("""
+                    CREATE TRIGGER reject_fixture_publication BEFORE UPDATE ON workspaces FOR EACH ROW
+                    BEGIN
+                        IF OLD.id = '%s' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fixture publication failure'; END IF;
+                    END
+                    """.formatted(publisher.account().workspaceId()));
+            try {
+                assertError(putLayout(publisher, 1, List.of(position(id, 0, 0, 6, 1)), List.of(),
+                        List.of(Map.of("cardId", id, "isPublic", true))), 503, "DATABASE_UNAVAILABLE");
+                assertThat(layout(publisher)).isEqualTo(before);
+                assertThat(guest(null).path("cards").size()).isZero();
+            } finally {
+                jdbc.execute("DROP TRIGGER reject_fixture_publication");
+            }
+            successData(putLayout(publisher, 1, List.of(position(id, 0, 0, 6, 1)), List.of(), List.of(Map.of("cardId", id, "isPublic", true))));
+            assertThat(guest(null).path("cards").size()).isOne();
+        } finally {
+            jdbc.update("UPDATE site_settings SET publishing_workspace_id = ? WHERE id = 1", previousSource);
+            jdbc.update("UPDATE users SET role = 'MEMBER' WHERE id = ?", publisher.account().id());
+        }
+    }
+
+    private JsonNode guest(String cookie) throws Exception {
+        var response = api("GET", "/api/home?view=public", cookie, null, null);
+        assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
+        return successData(response);
+    }
+
+    private static String publishingWorkspace(JdbcTemplate jdbc) {
+        return jdbc.queryForObject("SELECT publishing_workspace_id FROM site_settings WHERE id = 1", String.class);
+    }
+
+    private static void assignPublishingFixture(JdbcTemplate jdbc, CardOwner publisher) {
+        // 只为测试临时指定来源；正式版仍由首个管理员初始化命令创建，不开放改来源的 HTTP 接口。
+        jdbc.update("UPDATE users SET role = 'ADMIN' WHERE id = ?", publisher.account().id());
+        jdbc.update("UPDATE site_settings SET publishing_workspace_id = ? WHERE id = 1", publisher.account().workspaceId());
+    }
+
     private CardOwner layoutOwner(String username) throws Exception {
         var account = createMember(username, "ACTIVE", "a disposable test password");
         var identity = identities.findActiveIdentity(account.id(), 0);
@@ -1071,6 +1256,7 @@ class WebStationMysqlIT {
             assertThat(jar.getEntry("BOOT-INF/classes/mapper/SiteMapper.xml")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/mapper/CardMapper.xml")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/mapper/LayoutMapper.xml")).isNotNull();
+            assertThat(jar.getEntry("BOOT-INF/classes/mapper/PublicNavigationMapper.xml")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V1__platform_baseline.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V2__standardize_table_definitions.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V3__add_user_profiles.sql")).isNotNull();

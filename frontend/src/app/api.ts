@@ -67,6 +67,7 @@ export interface CardDraft {
   title: string
   style: string
   config: Record<string, unknown>
+  isPublic?: boolean
 }
 
 export interface CardSummary {
@@ -75,10 +76,11 @@ export interface CardSummary {
   title: string
   style: string
   placed: boolean
+  isPublic: boolean
 }
 
-export type CardPage = ResultPage<CardSummary> & { viewer: SessionViewer; revision: number }
-export type StationCardData = CardDraft & { id: string; type: string }
+export type CardPage = ResultPage<CardSummary> & { viewer: SessionViewer; canPublish: boolean; revision: number }
+export type StationCardData = Omit<CardDraft, 'isPublic'> & { id: string; type: string }
 export type SavedCard = StationCardData & { configVersion: number; isPublic: boolean }
 
 export interface CardSnapshot {
@@ -92,6 +94,7 @@ export type StationLayout = { columns: 24; items: GridPosition[] }
 
 export interface PersonalLayout {
   viewer: SessionViewer
+  canPublish: boolean
   siteName: string
   lanOrigins: string[]
   revision: number
@@ -104,7 +107,7 @@ export interface LayoutSave {
   baseRevision: number
   items: (GridRect & ({ cardId: string } | { clientId: string }))[]
   newCards: (CardDraft & { clientId: string; type: string })[]
-  cardUpdates: (CardDraft & { cardId: string })[]
+  cardUpdates: (Partial<CardDraft> & { cardId: string })[]
 }
 
 export interface LayoutSaved {
@@ -124,8 +127,8 @@ interface HomePayload {
 }
 
 export type HomeView = HomePayload & (
-  { view: 'public'; network: { mode: 'wan' }; viewer?: never }
-  | { view: 'personal'; network: { mode: 'auto'; lanOrigins: string[] }; viewer: SessionViewer }
+  { view: 'public'; network: { mode: 'wan' }; viewer?: never; canPublish?: never }
+  | { view: 'personal'; network: { mode: 'auto'; lanOrigins: string[] }; viewer: SessionViewer; canPublish: boolean }
 )
 
 export class ApiError extends Error {

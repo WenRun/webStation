@@ -3,7 +3,7 @@ import { nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue'
 import type { SessionViewer } from '../app/api'
 import { networkLabels, type NetworkPreference, type NetworkStatus } from './network'
 
-const props = defineProps<{ name: string; navigation?: boolean; viewer?: SessionViewer; signingOut?: boolean; network?: NetworkStatus }>()
+const props = defineProps<{ name: string; navigation?: boolean; viewer?: SessionViewer; signingOut?: boolean; network?: NetworkStatus; canPublish?: boolean }>()
 const emit = defineEmits<{ logout: []; 'select-network': [mode: NetworkPreference] }>()
 type Disclosure = 'network' | 'account'
 const open = ref<Disclosure>()
@@ -91,6 +91,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
           <RouterLink to="/workspace/cards" @click="close()">数据管理</RouterLink>
           <RouterLink to="/workspace/account" @click="close()">账号设置</RouterLink>
           <RouterLink to="/workspace" @click="close()">个人后台</RouterLink>
+          <RouterLink v-if="canPublish" to="/?view=public" target="_blank" rel="noopener" @click="close(true)">查看访客页</RouterLink>
           <button type="button" :disabled="signingOut" @click="close(true); emit('logout')">退出登录</button>
         </nav>
       </div>

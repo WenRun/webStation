@@ -6,6 +6,8 @@ import {
   type CardDraft, type CardTemplate, type GridPosition, type GridRect, type PersonalLayout, type SavedCard,
 } from '../app/api'
 import { announceSessionChange, useSessionRead, useSignOut } from '../app/session'
+import CardPublication from '../cards/CardPublication.vue'
+import { publicationLabel } from '../cards/publication'
 import { cardEditor, cardView } from '../cards/registry'
 import { changed, compareDraft, draftFrom, saveBody, savedSnapshot, type LayoutDraft } from '../layout/draft'
 import { describeRect, firstSlot, placementProblem } from '../layout/geometry'
@@ -24,6 +26,7 @@ const selectedId = ref('')
 const preview = ref(false)
 const previewWidth = ref<'current' | 'tablet' | 'phone'>('current')
 const form = shallowRef<{ definition: CardTemplate; initial: CardDraft; rect?: GridRect; cardId?: string }>()
+const formPublic = ref(false)
 const status = ref('')
 const failure = ref('')
 const revisionConflict = ref(false)
@@ -43,6 +46,10 @@ const currentGrid = computed(() => ({ columns: 24 as const, items: draft.value?.
 const dirty = computed(() => !!base.value && !!draft.value && changed(base.value, draft.value))
 const selectedPosition = computed(() => draft.value?.items.find(item => item.cardId === selectedId.value))
 const selected = computed(() => draft.value?.cards.find(card => card.id === selectedId.value))
+const savedPublication = computed(() => {
+  const card = base.value?.cards.find(card => card.id === selectedId.value)
+  return publicationLabel(card?.isPublic ?? false, !!base.value?.layout.items.some(item => item.cardId === selectedId.value))
+})
 const coordinates = reactive<{ [Key in keyof GridRect]: number | string }>({ x: '', y: '', w: '', h: '' })
 const coordinateFields = [
   { key: 'x', label: '起始列' }, { key: 'y', label: '起始行' }, { key: 'w', label: '宽度（列）' }, { key: 'h', label: '高度（行）' },
@@ -78,7 +85,7 @@ function clearPrivate() {
   base.value = draft.value = latest.value = form.value = undefined
   templates.value = []
   selectedId.value = ''
-  preview.value = false
+  preview.value = formPublic.value = false
   busy.value = verifying.value = identityRetry.value = revisionConflict.value = false
   failure.value = status.value = libraryQuery.value = ''
   libraryLimit.value = 16
@@ -185,6 +192,7 @@ function openNew(template: CardTemplate, proposed?: GridRect) {
   if (draft.value.cards.length >= 1000) { reportFailure('已达 1000 张卡片上限。'); return }
   const rect = slotFor(template, proposed)
   if (rect) {
+    formPublic.value = false
     form.value = { definition: template, rect, initial: { title: '', style: template.defaultStyle, config: {} } }
     reportStatus('')
   }
@@ -195,6 +203,7 @@ function openEdit() {
   const template = card && definition(card.type)
   if (boardBlocked.value || !card || !template || !cardEditor(template.type)) return
   if (card.configVersion !== template.configVersion) { reportFailure('当前组件版本不能编辑这张卡片。'); return }
+  formPublic.value = card.isPublic
   form.value = { definition: template, cardId: card.id, initial: card }
   reportStatus('')
 }
@@ -203,17 +212,26 @@ function applyDetails(details: CardDraft) {
   const active = form.value, current = draft.value
   if (!active || !current || locked.value) return
   if (active.cardId) {
-    draft.value = { ...current, cards: current.cards.map(card => card.id === active.cardId ? { ...card, ...details } : card) }
+    draft.value = { ...current, cards: current.cards.map(card => card.id === active.cardId
+      ? { ...card, ...details, isPublic: base.value?.canPublish ? formPublic.value : card.isPublic } : card) }
   } else if (active.rect) {
     const rect = slotFor(active.definition, active.rect)
     if (!rect) return
     const id = `tmp-${++tempId}`
     draft.value = { items: [...current.items, { ...rect, cardId: id }], cards: [...current.cards,
-      { id, ...details, type: active.definition.type, configVersion: active.definition.configVersion, isPublic: false }] }
+      { id, ...details, type: active.definition.type, configVersion: active.definition.configVersion, isPublic: base.value?.canPublish === true && formPublic.value }] }
     selectedId.value = id
   }
   form.value = undefined
   reportStatus('资料已应用到草稿，尚未保存到首页。')
+}
+
+function setDraftPublication(value: boolean) {
+  const current = draft.value, id = selectedId.value
+  if (!current || !base.value?.canPublish || boardBlocked.value || !selectedPosition.value) return
+  // 属性区只修改草稿。访客页不读此处状态，仍以一次完整布局保存为准。
+  draft.value = { ...current, cards: current.cards.map(card => card.id === id ? { ...card, isPublic: value } : card) }
+  reportStatus('公开设置已应用到草稿，保存布局后生效。')
 }
 
 function moveCard(id: string, rect: GridRect) {
@@ -281,7 +299,11 @@ async function run(job: (signal: AbortSignal) => Promise<void>) {
     if (controller.signal.aborted) return
     const problem = error instanceof ApiError ? error : undefined
     if (problem?.status === 401) { expireSession(); return }
-    if (problem?.code === 'REVISION_CONFLICT' || problem?.code === 'CARD_NOT_FOUND') {
+    if (problem?.code === 'PUBLISHING_FORBIDDEN') {
+      revisionConflict.value = true
+      latest.value = undefined
+      reportFailure('此工作区的发布权限已变更，本次未保存。请检查最新版本。')
+    } else if (problem?.code === 'REVISION_CONFLICT' || problem?.code === 'CARD_NOT_FOUND') {
       revisionConflict.value = true
       latest.value = undefined
       reportFailure('工作区已在别处更新，本次未覆盖任何资料。草稿仍在，请检查最新版本。')
@@ -323,7 +345,7 @@ function checkLatest() {
     if (signal.aborted) return
     if (version.viewer.username !== before.viewer.username) { clearPrivate(); void refresh(); return }
     latest.value = version
-    revisionConflict.value = version.revision !== before.revision
+    revisionConflict.value = version.revision !== before.revision || version.canPublish !== before.canPublish
     reportStatus('已读取最新版本，尚未改动你的草稿。')
   })
 }
@@ -346,7 +368,7 @@ function acceptLatest(merge: boolean) {
     <template v-if="preview && base && draft">
       <div class="preview-shell" :data-width="previewWidth">
         <StationView :site-name="base.siteName" :viewer="base.viewer" :pending="false" :layout="currentGrid" :cards="draft.cards"
-          :lan-origins="base.lanOrigins" :signing-out="locked" @logout="requestLogout" />
+          :lan-origins="base.lanOrigins" :can-publish="base.canPublish" :signing-out="locked" @logout="requestLogout" />
       </div>
       <nav class="preview-tools" aria-label="首页草稿预览控制">
         <strong>个人草稿预览</strong>
@@ -356,7 +378,7 @@ function acceptLatest(merge: boolean) {
       </nav>
     </template>
     <div v-else class="page-width layout-page">
-      <StationHeader :name="base?.siteName ?? 'webStation'" :viewer="base?.viewer" :signing-out="locked" navigation @logout="requestLogout" />
+      <StationHeader :name="base?.siteName ?? 'webStation'" :viewer="base?.viewer" :signing-out="locked" :can-publish="base?.canPublish" navigation @logout="requestLogout" />
       <main id="main-content" tabindex="-1" :aria-busy="pending || busy">
         <h1>布局配置</h1>
         <p v-if="pending" role="status">正在加载个人布局…</p>
@@ -367,6 +389,7 @@ function acceptLatest(merge: boolean) {
             <button class="outline-link" type="button" :disabled="boardBlocked" @click="openPreview">预览首页</button>
             <button class="outline-link" type="button" :disabled="locked || !(dirty || pendingLocalInput)" @click="resetDraft">还原草稿</button>
             <button class="outline-link" type="button" :disabled="boardBlocked" @click="checkLatest">检查最新版本</button>
+            <RouterLink v-if="base.canPublish" class="outline-link" to="/?view=public" target="_blank" rel="noopener">查看访客页</RouterLink>
             <span>{{ pendingLocalInput ? '请先应用或取消当前表单' : dirty ? '有未保存的修改' : '已保存' }}</span>
           </div>
           <p v-if="status" role="status" class="layout-feedback">{{ status }}</p>
@@ -445,6 +468,10 @@ function acceptLatest(merge: boolean) {
                     <button v-if="geometryDirty" class="outline-link" type="button" :disabled="locked" @click="resetCoordinates">取消坐标修改</button>
                   </div>
                 </form>
+                <template v-if="base.canPublish">
+                  <p class="coordinate-summary">已保存状态：{{ savedPublication }}</p>
+                  <CardPublication :model-value="selected.isPublic" :disabled="boardBlocked" draft @update:model-value="setDraftPublication" />
+                </template>
                 <div class="toolbar detail-actions">
                   <button class="outline-link" type="button" :disabled="boardBlocked || !cardEditor(selected.type)" @click="openEdit">修改卡片资料</button>
                   <button class="outline-link" type="button" :disabled="boardBlocked" @click="removeFromLayout">移出布局</button>
@@ -456,7 +483,11 @@ function acceptLatest(merge: boolean) {
             <h2 id="details-heading">{{ form.cardId ? '编辑卡片资料' : '新建' + form.definition.name + '卡' }}</h2>
             <p>资料和位置一起保存。现在只将改动应用到草稿。</p>
             <component :is="editor" :definition="form.definition" :initial="form.initial" :preview="cardView(form.definition.type)"
-              :disabled="locked" :stale="false" submit-label="应用到草稿" @save="applyDetails" />
+              :disabled="locked" :stale="false" submit-label="应用到草稿" @save="applyDetails">
+              <template v-if="base.canPublish" #platform-options>
+                <CardPublication v-model="formPublic" :disabled="locked" draft />
+              </template>
+            </component>
             <button class="outline-link" type="button" :disabled="locked" @click="form = undefined">取消表单</button>
           </section>
         </template>

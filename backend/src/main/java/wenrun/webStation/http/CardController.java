@@ -46,7 +46,7 @@ class CardController {
         return plugins.definitions();
     }
 
-    /** 用当前会话的工作区检索卡片摘要和修订号，列表不读取私有地址。 */
+    /** 用当前会话的工作区检索卡片摘要和修订号，列表不读取私有地址，并附当前工作区的发布能力。 */
     @GetMapping("/cards")
     CardService.Page search(@AuthenticationPrincipal SessionIdentity identity, @RequestParam(required = false) String type,
                             @RequestParam(defaultValue = "") String q, @RequestParam(defaultValue = "1") int page) {
@@ -59,24 +59,24 @@ class CardController {
         return cards.read(identity, id);
     }
 
-    /** 在本人工作区新建未放置的私有卡片；类型配置和配额通过后推进修订号。 */
+    /** 创建本人未放置卡片，默认私有；只有展示管理员可选择等放置后公开。 */
     @PostMapping(value = "/cards", consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<CardService.CardSnapshot> create(@AuthenticationPrincipal SessionIdentity identity,
                                                     HttpServletRequest request) throws IOException {
-        var body = JsonRequest.read(request, json, MAX_CARD_REQUEST_BYTES, "baseRevision", "type", "title", "style", "config");
+        var body = JsonRequest.read(request, json, MAX_CARD_REQUEST_BYTES, "baseRevision", "type", "title", "style", "config", "isPublic");
         var snapshot = cards.create(identity, baseRevision(body), new CardService.Create(JsonRequest.requiredText(body, "type"),
-                JsonRequest.requiredText(body, "title"), optionalText(body, "style"), body.get("config")));
+                JsonRequest.requiredText(body, "title"), optionalText(body, "style"), body.get("config"), JsonRequest.optionalBoolean(body, "isPublic")));
         return ResponseEntity.status(HttpStatus.CREATED).body(snapshot);
     }
 
-    /** 按当前会话和修订号修改本人卡片；不接受客户端改类型、归属和公开状态。 */
+    /** 按当前会话和修订号修改本人卡片；不接受客户端改类型或归属，只在发布权限通过时改公开状态。 */
     @PatchMapping(value = "/cards/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
     CardService.CardSnapshot update(@AuthenticationPrincipal SessionIdentity identity, @PathVariable String id,
                                     HttpServletRequest request) throws IOException {
-        var body = JsonRequest.read(request, json, MAX_CARD_REQUEST_BYTES, "baseRevision", "title", "style", "config");
+        var body = JsonRequest.read(request, json, MAX_CARD_REQUEST_BYTES, "baseRevision", "title", "style", "config", "isPublic");
         if (body.size() < 2) throw new RequestFailure(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "请提供需要修改的卡片字段。");
         return cards.update(identity, id, baseRevision(body), new CardService.Edit(optionalText(body, "title"),
-                optionalText(body, "style"), body.get("config")));
+                optionalText(body, "style"), body.get("config"), JsonRequest.optionalBoolean(body, "isPublic")));
     }
 
     /** 按工作区修订号删除本人卡片资料并推进修订号；成功返回无正文的 204。 */

@@ -5,17 +5,22 @@ import org.springframework.stereotype.Component;
 import wenrun.webStation.account.AccountSessionMapper;
 import wenrun.webStation.account.SessionIdentity;
 import wenrun.webStation.http.RequestFailure;
+import wenrun.webStation.site.PublicationAccess;
 
 /** 卡片与布局共用归属、加锁顺序和工作区修订号。调用方负责事务边界。 */
 @Component
 public class WorkspaceAccess {
     private final WorkspaceMapper workspaces;
     private final AccountSessionMapper accounts;
+    private final PublicationAccess publication;
 
-    public WorkspaceAccess(WorkspaceMapper workspaces, AccountSessionMapper accounts) {
+    public WorkspaceAccess(WorkspaceMapper workspaces, AccountSessionMapper accounts, PublicationAccess publication) {
         this.workspaces = workspaces;
         this.accounts = accounts;
+        this.publication = publication;
     }
+
+    public boolean canPublish(SessionIdentity identity) { return publication.canPublish(identity); }
 
     public long revision(SessionIdentity identity) {
         Long revision = workspaces.findOwnedRevision(identity.workspaceId(), identity.userId());
@@ -24,8 +29,15 @@ public class WorkspaceAccess {
     }
 
     public long lockForWrite(SessionIdentity identity) {
-        // 先锁账号核验代数，再锁本人工作区。改密/撤销与写入串行化，卡片与布局不能交叉提交。
-        if (accounts.lockActiveAccount(identity.userId(), identity.sessionEpoch()) == null) throw staleSession();
+        return lockForWrite(identity, false);
+    }
+
+    public long lockForWrite(SessionIdentity identity, boolean changesPublication) {
+        if (changesPublication) publication.lockPublishingWorkspace(identity);
+        // 锁顺序为展示来源（有公开改动时）→ 账号 → 工作区。事务内重验管理员身份与会话代数，不相信旧权限。
+        String account = changesPublication ? accounts.lockActiveAdministrator(identity.userId(), identity.sessionEpoch())
+                : accounts.lockActiveAccount(identity.userId(), identity.sessionEpoch());
+        if (account == null) throw staleSession();
         Long revision = workspaces.lockOwnedRevision(identity.workspaceId(), identity.userId());
         if (revision == null) throw staleSession();
         return revision;

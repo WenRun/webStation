@@ -30,21 +30,26 @@ public class CardRules {
         CardDefinition definition = plugin.definition();
         var card = new CardService.Card(UUID.randomUUID().toString(), definition.type(), definition.configVersion(),
                 title(input.title()), input.style() == null ? definition.defaultStyle() : style(definition, input.style()),
-                false, plugin.normalize(input.config()));
+                Boolean.TRUE.equals(input.isPublic()), plugin.normalize(input.config()));
         return row(workspaceId, card);
     }
 
     public CardRow prepareEdit(CardRow existing, CardService.Edit input) {
         CardService.Card before = existing.toCard();
+        // 即使插件类型或旧配置已经不可编辑，也要能单独撤回授权，不重新解释私人资料。
+        if (Boolean.FALSE.equals(input.isPublic()) && input.title() == null && input.style() == null && input.config() == null) {
+            return before.isPublic() ? new CardRow(existing.getWorkspaceId(), privateVersion(before), existing.getDataBytes()) : existing;
+        }
         CardPlugin plugin = plugins.require(before.type());
         CardDefinition definition = plugin.definition();
         if (before.configVersion() != definition.configVersion()) {
             throw new RequestFailure(HttpStatus.CONFLICT, "UNSUPPORTED_CARD_CONFIG_VERSION", "当前版本不能编辑这张卡片。");
         }
-        // 配置整体替换，省略某个地址即可清除；类型、归属和公开许可不随资料编辑变化。
+        // 配置整体替换，省略某个地址即可清除；类型和归属不随资料编辑变化，未提交公开许可则保持原值。
         var card = new CardService.Card(before.id(), before.type(), before.configVersion(),
                 input.title() == null ? before.title() : title(input.title()),
-                input.style() == null ? before.style() : style(definition, input.style()), before.isPublic(),
+                input.style() == null ? before.style() : style(definition, input.style()),
+                input.isPublic() == null ? before.isPublic() : input.isPublic(),
                 input.config() == null ? before.config() : plugin.normalize(input.config()));
         return card.equals(before) ? existing : row(existing.getWorkspaceId(), card);
     }
@@ -59,8 +64,12 @@ public class CardRules {
     }
 
     private CardRow row(String workspaceId, CardService.Card card) {
-        // 只按规范化后的紧凑 UTF-8 JSON 计量，不依赖 MySQL 输出格式。
-        return new CardRow(workspaceId, card, json.writeValueAsBytes(card).length);
+        // 按紧凑 UTF-8 JSON 计量，预留较长的 false；切换公开状态不会占用更多配额或阻止撤回。
+        return new CardRow(workspaceId, card, json.writeValueAsBytes(card.isPublic() ? privateVersion(card) : card).length);
+    }
+
+    private static CardService.Card privateVersion(CardService.Card card) {
+        return new CardService.Card(card.id(), card.type(), card.configVersion(), card.title(), card.style(), false, card.config());
     }
 
     private static String title(String value) {

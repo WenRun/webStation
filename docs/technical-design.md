@@ -2,13 +2,13 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | 1.13 · 内外网地址选择与顶栏菜单 |
+| 文档版本 | 1.14 · 访客发布与只读投影 |
 | 更新日期 | 2026-12-11 |
 | 需求基线 | [PRD v0.18 · 账号头像与导航菜单](requirements.md) |
 | 交互参照 | [导航首页](prototypes/index.html) · [账号设置](prototypes/account.html) · [布局配置](prototypes/layout.html) · [管理员组件库](prototypes/components.html) |
-| 文档边界 | 本文定义实现方案、开发顺序和验收方法。当前实现范围为 P1.1 与 PLAT-01 至 PLAT-06；除明确标注已经接通的能力外，其余接口与数据表为规划，容量数字不是上线 SLA。 |
+| 文档边界 | 本文定义实现方案、开发顺序和验收方法。当前实现范围为 P1.1 与 PLAT-01 至 PLAT-07；除明确标注已经接通的能力外，其余接口与数据表为规划，容量数字不是上线 SLA。 |
 
-**当前代码**：已接通登录退出、会话授权、自助注册、改密和私有联系方式，以及 `/workspace/admin` 的注册开关、账号管理、会话撤销、内网入口与审计。`/workspace/cards` 支持内置 `link` 模板和本人卡片管理；`/workspace/layout` 支持草稿、预览与按修订号保存。登录后 `/api/home` 返回本人已保存且已放置的卡片及内网入口清单，前端完成择址、跳转和顶栏交互，访客网格仍为空。头像上传、访客发布和模板管理尚未开放。数据库仍要求 Flyway **V6**，本阶段无新迁移。启动方式见 [README](../README.md)，镜像部署及隔离库测试见 [部署说明](../deploy/README.md)。
+**当前代码**：已接通登录退出、会话授权、自助注册、改密和私有联系方式，以及 `/workspace/admin` 的注册开关、账号管理、会话撤销、内网入口与审计。`/workspace/cards` 支持内置 `link` 模板和本人卡片管理；`/workspace/layout` 支持草稿、预览与按修订号保存。登录后 `/api/home` 返回本人已保存且已放置的卡片及内网入口清单，前端完成择址、跳转和顶栏交互。访客网格从指定展示工作区投影已保存且已公开的卡片。头像上传、媒体授权和模板管理尚未开放。数据库仍要求 Flyway **V6**，本阶段无新迁移。启动方式见 [README](../README.md)，镜像部署及隔离库测试见 [部署说明](../deploy/README.md)。
 
 ## 1. 技术选型与开发边界
 
@@ -147,13 +147,13 @@ webStation/
 | 平台 | 所有权、发布权、事务、限额、网格、组件库、导入导出、图片访问、错误兜底。插件不自行读写账号、会话或其他工作区。 |
 | 可选实时数据 | 仅需要的类型提供运行时数据服务。通过同源 API 在首屏之后取数，可设置超时、限流和缓存；外部失败只影响该类卡片。 |
 
-后端目标契约（`definition` 和 `normalize` 已实现，`publicFields` 随 PLAT-07 接入；不是面向第三方的 SDK）：
+后端已实现的最小契约（不是面向第三方的 SDK；有公开图片时在后续阶段接入资源授权）：
 
 ```java
 interface CardPlugin {
     CardDefinition definition();
     JsonNode normalize(JsonNode input);
-    JsonNode publicFields(JsonNode normalizedConfig, PublicAssetLinks links);
+    JsonNode publicFields(JsonNode normalizedConfig);
 }
 ```
 
@@ -161,7 +161,7 @@ interface CardPlugin {
 
 各卡片类型从 `configVersion: 1` 起步，首版只校验本版本支持的配置，不提供历史格式转换接口；不支持的版本在导入预检时拒绝。保留版本号供正式上线后按实际变更演进。升级不能物理移除已有数据依赖的插件代码；管理员「下架」只变更目录状态。
 
-**PLAT-04 的接入方式**：后端新增实现 `CardPlugin` 的 Spring Bean，提供不可变模板元数据和规范化函数；`CardPluginRegistry` 拒绝重复 `type`。前端用相同 `type` 在 `frontend/src/cards/views.ts` 与 `frontend/src/cards/registry.ts` 分别注册展示和编辑的异步入口。模板的样式与尺寸默认值由 `GET /api/me/plugins` 提供，表单不自行设定一套默认值。当前只注册 `link`；首页按已放置的类型加载 View，不加载编辑入口。管理员覆盖、目录上下架与公开投影不在本项交付内。
+**PLAT-04 的接入方式**：后端新增实现 `CardPlugin` 的 Spring Bean，提供不可变模板元数据和规范化函数；`CardPluginRegistry` 拒绝重复 `type`。前端用相同 `type` 在 `frontend/src/cards/views.ts` 与 `frontend/src/cards/registry.ts` 分别注册展示和编辑的异步入口。模板的样式与尺寸默认值由 `GET /api/me/plugins` 提供，表单不自行设定一套默认值。当前只注册 `link`；首页按已放置的类型加载 View，不加载编辑入口。管理员覆盖和目录上下架留给 PLAT-10；公开投影已在 PLAT-07 接入。
 
 ### 5.2 管理员组件库和上下架语义
 
@@ -223,7 +223,7 @@ V2 在保留 V1 校验和的前提下升级账号、工作区、站点和会话�
 - **复杂查询和批量写入**：`/api/home` 的已保存布局联结、访客可见范围、`FOR SHARE` / `FOR UPDATE`、布局批量替换用明确的 Mapper SQL。首页在同一只读快照内批量取卡片、布局和外观，不逐卡查库；访客响应仍按字段白名单构造，不直接序列化持久化实体。数据管理按工作区过滤后有界分页，支持类型、名称和允许搜索的地址/城市字段；首版用参数绑定的 MySQL `LIMIT/OFFSET`，不额外引入分页拦截器。查询值使用参数绑定，排序使用服务端白名单，禁止拼接用户输入为 SQL。
 - **映射与缓存**：插件 `config JSON` 使用统一的 JSON `TypeHandler`；用 `BaseMapper` 读写时启用对应结果映射，自定义查询用 `resultMap` 显式声明。按 MySQL 原生 JSON 列验证往返读写。不启用 Mapper 二级缓存，权限判断、首页与公开撤回以数据库为准。
 
-已实现的 `card_instances`（V5）独立于布局表，按工作区及工作区内类型建立分页索引。`CardConfigTypeHandler` 将 Jackson 树绑定到 MySQL JSON；资料详情用 MyBatis-Plus 自动结果映射，列表只查摘要，不加载私有地址。`data_bytes` 保存规范化实例（含 `id`、类型及版本、名称、样式、公开标记和配置）的紧凑 UTF-8 JSON 字节数，不按数据库 JSON 文本格式计算。分页使用创建时间及 `id` 排序，名称在本人工作区做参数化的字面量包含匹配。
+已实现的 `card_instances`（V5）独立于布局表，按工作区及工作区内类型建立分页索引。`CardConfigTypeHandler` 将 Jackson 树绑定到 MySQL JSON；资料详情用 MyBatis-Plus 自动结果映射，列表只查摘要，不加载私有地址。`data_bytes` 保存规范化实例（含 `id`、类型及版本、名称、样式、公开标记和配置）的紧凑 UTF-8 JSON 字节数，不按数据库 JSON 文本格式计算。计量按较长的 `isPublic: false` 预留，撤回公开不受容量上限阻塞。分页使用创建时间及 `id` 排序，名称在本人工作区做参数化的字面量包含匹配。
 
 `WorkspaceAccess` 统一卡片与布局的账号锁、工作区锁和修订号；`CardRules` 统一资料规范化与配额。布局位置读写用参数绑定的 Mapper，读时关联同工作区卡片，保存前验证全部候选，再按工作区替换位置。账号与工作区 ID 不由客户端提供。
 
@@ -255,11 +255,11 @@ API 同源，默认 JSON；登录会话由 Cookie 提供，写接口带 CSRF 令
 | `GET/PATCH /api/me/profile` | 当前只读写本人的 `email`、`phone`，省略字段不变，`null` 或空白文本清空。返回用户名和可空 `avatarUrl`；`avatarAssetId` 的写入在 PLAT-08 接入。 |
 | `POST /api/me/password` | `currentPassword`、`newPassword`、`confirmPassword`；核验当前密码后同步更新密码哈希和会话代数，`204` 为本设备换发会话，其他设备旧会话失效。 |
 | `GET /api/me/plugins` | 登录用户读取内置模板与默认值；PLAT-04 仅返回 `link`。PLAT-10 再接入管理员覆盖和上下架；新增目录与已有实例编辑权限分开。 |
-| `GET /api/me/cards` | 本人的卡片摘要；使用 `q`（名称）、`type`（可选）、`page`（默认 1、固定每页 25）；返回 `viewer`、`revision`、`items`、`page`、`size`、`hasMore`。每条摘要含已保存摆放状态 `placed`，不返回地址。 |
+| `GET /api/me/cards` | 本人的卡片摘要；使用 `q`（名称）、`type`（可选）、`page`（默认 1、固定每页 25）；返回 `viewer`、`canPublish`、`revision`、`items`、`page`、`size`、`hasMore`。本人摘要包含已保存状态 `placed`、`isPublic`，不返回地址；普通账号界面不显示公开状态。 |
 | `GET /api/me/cards/{id}` | 本人编辑时读取 `{ revision, card }`；`card` 包含 `id`、`type`、`configVersion`、`title`、`style`、`isPublic` 和规范化 `config`。 |
-| `POST /api/me/cards`、`PATCH/DELETE /api/me/cards/{id}` | 新增私有未放置卡片、更新、删除。写请求携带 `baseRevision`（DELETE 用查询参数）。PLAT-04 拒绝写入 `isPublic`；发布管理员权限在 PLAT-07 接入。 |
-| `GET /api/me/layout` | 本人编辑快照：`viewer`、`siteName`、`lanOrigins`（只读预览用）、`revision`、`maxRows`、`layout: { columns, items }` 和 `cards`。编辑器需要可放置资料，所以含本人未放置卡片；受工作区配额约束，不并入首页请求。 |
-| `PUT /api/me/layout` | 按 `baseRevision` 整体保存候选位置、新卡及资料变更；成功返回 `{ revision, newCardIds }`。未知所有者字段被拒，别人的卡片 ID 与不存在的卡片一样返回 `404`。 |
+| `POST /api/me/cards`、`PATCH/DELETE /api/me/cards/{id}` | 新增未放置卡片、更新、删除。写请求携带 `baseRevision`（DELETE 用查询参数）。默认私有；只有展示管理员可以显式提交布尔 `isPublic`，权限不足为 `403 PUBLISHING_FORBIDDEN`。撤回不移除卡片或位置。 |
+| `GET /api/me/layout` | 本人编辑快照：`viewer`、`canPublish`、`siteName`、`lanOrigins`（只读预览用）、`revision`、`maxRows`、`layout: { columns, items }` 和 `cards`。编辑器需要可放置资料，所以含本人未放置卡片；受工作区配额约束，不并入首页请求。 |
+| `PUT /api/me/layout` | 按 `baseRevision` 整体保存候选位置、新卡、资料变更及有权限的公开许可；成功返回 `{ revision, newCardIds }`。未知所有者字段被拒，别人的卡片 ID 与不存在的卡片一样返回 `404`。 |
 | `GET/PUT /api/me/appearance` | 本人读取生效设定；普通账号写个人覆盖，管理员的默认值写入管理员站点接口。 |
 | `POST /api/me/uploads`、`GET /api/assets/{id}` | 按用途上传受限图片并由本人读取；头像使用独立用途 `avatar`。仅可公开的资源走 `GET /api/public/assets/{id}`，访问时核验当前公开关联。 |
 | `GET /api/me/exports/workspace` | 导出本人导航配置；下载响应 `no-store`，不通过持久公开地址下载。 |
@@ -275,7 +275,7 @@ API 同源，默认 JSON；登录会话由 Cookie 提供，写接口带 CSRF 令
 
 ### 7.1 公开首页响应示例
 
-`/api/**` 的业务 JSON 使用 `ApiResponse`：成功时 `code` 为 `OK`、原业务数据放在 `data`；`requestId` 与响应头 `X-Request-Id` 相同。以下是当前的公开响应，发布功能在 PLAT-07 接入，因此位置与卡片均为空。
+`/api/**` 的业务 JSON 使用 `ApiResponse`：成功时 `code` 为 `OK`、原业务数据放在 `data`；`requestId` 与响应头 `X-Request-Id` 相同。以下为有一张公开链接卡时的响应。未指定有效展示来源或没有已保存公开卡片时，位置与卡片数组均为空。
 
 ```json
 {
@@ -285,8 +285,8 @@ API 同源，默认 JSON；登录会话由 Cookie 提供，写接口带 CSRF 令
     "view": "public",
     "appearance": {"name": "webStation", "logoUrl": null, "filings": [], "background": {"mode": "builtin", "images": []}},
     "network": {"mode": "wan"},
-    "layout": {"columns": 24, "items": []},
-    "cards": []
+    "layout": {"columns": 24, "items": [{"cardId": "82db9f21-cd30-4f79-b81b-c2c6b769d865", "x": 0, "y": 0, "w": 6, "h": 1}]},
+    "cards": [{"id": "82db9f21-cd30-4f79-b81b-c2c6b769d865", "type": "link", "title": "帮助中心", "style": "light", "config": {"wanUrl": "https://example.test/help"}}]
   },
   "requestId": "1452c18f-d7bb-43f4-be24-6bb5abb97f31",
   "fieldErrors": []
@@ -295,7 +295,7 @@ API 同源，默认 JSON；登录会话由 Cookie 提供，写接口带 CSRF 令
 
 注册成功仍返回 `201`，用 `data: null` 表示无业务数据。HTTP `204` 保持无正文，页面、下载/流式响应以及 `/livez`、`/readyz` 保持原格式。业务 JSON 由 MVC 统一包装，前端在 API 层解包，不要求各页面、Controller 重复处理。
 
-个人响应复用外形，`view` 为 `personal`，附 `viewer.username`。位置和对应卡片从同一只读事务快照取得，不包含联系方式、未放置卡片或草稿。个人响应的 `network` 为 `{ "mode": "auto", "lanOrigins": [] }`（有配置时填规范化来源数组），`mode` 表示默认选项，不是服务端猜测的网络；实际模式由浏览器按本地偏好与 `location.origin` 计算，不另发 API 请求。无会话或显式 `?view=public` 时不查个人布局或下发入口清单；头像在 PLAT-08 接入；访客发布阶段再使用独立字段白名单。
+个人响应复用外形，`view` 为 `personal`，附 `viewer.username` 与 `canPublish`。位置和对应卡片从同一只读事务快照取得，不包含联系方式、未放置卡片或草稿。个人响应的 `network` 为 `{ "mode": "auto", "lanOrigins": [] }`（有配置时填规范化来源数组），`mode` 表示默认选项，不是服务端猜测的网络；实际模式由浏览器按本地偏好与 `location.origin` 计算，不另发 API 请求。无会话或显式 `?view=public` 时不查会话所属布局、不下发入口清单或身份字段；使用独立 `GuestHome` / `PublicCard` DTO。链接无合法外网地址时 `config` 为空对象且不生成链接。头像与公开媒体授权在 PLAT-08 接入。
 
 ### 7.2 布局保存请求示例
 
@@ -310,7 +310,7 @@ API 同源，默认 JSON；登录会话由 Cookie 提供，写接口带 CSRF 令
 }
 ```
 
-每条位置恰好引用一个 `cardId` 或一个 `clientId`；`clientId` 只在该次提交中有效。`newCards` 必须都被本次布局引用，防止新增但未放置的幽灵记录。`cardUpdates` 复用个人单卡配置校验，不允许更换已有卡片的类型或归属。未出现在 `items` 的旧位置被移出，不等同于删卡。提交成功返回例如 `{ "revision": 13, "newCardIds": { "tmp-1": "新 UUID" } }`。请求体最多 4 MiB，三个清单各最多 1,000 条，非法整数、重复、越界、碰撞均拒绝。请求结果不确定时先检查最新版本；重试仍须使用明确核对的基准，不自动覆盖。
+每条位置恰好引用一个 `cardId` 或一个 `clientId`；`clientId` 只在该次提交中有效。`newCards` 必须都被本次布局引用，防止新增但未放置的幽灵记录。`cardUpdates` 复用单卡配置校验，不允许更换已有卡片的类型或归属。仅展示管理员可在 `newCards` 或 `cardUpdates` 提交 `isPublic`；草稿不会影响公开响应，公开许可和位置在同一事务提交。未出现在 `items` 的旧位置被移出，不等同于删卡。提交成功返回例如 `{ "revision": 13, "newCardIds": { "tmp-1": "新 UUID" } }`。请求体最多 4 MiB，三个清单各最多 1,000 条，非法整数、重复、越界、碰撞均拒绝。请求结果不确定时先检查最新版本；重试仍须使用明确核对的基准，不自动覆盖。
 
 ### 7.3 错误与缓存
 
@@ -379,7 +379,7 @@ API 同源，默认 JSON；登录会话由 Cookie 提供，写接口带 CSRF 令
 | 设置或撤回公开 | 必须是指定展示工作区的有效管理员，且卡片归该工作区。新卡默认私有；普通用户提交 `isPublic` 不能改变状态。 |
 | 匿名或强制公开视图 | 从站点唯一指定的有效发布工作区读取「已保存布局 ∩ 已授权公开」；再做插件字段白名单和公开图片授权。无有效来源则返回空网格，不回退到任意工作区。 |
 
-公开布局只使用筛选后的卡片与自身跨度，按公开卡片的阅读顺序重新紧凑摆放，不混入私有卡片坐标或留出私人空位。可复用 24 列占用位图从上到下找空位，**结果只用于响应，不回写工作区**。发布后下架该插件不会撤回已有公共卡片；撤回公开、移出并保存或删除提交后，下一次首页、图片与天气读取均重新判定，不从 TTL 缓存回退到旧公开数据。
+公开布局只使用筛选后的卡片与自身跨度，按公开卡片的阅读顺序重新紧凑摆放，不混入私有卡片坐标或留出私人空位。投影按已公开行原阅读顺序扫描，以 24 个列下沿取最早可放置位置，不回填到前一公开卡片之前。**结果只用于响应，不回写工作区**。公开查询单次按指定工作区、有效管理员、已保存位置和公开标记过滤；对未知类型或配置版本不向访客返回。发布后下架该插件不会撤回已有公共卡片；设置公开许可时按「展示来源共享锁 → 账号与会话代数 → 工作区」重验权限。撤回公开、移出并保存或删除提交后，下一次首页请求重新判定，不从 TTL 缓存回退到旧公开数据；图片与天气接入时沿用此规则。
 
 用户文本由 Vue 转义，便签用文本节点/保留换行样式，不用 `v-html`。链接、备案地址与文件均服务端校验。站点不执行用户代码，不代理链接，不加载由用户指定的远程资源；限制请求体、解析深度、图片解码并发和导入数量。开启同源脚本策略、内容类型保护与 HTTPS；允许的内外网入口只影响选链接，绝不是鉴权条件。审计管理员注册开关、账户启停、撤销会话、内网规则和插件维护等操作，日志不得包含密码、Cookie、完整 URL 查询中的敏感值或私有卡片内容。
 

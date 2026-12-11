@@ -8,7 +8,7 @@ import StationGrid from './StationGrid.vue'
 import StationHeader from './StationHeader.vue'
 
 const props = defineProps<{ siteName: string; pending: boolean; viewer?: SessionViewer; signingOut?: boolean;
-  layout?: StationLayout; cards?: readonly StationCardData[]; lanOrigins?: readonly string[]; navigationEnabled?: boolean }>()
+  layout?: StationLayout; cards?: readonly StationCardData[]; lanOrigins?: readonly string[]; navigationEnabled?: boolean; canPublish?: boolean }>()
 defineEmits<{ logout: [] }>()
 const preference = ref<NetworkPreference>('auto')
 const address = shallowRef<{ choice: AddressChoice; trigger: HTMLElement }>()
@@ -46,7 +46,7 @@ function dismissAddress() {
 <template>
   <div class="station-shell">
     <div class="page-width station-page">
-      <StationHeader :name="siteName" :viewer="viewer" :signing-out="signingOut" :network="network" navigation
+      <StationHeader :name="siteName" :viewer="viewer" :signing-out="signingOut" :network="network" :can-publish="canPublish" navigation
         @select-network="selectNetwork" @logout="$emit('logout')" />
       <main id="main-content" tabindex="-1" aria-label="导航" :aria-busy="pending">
         <StationGrid v-if="layout?.items.length && cards" :layout="layout" :cards="cards" :navigation="navigation" label="导航卡片" />

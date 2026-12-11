@@ -18,8 +18,9 @@ function stableJson(value: unknown) {
     ? Object.fromEntries(Object.entries(entry).sort(([a], [b]) => a.localeCompare(b))) : entry)
 }
 
-const sameDetails = (a: SavedCard, b: SavedCard) => a.title === b.title && a.style === b.style
+const sameContent = (a: SavedCard, b: SavedCard) => a.title === b.title && a.style === b.style
   && stableJson(a.config) === stableJson(b.config)
+const sameDetails = (a: SavedCard, b: SavedCard) => a.isPublic === b.isPublic && sameContent(a, b)
 
 function samePosition(a?: GridPosition, b?: GridPosition) {
   return a === b || (!!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h)
@@ -44,10 +45,14 @@ export function saveBody(base: PersonalLayout, draft: LayoutDraft): LayoutSave {
       ...rect, ...(initial.has(cardId) ? { cardId } : { clientId: cardId }),
     })),
     newCards: draft.cards.filter(card => !initial.has(card.id) && used.has(card.id))
-      .map(card => ({ clientId: card.id, type: card.type, ...details(card) })),
+      .map(card => ({ clientId: card.id, type: card.type, ...details(card), ...(card.isPublic ? { isPublic: true } : {}) })),
     cardUpdates: draft.cards.flatMap(card => {
       const before = initial.get(card.id)
-      return before && !sameDetails(before, card) ? [{ cardId: card.id, ...details(card) }] : []
+      if (!before || sameDetails(before, card)) return []
+      return [{ cardId: card.id,
+        ...(sameContent(before, card) ? {} : details(card)),
+        ...(before.isPublic !== card.isPublic ? { isPublic: card.isPublic } : {}),
+      }]
     }),
   }
 }
@@ -74,6 +79,9 @@ export function compareDraft(base: PersonalLayout, draft: LayoutDraft, latest: P
   const mergedCards = new Map(theirCards), merged = new Map(theirs)
   const differences: LayoutReview['differences'] = []
   const conflicts: string[] = []
+  if (!latest.canPublish && draft.cards.some(card => card.isPublic !== (beforeCards.get(card.id)?.isPublic ?? false))) {
+    conflicts.push('此工作区的发布权限已变更，不能重放草稿中的公开设置。')
+  }
   for (const [id, oldCard] of beforeCards) {
     const oldPos = before.get(id), myPos = mine.get(id), theirPos = theirs.get(id)
     const myCard = myCards.get(id), theirCard = theirCards.get(id)
@@ -85,7 +93,9 @@ export function compareDraft(base: PersonalLayout, draft: LayoutDraft, latest: P
       continue
     }
     if (movedThere || editedThere) differences.push({ id, title: theirCard.title,
-      note: [movedThere ? `${describeRect(oldPos)} → ${describeRect(theirPos)}` : '', editedThere ? '卡片资料已更新' : ''].filter(Boolean).join('；') })
+      note: [movedThere ? `${describeRect(oldPos)} → ${describeRect(theirPos)}` : '',
+        sameContent(theirCard, oldCard) ? '' : '卡片资料已更新',
+        oldCard.isPublic === theirCard.isPublic ? '' : '公开设置已更新'].filter(Boolean).join('；') })
     // 三方比对只重放本页改过的部分，不能拿草稿整张画布覆盖另一处保存的位置或资料。
     if (movedHere) {
       if (movedThere && !samePosition(myPos, theirPos)) conflicts.push(`「${theirCard.title}」的位置在两处都变了。`)

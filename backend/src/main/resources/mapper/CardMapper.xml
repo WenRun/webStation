@@ -4,7 +4,7 @@
     <select id="findPage" resultType="wenrun.webStation.card.CardService$Summary">
         SELECT c.id, c.type, c.title, c.style, EXISTS (
             SELECT 1 FROM layout_items l WHERE l.workspace_id = c.workspace_id AND l.card_id = c.id
-        ) AS placed
+        ) AS placed, c.is_public
         FROM card_instances c WHERE c.workspace_id = #{workspaceId}
         <if test="type != null">AND c.type = #{type}</if>
         <!-- 在单个工作区的有界数据内做字面量匹配，不把 % 和 _ 解释为通配符。 -->
@@ -17,15 +17,15 @@
     </select>
     <!-- 在已加锁的布局保存事务内批量创建，避免每个临时 ID 都触发一次 JDBC 往返。 -->
     <insert id="insertNewCards">
-        INSERT INTO card_instances (id, workspace_id, type, config_version, title, style, config, data_bytes) VALUES
+        INSERT INTO card_instances (id, workspace_id, type, config_version, title, style, is_public, config, data_bytes) VALUES
         <foreach collection="rows" item="r" separator=",">
-            (#{r.id}, #{r.workspaceId}, #{r.type}, #{r.configVersion}, #{r.title}, #{r.style},
+            (#{r.id}, #{r.workspaceId}, #{r.type}, #{r.configVersion}, #{r.title}, #{r.style}, #{r.isPublic},
              #{r.config,typeHandler=wenrun.webStation.card.CardConfigTypeHandler}, #{r.dataBytes})
         </foreach>
     </insert>
     <update id="updateDetails">
         UPDATE card_instances
-        SET title = #{title}, style = #{style}, config = #{config,typeHandler=wenrun.webStation.card.CardConfigTypeHandler},
+        SET title = #{title}, style = #{style}, is_public = #{isPublic}, config = #{config,typeHandler=wenrun.webStation.card.CardConfigTypeHandler},
             data_bytes = #{dataBytes}
         WHERE id = #{id} AND workspace_id = #{workspaceId}
     </update>

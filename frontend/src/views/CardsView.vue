@@ -6,6 +6,8 @@ import {
   type CardDraft, type CardSummary, type CardTemplate,
 } from '../app/api'
 import { announceSessionChange, useSessionRead, useSignOut } from '../app/session'
+import CardPublication from '../cards/CardPublication.vue'
+import { publicationLabel } from '../cards/publication'
 import { CARD_TITLE_LIMIT, codePointLength } from '../cards/linkDraft'
 import { cardEditor, cardView } from '../cards/registry'
 import StationHeader from '../station/StationHeader.vue'
@@ -19,6 +21,7 @@ const notice = ref('')
 const formError = ref('')
 const needsRefresh = ref(false)
 const busy = ref(false)
+const publishChoice = ref(false)
 let operation: AbortController | undefined
 const editor = shallowRef<{ id?: string; definition: CardTemplate; revision: number; initial: CardDraft }>()
 const confirmation = shallowRef<{ card: CardSummary; revision: number }>()
@@ -58,6 +61,7 @@ function clearAction() {
   operation = undefined
   busy.value = false
   editor.value = undefined
+  publishChoice.value = false
   confirmation.value = undefined
   formError.value = ''
   needsRefresh.value = false
@@ -141,14 +145,15 @@ async function perform(run: (signal: AbortSignal) => Promise<void>) {
       INVALID_CARD_URL: '请检查内外网地址，至少填写一个有效的 HTTP(S) 地址且不含用户名或密码。',
       INVALID_CARD_STYLE: '当前样式不可用，请重新选择。',
       UNSUPPORTED_CARD_CONFIG_VERSION: '当前版本不能编辑这张卡片。',
+      PUBLISHING_FORBIDDEN: '此工作区的发布权限已变更，请刷新列表。',
     }
-    if (detail?.status === 403) {
+    if (detail?.status === 403 && detail.code !== 'PUBLISHING_FORBIDDEN') {
       // 令牌和会话不匹配时禁用旧表单，重新读取当前账号，而不是自动重发私有输入。
       clearIdentityState()
       void refresh()
       return
     }
-    needsRefresh.value = detail?.code === 'REVISION_CONFLICT' || detail?.code === 'CARD_NOT_FOUND'
+    needsRefresh.value = ['REVISION_CONFLICT', 'CARD_NOT_FOUND', 'PUBLISHING_FORBIDDEN'].includes(detail?.code ?? '')
     formError.value = (detail?.code && messages[detail.code]) || '暂时无法完成操作，请重试。'
   } finally {
     if (operation === request) {
@@ -170,6 +175,7 @@ function openEdit(card: CardSummary) {
       return
     }
     // 编辑以详情快照为基准，不用可能早于单卡数据的列表修订号。
+    publishChoice.value = snapshot.card.isPublic
     editor.value = { id: card.id, definition, revision: snapshot.revision, initial: snapshot.card }
   })
 }
@@ -178,13 +184,27 @@ function submitCard(draft: CardDraft) {
   const active = editor.value
   const username = state.value?.list.viewer.username
   if (!active || !username) return
+  // 省略未改动的公开标志，普通账号始终只提交可编辑的资料字段。
+  const payload = state.value?.list.canPublish && publishChoice.value !== (active.initial.isPublic ?? false)
+    ? { ...draft, isPublic: publishChoice.value } : draft
   void perform(async (signal) => {
-    if (active.id) await saveCard(username, active.id, active.revision, draft, signal)
-    else await createCard(username, active.definition.type, active.revision, draft, signal)
+    if (active.id) await saveCard(username, active.id, active.revision, payload, signal)
+    else await createCard(username, active.definition.type, active.revision, payload, signal)
     if (signal.aborted) return
     notice.value = active.id ? '卡片已保存。' : '卡片已新建，尚未放置。'
     // 清除筛选，让新建卡片出现在列表第一页。
     if (!active.id) resetFilters()
+    void refresh()
+  })
+}
+
+function withdraw(card: CardSummary) {
+  const list = state.value?.list
+  if (listBlocked.value || !list?.canPublish || !card.isPublic) return
+  void perform(async signal => {
+    await saveCard(list.viewer.username, card.id, list.revision, { isPublic: false }, signal)
+    if (signal.aborted) return
+    notice.value = '已撤回公开，卡片仍保留在个人工作区。'
     void refresh()
   })
 }
@@ -212,7 +232,7 @@ function confirmDelete() {
 
 <template>
   <div class="page-width">
-    <StationHeader name="webStation" :viewer="state?.list.viewer" :signing-out="blocked" navigation @logout="signOut" />
+    <StationHeader name="webStation" :viewer="state?.list.viewer" :signing-out="blocked" :can-publish="state?.list.canPublish" navigation @logout="signOut" />
     <main id="main-content" class="document-page cards-page" tabindex="-1" :aria-busy="pending || busy">
       <h1>数据管理</h1>
       <p v-if="pending" role="status">正在加载个人卡片…</p>
@@ -221,8 +241,9 @@ function confirmDelete() {
         <button class="outline-link" type="button" @click="refresh">重试</button>
       </template>
       <template v-else-if="state">
-        <p>这里的卡片仅本人可见。「已展示」表示已保存到个人首页；位置和尺寸请到布局配置调整。</p>
-        <p><RouterLink to="/workspace/layout">打开布局配置</RouterLink></p>
+        <p>「已展示」表示已保存到个人首页。位置和尺寸请到布局配置调整。</p>
+        <p class="card-actions"><RouterLink to="/workspace/layout">打开布局配置</RouterLink>
+          <RouterLink v-if="state.list.canPublish" to="/?view=public" target="_blank" rel="noopener">查看访客页</RouterLink></p>
         <p v-if="notice" role="status">{{ notice }}</p>
         <p v-if="signOutFailed" role="alert">暂时无法确认退出，请重试。</p>
         <section aria-labelledby="template-heading">
@@ -239,7 +260,11 @@ function confirmDelete() {
         <section v-if="editor && activeEditor" aria-labelledby="card-form-heading">
           <h2 id="card-form-heading">{{ editor.id ? '编辑' : '新建' }}{{ editor.definition.name }}卡</h2>
           <component :is="activeEditor" :definition="editor.definition" :initial="editor.initial" :preview="preview"
-            :disabled="blocked" :stale="needsRefresh" @save="submitCard" />
+            :disabled="blocked" :stale="needsRefresh" @save="submitCard">
+            <template v-if="state.list.canPublish" #platform-options>
+              <CardPublication v-model="publishChoice" :disabled="blocked || needsRefresh" />
+            </template>
+          </component>
           <button v-if="!needsRefresh" class="outline-link cancel-card" type="button" :disabled="blocked" @click="clearAction">取消编辑</button>
         </section>
         <div v-if="confirmation" ref="deletePrompt" class="status-panel" role="group" tabindex="-1" aria-label="删除卡片确认">
@@ -269,10 +294,13 @@ function confirmDelete() {
               <div class="card-summary">
                 <strong>{{ card.title }}</strong>
                 <small>{{ templateFor(card.type)?.name ?? card.type }} · {{ styleLabel(card) }} · {{ card.placed ? '已展示' : '未放置' }}</small>
+                <small v-if="state.list.canPublish">{{ publicationLabel(card.isPublic, card.placed) }}</small>
               </div>
               <div class="card-actions">
                 <button v-if="cardEditor(card.type) && templateFor(card.type)" class="outline-link" type="button" :disabled="listBlocked"
                   :aria-label="`编辑 ${card.title}`" @click="openEdit(card)">编辑</button>
+                <button v-if="state.list.canPublish && card.isPublic" class="outline-link" type="button" :disabled="listBlocked"
+                  :aria-label="`撤回公开 ${card.title}`" @click="withdraw(card)">撤回公开</button>
                 <button class="outline-link" type="button" :disabled="listBlocked"
                   :aria-label="`删除 ${card.title}`" @click="askDelete(card)">删除</button>
               </div>

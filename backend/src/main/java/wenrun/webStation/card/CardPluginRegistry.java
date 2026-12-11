@@ -4,6 +4,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import wenrun.webStation.http.RequestFailure;
@@ -29,6 +30,10 @@ public class CardPluginRegistry {
 
     public List<CardDefinition> definitions() {
         return definitions;
+    }
+
+    public Optional<CardPlugin> find(String type) {
+        return Optional.ofNullable(byType.get(type));
     }
 
     CardPlugin require(String type) {

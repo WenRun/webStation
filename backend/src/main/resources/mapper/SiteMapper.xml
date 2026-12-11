@@ -4,6 +4,12 @@
     <select id="selectPublicSiteName" resultType="string">
         SELECT display_name FROM site_appearance WHERE id = 1
     </select>
+    <select id="selectPublishingWorkspace" resultType="string">
+        SELECT publishing_workspace_id FROM site_settings WHERE id = 1
+    </select>
+    <select id="readPublishingWorkspaceForShare" resultType="string">
+        SELECT publishing_workspace_id FROM site_settings WHERE id = 1 FOR SHARE
+    </select>
     <select id="selectLanOrigins" resultType="string">
         SELECT CAST(lan_origins AS CHAR) FROM site_settings WHERE id = 1
     </select>
