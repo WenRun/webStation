@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="wenrun.webStation.site.SiteMapper">
+    <select id="selectPublicSiteName" resultType="string">
+        SELECT display_name FROM site_appearance WHERE id = 1
+    </select>
+    <!-- 加锁读保持到初始化事务提交，确保首个管理员只创建一次。 -->
+    <select id="lockSettings" resultType="int">
+        SELECT id FROM site_settings WHERE id = 1 FOR UPDATE
+    </select>
+    <update id="assignPublishingWorkspace">
+        UPDATE site_settings SET publishing_workspace_id = #{workspaceId}
+        WHERE id = 1 AND publishing_workspace_id IS NULL
+    </update>
+    <!-- 只检查最新迁移记录；最新迁移失败时不能退回上一条成功记录。 -->
+    <select id="selectSchemaVersion" resultType="string">
+        SELECT CASE WHEN success = 1 THEN version ELSE NULL END
+        FROM flyway_schema_history
+        ORDER BY installed_rank DESC LIMIT 1
+    </select>
+</mapper>

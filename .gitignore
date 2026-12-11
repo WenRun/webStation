@@ -5,9 +5,25 @@
 # 编辑器 / IDE
 .vscode/
 .idea/
+*.iml
 *.swp
+/.workbuddy-ai/
 
 # 日志与临时文件
 *.log
 *.tmp
 node_modules/
+
+# 本地构建、运行数据与实际部署配置
+/frontend/dist/
+/backend/target/
+/out/
+*.class
+*.jar
+/data/
+/backend/data/
+.env
+.env.*
+!.env.example
+/backend/config/application-dev.local.yml
+/config/application-dev.local.yml

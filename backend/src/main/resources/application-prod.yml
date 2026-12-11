@@ -1,0 +1,12 @@
+# 生产环境：通过 SPRING_PROFILES_ACTIVE=prod 启用；镜像和 Compose 已选择此环境。
+spring:
+  datasource:
+    # 从部署环境注入三个必填值，不使用开发库默认值，不提交真实密码。
+    url: '${SPRING_DATASOURCE_URL}'
+    username: '${SPRING_DATASOURCE_USERNAME}'
+    password: '${SPRING_DATASOURCE_PASSWORD}'
+
+webstation:
+  storage:
+    # Compose 将持久化卷挂载到此处；裸 JAR 可用 WEBSTATION_STORAGE_ROOT 指向可写目录。
+    root: /data

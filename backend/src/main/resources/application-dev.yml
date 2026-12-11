@@ -1,0 +1,18 @@
+# 开发环境模板（默认）：只保留本地示例，不填写真实数据库凭据。
+spring:
+  config:
+    # 从仓库根目录（IDEA、JAR）或 backend/（Maven）运行时，读取同一本机配置。
+    # 绝对路径可用 WEBSTATION_DEV_CONFIG_FILE 覆盖。
+    import:
+      - 'optional:file:${WEBSTATION_DEV_CONFIG_FILE:./backend/config/application-dev.local.yml}'
+      - 'optional:file:${WEBSTATION_DEV_CONFIG_FILE:./config/application-dev.local.yml}'
+  datasource:
+    url: jdbc:mysql://127.0.0.1:3306/webstation_dev
+    username: webstation_dev
+    # 实际密码写在外部本机配置，或通过 SPRING_DATASOURCE_PASSWORD 注入。
+    password: ''
+
+webstation:
+  storage:
+    # 相对路径以进程工作目录为准；从仓库根目录启动时对应 ./data。
+    root: './data'

@@ -1,60 +1,78 @@
 # webStation
 
-可自托管、支持多人独立使用的浏览器导航页。导航展示与个人管理后台分离，用户自己管理、查找并打开分散在 NAS、家用服务器和外部网站上的服务。
+可自托管、支持多人独立使用的浏览器导航页。导航展示与个人管理后台分开，用户可在同一处管理和打开分散在 NAS、家用服务器及外部网站上的服务。
 
-## 项目现状
+## 当前进度：P1.1 应用骨架
 
-当前仓库处于**原型阶段**，包含产品需求文档、技术方案与可交互的 HTML 原型。
+| 内容 | 状态 |
+| --- | --- |
+| 正式应用 | Vue 3、TypeScript、Vite、Java 21、Spring Boot、MyBatis-Plus 与 MySQL；提供只读访客首页、帮助、隐私说明、Flyway 空库建表、首个管理员本地初始化和健康检查。 |
+| 未开放 | 网页注册、登录、个人工作区、网格编辑、组件插件和浏览器书签导入还未实现。首页不含样例卡片，登录入口仅提示当前状态。Redis 不在这一阶段启用。 |
+| 交互原型 | `docs/prototypes/` 中的 HTML 原型独立存在，只用于评审交互，不连接正式 API。不要向原型输入真实账号信息。 |
+
+**当前版本只用于本地开发与内部验证，不要直接开放公网。** 功能规划见 [PRD v0.18](docs/requirements.md)，实施阶段和接口约定见 [技术开发文档](docs/technical-design.md)。
+
+## 数据库连接配置
+
+| 环境 | 配置文件 | 使用方式 |
+| --- | --- | --- |
+| 开发 `dev` | [application-dev.yml](backend/src/main/resources/application-dev.yml) | 默认启用，示例为 `127.0.0.1:3306/webstation_dev` 和账号 `webstation_dev`。本机连接设置可放在 `backend/config/application-dev.local.yml`，或通过 `SPRING_DATASOURCE_*` 注入。 |
+| 生产 `prod` | [application-prod.yml](backend/src/main/resources/application-prod.yml) | Docker/Compose 自动启用；裸 JAR 启动前设置 `SPRING_PROFILES_ACTIVE=prod`。部署时提供 `SPRING_DATASOURCE_URL`、`SPRING_DATASOURCE_USERNAME`、`SPRING_DATASOURCE_PASSWORD`，缺项拒绝启动。 |
+| 通用 | [application.yml](backend/src/main/resources/application.yml) | 放连接池、Flyway、HTTP 等共用设置，不放环境专用连接信息。 |
+
+从仓库根目录或 `backend/` 启动时，`dev` 会自动读取存在的本机覆盖文件。该文件不受 Git 跟踪，也不会打进 JAR 或镜像；其结构与开发模板中的 `spring.datasource` 相同。环境变量可以覆盖 YAML。Compose 使用不受 Git 跟踪的 `deploy/.env`。`migrate`、`admin init` 和 Web 进程应使用同一个环境和数据库地址。
+
+## 本地构建与启动
+
+准备 **JDK 21、Node.js 24** 和独立的 **MySQL 8.4 空库**；无需 Redis。不要使用现有应用的数据库做开发或测试。
+
+```bash
+(cd frontend && npm ci && npm test && npm run build)
+(cd backend && ./mvnw -B -ntp clean verify)
+```
+
+从仓库根目录运行。已有本机覆盖文件时，不用重复配置连接；否则在本机文件中设置或使用下面的环境变量。账号需在开发专用库内有建表和数据读写权限。
+
+```bash
+export SPRING_PROFILES_ACTIVE=dev
+# export SPRING_DATASOURCE_URL='jdbc:mysql://127.0.0.1:3306/webstation_dev'
+# export SPRING_DATASOURCE_USERNAME='webstation_dev'
+# 如本机配置没有密码，取消下面两行注释，从终端输入。
+# printf '开发库密码：'; read -r -s SPRING_DATASOURCE_PASSWORD; printf '\n'
+# export SPRING_DATASOURCE_PASSWORD
+mkdir -p data
+export WEBSTATION_STORAGE_ROOT="$PWD/data"
+
+java -jar backend/target/webstation.jar migrate
+java -jar backend/target/webstation.jar admin init StationOwner
+java -jar backend/target/webstation.jar
+```
+
+- `migrate` 是显式的一次性命令，重复执行不会重建已有表。应用常驻进程不自动迁移。`admin init` 必须在交互终端中运行，没有默认密码，也不接受通过参数或环境变量传入口令。初始化会在同一事务创建管理员和其展示工作区，不开放 HTTP 初始化接口。
+- 已经执行的 Flyway 脚本不要改动（包括注释），以免校验失败；表结构变更用新的版本脚本。
+- 本版要求数据库到 **V2**。如果开发库已执行过 V1，先停止旧后端，再运行一次 `webStation-Flyway`（或 `migrate` 命令），成功后启动新版后端；不用重建库或重新初始化管理员。
+- 应用默认监听 `127.0.0.1:8080`。访问首页及 `/help`、`/privacy`；查看 `/livez` 和 `/readyz` 区分进程与数据库/数据目录就绪状态。管理员建好后仍不能网页登录，登录属于 P1.2。
+- 前端开发时可在另一个终端运行 `(cd frontend && npm run dev)`，访问 Vite 的本地地址。`/api` 默认代理到 `http://127.0.0.1:8080`；后端换端口时可用 `WEBSTATION_DEV_API_ORIGIN` 指定代理目标。Vite 仅用于开发，不需要长期运行两个服务。
+
+## 部署与测试
+
+- [单容器部署说明](deploy/README.md)：镜像构建、迁移账号与常驻账号、Compose 配置、管理员初始化、检查命令。
+- [Flyway 数据库迁移指南](docs/flyway.md)：脚本和迁移历史、项目执行链路、新增版本及失败排查。
+- [隔离 MySQL 集成测试](deploy/README.md#隔离-mysql-集成测试)：测试 Flyway、Mapper、初始化并发与回滚、访客接口及静态资源。使用一次性 `webstation_test_*` 空库；默认 Maven 测试不访问数据库。
 
 ## 目录结构
 
-```
-docs/
-├── requirements.md          产品需求文档（PRD）
-├── technical-design.md      技术方案设计
-└── prototypes/              可交互原型
-    ├── index.html           导航首页
-    ├── login.html           登录
-    ├── register.html        自助注册
-    ├── setup.html           初始化引导
-    ├── layout.html          布局配置
-    ├── components.html      组件库
-    ├── site-config.html     站点配置
-    ├── account.html         账号设置（含头像）
-    ├── admin.html           站点管理
-    ├── data.html            数据管理
-    ├── backup.html          导入与导出
-    ├── help.html            使用帮助
-    ├── support.html         支持
-    ├── privacy.html         隐私告知
-    └── plugins/             组件实现（链接 / 时钟 / 便签 / 天气）
+```text
+frontend/  Vue 访客页面、路由、API 请求与共享显示组件
+backend/   Spring Boot API、MyBatis-Plus Mapper、Flyway 迁移与测试
+           Java 源码位于 src/main/java/wenrun/webStation/，可执行产物为 target/webstation.jar
+Dockerfile Vue/JAR 多阶段打包，最终只运行 JRE 和应用
+deploy/    单应用 Compose、配置示例、部署与测试说明
+docs/      需求、技术方案和独立 HTML 原型
 ```
 
-## 本地预览原型
+## 查看交互原型
 
-原型为纯静态页面，无需构建。直接打开 `docs/prototypes/index.html`，或起一个本地静态服务：
+从仓库根目录启动独立静态服务，例如 `python3 -m http.server 8090 --bind 127.0.0.1 --directory docs/prototypes`，打开 `http://127.0.0.1:8090`。可浏览规划中的账号、网格、卡片、组件库等页面。原型截图仅说明相应原型行为，不表示正式应用已实现这些功能。
 
-```bash
-cd docs/prototypes
-python3 -m http.server 8080
-# 浏览器访问 http://localhost:8080
-```
-
-## 核心能力
-
-- 每人一个默认私有的工作区，单张 24 列网格画布，卡片可拖放、缩放、配置
-- 四类组件：链接、时钟、便签、天气
-- 导航页点击当前网络模式可选「自动、内网、外网」，与头像菜单使用同款无箭头弹层
-- 账号设置可预览、更换和移除个人头像；未设置时显示用户名首字母
-- 个人外观与配置导入导出
-- 开放用户名 + 密码自助注册，邮箱与手机号可选
-- 管理员维护公共组件模板、站点默认站名 / Logo / 备案与背景；仅管理员可发布公共卡片
-- 访客未登录可浏览公共卡片
-
-## 需求与文档同步
-
-产品需求变更须同时更新需求文档、技术方案和受影响的使用说明，详见 [仓库协作说明](AGENTS.md)。
-
-## 参考
-
-布局与组件概念参考 [FlatNas](https://github.com/WenRun/FlatNas)，不复刻其全部功能。
+产品需求变更须同时更新需求文档、技术方案及受影响说明，详见 [仓库协作说明](AGENTS.md)。布局与组件交互参考 [FlatNas](https://github.com/WenRun/FlatNas)，不复刻其全部功能。

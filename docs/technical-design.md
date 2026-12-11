@@ -2,11 +2,13 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | 1.3 · 账号头像与导航菜单 |
-| 更新日期 | 2026-12-10 |
+| 文档版本 | 1.6 · 数据库表结构规范 |
+| 更新日期 | 2026-12-11 |
 | 需求基线 | [PRD v0.18 · 账号头像与导航菜单](requirements.md) |
 | 交互参照 | [导航首页](prototypes/index.html) · [账号设置](prototypes/account.html) · [布局配置](prototypes/layout.html) · [管理员组件库](prototypes/components.html) |
-| 文档边界 | 本文定义实现方案、开发顺序和验收方法，不代表功能已实现。接口路径与表名为实施约定；容量数字是待验证的初始预算。 |
+| 文档边界 | 本文定义实现方案、开发顺序和验收方法。当前实现范围为下文的 P1.1；其余接口与数据表为规划，容量数字是待验证的初始预算。 |
+
+**当前代码**：P1.1 包含只读 Vue 访客入口、`GET /api/home` 与 `/api/site/public`、健康探针、空库初始化、MyBatis-Plus 及管理员本地命令。首批迁移只建账号、工作区、站点设置/外观、会话所需的表。网页认证和卡片/网格尚未开放；`registrationAvailable` 在工程骨架中为 `false`，不变更正式版默认开放注册的需求。启动方式见 [README](../README.md)，镜像部署及隔离库测试见 [部署说明](../deploy/README.md)。
 
 ## 1. 技术选型与开发边界
 
@@ -63,25 +65,28 @@ flowchart LR
 - 首屏只请求一次聚合接口 `GET /api/home`。它返回生效外观、已保存的网格及允许展示的卡片；不先串行查询登录态，不逐卡请求配置。运行时天气、背景图片和编辑功能均不挡基础导航。
 - 应用内按业务分包：账号、工作区与卡片、站点呈现、组件目录、文件、导入导出。Service 定义授权和事务边界，Controller 不直接访问数据库，插件不自行获取租户身份或绕过 Repository 的工作区范围。
 
-规划目录（当前只有 `docs/` 和原型，以下为待建结构）：
+工程目录（`features/`、`plugins/` 等按后续阶段建立）：
 
 ```text
 webStation/
 ├── frontend/src/
 │   ├── app/                 # 路由、会话状态、API 客户端
 │   ├── station/             # StationView、StationGrid、StationCard 与共享样式
-│   ├── features/            # layout-editor、cards、account、site-admin、transfer
-│   └── plugins/             # 按类型组织 View、Editor、类型与测试
+│   ├── views/               # 访客首页和公开说明
+│   └── features/、plugins/   # 待建：按阶段接入布局、账号和卡片
 ├── backend/
-│   ├── src/main/java/.../   # 业务模块、Spring 配置、插件注册及适配器
+│   ├── src/main/java/wenrun/webStation/ # 后端主包、业务模块与框架配置
 │   └── src/main/resources/
+│       ├── application.yml           # 公共配置，默认选择 dev
+│       ├── application-dev.yml       # 开发模板；本机连接用 JAR 外的配置文件覆盖
+│       ├── application-prod.yml      # 生产环境读取部署注入的数据库配置
 │       ├── db/migration/    # Flyway 迁移
 │       └── mapper/          # 自定义 Mapper XML
 ├── deploy/                  # 镜像构建、单应用 Compose 示例、配置说明
 └── docs/
 ```
 
-原型只供交互和样式参考。不迁移原型的 `localStorage`、测试账号、工作区数据或导出文件，不沿用原型的 HTML 字符串插件实现。依赖版本在开工时锁定：选仍受维护且兼容 Java 21 的 Spring Boot 稳定版本、与其匹配的 MyBatis-Plus 和相容的 Node LTS 构建版本；后端保留 Maven Wrapper，前端提交 npm 锁文件。
+原型只供交互和样式参考。不迁移原型的 `localStorage`、测试账号、工作区数据或导出文件，不沿用原型的 HTML 字符串插件实现。当前骨架使用 Java 21、Spring Boot 4.2.0、MyBatis-Plus 3.5.19 和 Node 24；后端版本由 POM 及 Maven Wrapper 锁定，前端以 npm 锁文件为准。
 
 ## 4. 前端、布局与预览
 
@@ -184,26 +189,30 @@ interface CardPlugin {
 
 ### 6.1 MySQL 逻辑模型
 
+项目维护的表必须写中文表注释和字段 `COMMENT`，统一用单列 `id` 作主键，不定义数据库外键。保留支持查询和去重的普通索引、唯一索引和 `CHECK` 约束；记录是否存在、跨工作区归属和关联数据清理由服务在同一事务内保证。Flyway 自管的 `flyway_schema_history` 不适用此约定。
+
+当前 V2 在保留 V1 校验和的前提下升级账号、工作区、站点设置/外观和两张会话表。已执行 V1 的环境必须在启动更新后的应用前先执行迁移。操作说明见 [Flyway 指南](flyway.md)。
+
 | 表 | 主要字段和约束 |
 | --- | --- |
-| `users` / `user_profiles` | `id`、原用户名、规范化用户名唯一索引、密码哈希、角色、启停状态、`session_epoch`；以 `user_id` 关联邮箱、手机号和可空的 `avatar_asset_id`。联系方式仅本人资料接口读取，头像引用仅给本人。 |
+| `users` / `user_profiles` | `users` 含原用户名、规范化用户名唯一索引、密码哈希、角色、启停状态和 `session_epoch`；`user_profiles` 用独立 `id` 作主键，`user_id` 唯一，保存邮箱、手机号和可空的 `avatar_asset_id`。联系方式仅本人资料接口读取，头像引用仅给本人。 |
 | `workspaces` | `id`、`owner_user_id UNIQUE`、`revision`。普通注册时同事务创建；不通过请求参数指定归属。 |
 | `card_instances` | `id`、`workspace_id`、`type`、`config_version`、`title`、`style`、`is_public DEFAULT FALSE`、`config JSON`；保证 `(workspace_id, id)` 唯一。 |
-| `layout_items` | `(workspace_id, card_id)` 唯一；`x/y/w/h` 整数；复合外键 `(workspace_id, card_id)` 引用同工作区卡片，按 `(workspace_id, y, x, card_id)` 索引读取。发布后也不另存一份个人坐标。 |
-| `plugin_catalog` | `type` 主键、`listed`、名称/说明/默认样式/宽高覆盖值、修改时间。插件代码版本和最小尺寸由注册表提供，不由库表覆盖。 |
+| `layout_items` | `id` 主键，`(workspace_id, card_id)` 唯一；`x/y/w/h` 整数；写入时在工作区事务内校验卡片存在且属于同一工作区，按 `(workspace_id, y, x, card_id)` 索引读取。发布后也不另存一份个人坐标。 |
+| `plugin_catalog` | `id` 主键，`type` 唯一；保存 `listed`、名称/说明/默认样式/宽高覆盖值、修改时间。插件代码版本和最小尺寸由注册表提供，不由库表覆盖。 |
 | `site_settings` | 单记录：注册开关、内网入口、唯一 `publishing_workspace_id`。数据库只存管理员指定展示工作区的引用，不接受访客输入为数据源。 |
 | `site_appearance` / `workspace_appearance` | 站点默认与个人覆盖分开。记录名称、Logo 引用、备案元组、三项显示开关、背景模式/间隔/固定图引用；个人未设置字段可空。图库条目单列图片 ID 和排序。 |
 | `media_assets` / 资源关联表 | 不可预测的资源 ID、所属范围、用途、存储键、媒体类型、实际体积、适配版本；通过头像、Logo、图库或卡片的当前关联和资源用途判定是否可读，不靠路径前缀推断公开。 |
 | `import_jobs` | 预检单 ID、操作者/工作区、导入类型、基础修订号、暂存位置、过期时间、提交状态及结果摘要；既能确认同一份文件，又能安全重试确认。 |
 | `admin_audit` | 操作者、动作、受影响资源 ID、时间、结果和请求追踪号；不存配置原文、会话或联系方式。 |
-| `SPRING_SESSION*` | Spring Session 会话及属性；用户被停用、撤销或改密时按会话规则失效；不作为需要还原的业务数据。 |
+| `SPRING_SESSION*` | 两表均用自增 `id`；保留框架的 `PRIMARY_ID`、`SESSION_ID` 及 `(SESSION_PRIMARY_ID, ATTRIBUTE_NAME)` 唯一约束。删除会话和过期清理通过应用 SQL 同步清除属性，不依赖外键级联；写属性时确认会话仍存在。会话不作为需要还原的业务数据。 |
 
 实例配置用 JSON 是为了新增普通卡片不用增加平台主表字段；**身份、发布权限、位置、关联和限额仍是平台受约束的数据**。插件确有独立业务数据才增加专属表，不把图片二进制或天气临时响应写进卡片配置。对外 ID 使用 UUID，知道 ID 不代表可读。时间存 UTC，浏览器按显示场景转换。
 
 ### 6.2 MyBatis-Plus 数据访问
 
 - **依赖与配置**：按 [MyBatis-Plus 安装指南](https://baomidou.com/getting-started/install/) 选择与 Spring Boot 大版本匹配的官方 Starter（Boot 3 使用 `mybatis-plus-spring-boot3-starter`，Boot 4 使用 `mybatis-plus-spring-boot4-starter`），不叠加原生 MyBatis Starter。用 `@MapperScan` 注册业务 Mapper，XML 随 JAR 打包并配置扫描路径。Flyway 继续管理表结构，Spring Session JDBC 继续管理会话；业务 Mapper 加入 Spring 管理的事务，不单独开启连接或提交。
-- **普通 CRUD**：单主键表使用 `BaseMapper` 和 Lambda Wrapper；私有实体的查询、更新、删除在 SQL 条件中显式带服务端解析的 `workspace_id`（个人资料按 `user_id`），不能在私有接口用裸 `selectById`、`updateById` 或 `deleteById` 代替归属检查。权限不依赖全局多租户拦截器。已有 UUID 主键由应用生成并用 `IdType.INPUT` 映射，不改用框架自动生成的数字 ID；`layout_items` 的复合键操作用自定义 Mapper。
+- **普通 CRUD**：业务表使用 `BaseMapper` 和 Lambda Wrapper；私有实体的查询、更新、删除在 SQL 条件中显式带服务端解析的 `workspace_id`（个人资料按 `user_id`），不能在私有接口用裸 `selectById`、`updateById` 或 `deleteById` 代替归属检查。权限不依赖全局多租户拦截器。已有 UUID 主键由应用生成并用 `IdType.INPUT` 映射，不改用框架自动生成的数字 ID；`layout_items` 的组合业务键操作用自定义 Mapper。
 - **复杂查询和批量写入**：`/api/home` 的已保存布局联结、访客可见范围、`FOR SHARE` / `FOR UPDATE`、布局批量替换用明确的 Mapper SQL。首页在同一只读快照内批量取卡片、布局和外观，不逐卡查库；访客响应仍按字段白名单构造，不直接序列化持久化实体。数据管理按工作区过滤后有界分页，支持类型、名称和允许搜索的地址/城市字段；首版用参数绑定的 MySQL `LIMIT/OFFSET`，不额外引入分页拦截器。查询值使用参数绑定，排序使用服务端白名单，禁止拼接用户输入为 SQL。
 - **映射与缓存**：插件 `config JSON` 使用统一的 JSON `TypeHandler`；用 `BaseMapper` 读写时启用对应结果映射，自定义查询用 `resultMap` 显式声明。按 MySQL 原生 JSON 列验证往返读写。不启用 Mapper 二级缓存，权限判断、首页与公开撤回以数据库为准。
 
@@ -384,12 +393,12 @@ API 同源，默认 JSON；登录会话由 Cookie 提供，写接口带 CSRF 令
 
 | 配置项 | 生产要求 |
 | --- | --- |
-| MySQL 连接 | 例如 `SPRING_DATASOURCE_URL`、`SPRING_DATASOURCE_USERNAME`，密码以秘密注入。记录并在 CI 验证现有版本，优先 MySQL 8.4 LTS；独立 schema，迁移凭据与常驻 DML 账号分开。 |
-| 数据卷 | 应用配置拟用 `WEBSTATION_STORAGE_ROOT=/data`。目录仅存受控媒体、暂存文件，非静态网站目录；检查所属用户、磁盘剩余和备份路径。 |
+| MySQL 连接 | 本地默认 `dev` 使用独立开发库，个性配置放在不进 Git、不打包的 `backend/config/application-dev.local.yml`；镜像和 Compose 选择 `prod`，启动必须提供 `SPRING_DATASOURCE_URL`、`SPRING_DATASOURCE_USERNAME`、`SPRING_DATASOURCE_PASSWORD`。不回退到开发值。优先 MySQL 8.4 LTS；独立 schema，迁移凭据与常驻 DML 账号分开。 |
+| 数据卷 | `dev` 默认 `./data`、`prod` 默认 `/data`；可用 `WEBSTATION_STORAGE_ROOT` 覆盖。目录仅存受控媒体、暂存文件，非静态网站目录；检查所属用户、磁盘剩余和备份路径。 |
 | Redis | 应用开关拟用 `WEBSTATION_CACHE_REDIS_ENABLED`，默认关闭。启用时才读取连接配置；设置专用 ACL 或命名空间、连接/读超时、缓存上限，不可执行全库清理。 |
 | HTTPS 与秘密 | 域名证书交由现有反代，生产只走 HTTPS。DB、Redis 和天气密钥从部署秘密或受保护配置注入，不打进镜像、仓库或前端构建。 |
 
-首次部署：**建库和授权 → 挂载数据卷 → 用同一版本镜像一次性执行 Flyway 迁移 → 本地初始化管理员 → 启动应用 → 通过健康检查 → 接入口并验证访客、登录及权限**。交付时提供单服务 Compose 示例和一次性初始化/迁移命令；本文不假定这些文件或命令当前已实现。
+首次部署：**建库和授权 → 挂载数据卷 → 用同一版本镜像执行 `migrate` → 交互执行 `admin init <username>` → 启动应用 → 通过健康检查**。P1.1 的单服务 Compose 和命令见 [部署说明](../deploy/README.md)；只在内部验证访客链路，等后续阶段实现网页认证、权限和限流后，再验证正式入口并考虑开放公网。
 
 ### 11.2 备份、恢复与升级
 
@@ -399,7 +408,7 @@ API 同源，默认 JSON；登录会话由 Cookie 提供，写接口带 CSRF 令
 
 ### 11.3 监控与故障处置
 
-- 规划 `/livez` 检查进程、`/readyz` 检查必需的 MySQL/迁移状态及存储可用性，不以 Redis 或天气可用性作为核心应用就绪条件。健康接口对外不暴露凭据和内部细节。
+- `/livez` 检查进程，`/readyz` 检查必需的 MySQL/迁移状态及存储可用性，不以 Redis 或天气可用性作为核心应用就绪条件。健康接口对外不暴露凭据和内部细节。
 - 记录首页接口耗时和错误率、数据库连接池等待、容器内存、磁盘用量、限流、上传/导入拒绝、天气缓存命中与故障。不用用户名或私有地址作指标标签。MySQL 暂不可用时返回可重试提示，不伪造成功、切到其他人的数据或丢弃当前草稿。
 
 ## 12. 测试矩阵与发布门槛

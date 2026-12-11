@@ -1,0 +1,52 @@
+# 公共配置。环境相关的数据库地址、账号和数据目录分别维护在 application-dev.yml / application-prod.yml。
+spring:
+  application:
+    name: webStation
+  profiles:
+    # 本地启动默认使用 dev，容器显式启用 prod。
+    default: dev
+  main:
+    banner-mode: 'off'
+  datasource:
+    hikari:
+      # 小连接池足够支撑骨架阶段，连接等待与网络超时都要有上限。
+      maximum-pool-size: 4
+      minimum-idle: 0
+      connection-timeout: 2500
+      validation-timeout: 1000
+      # 不在启动时强制连接数据库；连接暂不可用由 /readyz 报告。
+      initialization-fail-timeout: -1
+      data-source-properties:
+        connectTimeout: 3000
+        socketTimeout: 5000
+  # 建表只走 migrate 命令；常驻账号及 Spring Session 不负责变更表结构。
+  flyway:
+    enabled: false
+  sql:
+    init:
+      mode: never
+  session:
+    jdbc:
+      initialize-schema: never
+  web:
+    resources:
+      # 只开放应用显式注册的静态资源路径，不自动暴露整个类路径静态目录。
+      add-mappings: false
+mybatis-plus:
+  mapper-locations: classpath*:/mapper/**/*.xml
+  global-config:
+    banner: false
+  configuration:
+    # 不在 Mapper 缓存可能因账号停用或撤回公开而变化的数据。
+    cache-enabled: false
+    local-cache-scope: STATEMENT
+server:
+  # 裸 JAR 默认仅监听回环；镜像内部显式覆盖为 0.0.0.0。
+  address: 127.0.0.1
+  # 未配置可信代理前，不采用外部请求带来的转发头。
+  forward-headers-strategy: none
+  error:
+    include-exception: false
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never

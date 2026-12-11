@@ -1,0 +1,56 @@
+name: Build and verify
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      # 一次性 CI 测试库，不读取真实部署配置。
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root-disposable-only
+          MYSQL_DATABASE: webstation_test_ci
+          MYSQL_USER: webstation_ci
+          MYSQL_PASSWORD: ci-app-disposable-only
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd "mysqladmin ping --host=127.0.0.1 --silent"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+      - name: Test and build Vue
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          npm run build
+      - name: Build JAR and verify against MySQL
+        working-directory: backend
+        env:
+          WEBSTATION_TEST_MYSQL_URL: jdbc:mysql://127.0.0.1:${{ job.services.mysql.ports[3306] }}/webstation_test_ci?sslMode=DISABLED&allowPublicKeyRetrieval=true
+          WEBSTATION_TEST_MYSQL_USERNAME: webstation_ci
+          WEBSTATION_TEST_MYSQL_PASSWORD: ci-app-disposable-only
+        run: ./mvnw -B -ntp -Pmysql-it verify
+      - name: Build single-service image
+        run: docker build --tag webstation:ci .
