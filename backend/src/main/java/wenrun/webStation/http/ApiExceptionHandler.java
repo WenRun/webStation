@@ -5,6 +5,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
@@ -19,7 +20,12 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(RequestFailure.class)
     public ResponseEntity<ApiProblem> handleFailure(RequestFailure failure, HttpServletRequest request) {
-        return response(request, failure.status(), failure.code(), failure.getMessage());
+        var response = ResponseEntity.status(failure.status()).contentType(MediaType.APPLICATION_JSON)
+                .cacheControl(CacheControl.noStore());
+        if (failure.retryAfterSeconds() != null) {
+            response.header(HttpHeaders.RETRY_AFTER, failure.retryAfterSeconds().toString());
+        }
+        return response.body(ApiProblem.of(request, failure.code(), failure.getMessage()));
     }
 
     @ExceptionHandler(DataAccessException.class)

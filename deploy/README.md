@@ -1,6 +1,6 @@
-# webStation P1.1 部署和验证
+# webStation 开发期部署和验证
 
-本阶段只部署应用骨架，用于内部验证，不提供网页认证、拖拽布局、卡片插件或生产数据迁移。Compose 不启动 MySQL 或 Redis。
+本阶段只用于内部验证，支持已初始化账号的网页登录与退出，尚不提供自助注册、拖拽布局、卡片插件或生产数据迁移。Compose 不启动 MySQL 或 Redis；`prod` 会话 Cookie 要求浏览器通过 HTTPS 访问，不能用明文 HTTP 验证生产登录。
 
 镜像和 Compose 默认启用生产配置 [application-prod.yml](../backend/src/main/resources/application-prod.yml)，与本地默认的 [application-dev.yml](../backend/src/main/resources/application-dev.yml) 分开。连接串、用户名、密码由部署环境提供，不在生产 YAML 中保存实际值；缺项时拒绝启动。裸 JAR 使用生产配置时，需要在运行 `migrate`、`admin init` 和 Web 服务前设置 `SPRING_PROFILES_ACTIVE=prod`。
 

@@ -14,6 +14,7 @@ public class UserRow {
     private String passwordHash;
     private String role;
     private String status;
+    private Long sessionEpoch;
 
     public UserRow() {
     }
@@ -35,4 +36,5 @@ public class UserRow {
     public String getPasswordHash() { return passwordHash; }
     public String getRole() { return role; }
     public String getStatus() { return status; }
+    public Long getSessionEpoch() { return sessionEpoch; }
 }

@@ -5,8 +5,10 @@ import org.apache.ibatis.annotations.Mapper;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration;
 
-@SpringBootApplication
+// 网页仅使用数据库账号，不启用 Spring Boot 生成的开发账号。
+@SpringBootApplication(exclude = UserDetailsServiceAutoConfiguration.class)
 @MapperScan(basePackageClasses = WebStationApplication.class, annotationClass = Mapper.class)
 public class WebStationApplication {
     public static void main(String[] args) {

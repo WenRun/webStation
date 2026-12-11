@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import wenrun.webStation.account.AccountCredentials;
+import wenrun.webStation.account.AccountSessionMapper;
 import wenrun.webStation.account.UserMapper;
 import wenrun.webStation.account.UserRow;
 import wenrun.webStation.bootstrap.DatabaseMigration;
@@ -18,6 +19,9 @@ import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Base64;
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -42,6 +46,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("dev")
@@ -58,6 +63,8 @@ class WebStationMysqlIT {
     @Autowired FirstAdminInitializer firstAdmin;
     @Autowired PlatformTransactionManager transactions;
     @Autowired JdbcIndexedSessionRepository sessions;
+    @Autowired AccountSessionMapper identities;
+    @Autowired JsonMapper json;
 
     @DynamicPropertySource
     static void useExplicitTestDatabase(DynamicPropertyRegistry properties) {
@@ -176,7 +183,7 @@ class WebStationMysqlIT {
 
     @Test
     void servesOnlyKnownSpaRoutesAndFingerprintedResources() throws Exception {
-        for (String path : new String[] { "/", "/help", "/privacy", "/login" }) {
+        for (String path : new String[] { "/", "/help", "/privacy", "/login", "/workspace" }) {
             var response = get(path);
             assertThat(response.statusCode()).isEqualTo(200);
             assertThat(response.headers().firstValue("cache-control")).contains("no-cache");
@@ -240,6 +247,99 @@ class WebStationMysqlIT {
         assertThat(new JdbcTemplate(dataSource).queryForObject(
                 "SELECT publishing_workspace_id FROM site_settings WHERE id = 1", String.class))
                 .isEqualTo(workspace.getId());
+        verifyAdministratorWebSession(admin, password);
+    }
+
+    @Test
+    void rejectsMissingCsrfWithoutCreatingAnAnonymousSession() throws Exception {
+        String credentials = credentials("AnyAccount", "a disposable test password");
+        var missing = api("POST", "/api/auth/login", null, null, credentials);
+        assertThat(missing.statusCode()).isEqualTo(403);
+        assertThat(sessionCookie(missing)).isNull();
+        var unsolicited = api("POST", "/api/auth/login", null, "not-issued-by-server", credentials);
+        assertThat(unsolicited.statusCode()).isEqualTo(403);
+        assertThat(sessionCookie(unsolicited)).isNull();
+        var issued = csrf(null);
+        assertThat(api("POST", "/api/auth/login", issued.cookie(), "incorrect-csrf", credentials).statusCode()).isEqualTo(403);
+        assertThat(get("/api/me/session").statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void rejectsUnknownDisabledAndWrongPasswordWithTheSameResponse() throws Exception {
+        String password = "correct test password";
+        createMember("LoginActive", "ACTIVE", password);
+        createMember("LoginDisabled", "DISABLED", password);
+        var before = csrf(null);
+        for (String[] attempt : new String[][] { {"LoginActive", "wrong test password"},
+                {"LoginDisabled", password}, {"LoginUnknown", password} }) {
+            var response = api("POST", "/api/auth/login", before.cookie(), before.token(), credentials(attempt[0], attempt[1]));
+            assertThat(response.statusCode()).isEqualTo(401);
+            assertThat(response.body()).contains("INVALID_CREDENTIALS", "用户名或密码错误。")
+                    .doesNotContain(attempt[0], attempt[1]);
+            assertThat(api("GET", "/api/me/session", before.cookie(), null, null).statusCode()).isEqualTo(401);
+        }
+    }
+
+    @Test
+    void boundsLoginBodyAndRejectsClientSelectedWorkspace() throws Exception {
+        var before = csrf(null);
+        var oversized = api("POST", "/api/auth/login", before.cookie(), before.token(), credentials("Example", "x".repeat(5000)));
+        assertThat(oversized.statusCode()).isEqualTo(413);
+        var malformed = api("POST", "/api/auth/login", before.cookie(), before.token(), "{");
+        assertThat(malformed.statusCode()).isEqualTo(400);
+        var externalWorkspace = api("POST", "/api/auth/login", before.cookie(), before.token(),
+                json.writeValueAsString(Map.of("username", "Example", "password", "a disposable test password", "workspaceId", "other")));
+        assertThat(externalWorkspace.statusCode()).isEqualTo(400);
+    }
+
+    @Test
+    void derivesOwnWorkspaceAndInvalidatesSessionsAfterStatusOrEpochChange() throws Exception {
+        String password = "a disposable test password";
+        var a = createMember("SessionAlpha", "ACTIVE", password);
+        var b = createMember("SessionBeta", "ACTIVE", password);
+        String aCookie = loggedInCookie(a.username(), password);
+        String bCookie = loggedInCookie(b.username(), password);
+        assertThat(identities.findActiveIdentity(a.id(), 0).workspaceId()).isEqualTo(a.workspaceId());
+        assertThat(identities.findActiveIdentity(b.id(), 0).workspaceId()).isEqualTo(b.workspaceId());
+        assertThat(viewer(aCookie)).isEqualTo(a.username());
+        assertThat(viewer(bCookie)).isEqualTo(b.username());
+        assertThat(api("GET", "/api/admin/users", aCookie, null, null).statusCode()).isEqualTo(403);
+
+        var jdbc = new JdbcTemplate(dataSource);
+        jdbc.update("UPDATE users SET session_epoch = session_epoch + 1 WHERE id = ?", a.id());
+        assertThat(api("GET", "/api/me/session", aCookie, null, null).statusCode()).isEqualTo(401);
+        assertThat(api("GET", "/api/home", aCookie, null, null).body()).contains("\"view\":\"public\"").doesNotContain(a.username());
+        assertThat(viewer(bCookie)).isEqualTo(b.username());
+
+        jdbc.update("UPDATE users SET status = 'DISABLED' WHERE id = ?", b.id());
+        assertThat(api("GET", "/api/me/session", bCookie, null, null).statusCode()).isEqualTo(401);
+        jdbc.update("UPDATE users SET status = 'ACTIVE' WHERE id = ?", b.id());
+        assertThat(api("GET", "/api/me/session", bCookie, null, null).statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void expiredJdbcSessionsCannotReadPrivateEndpoints() throws Exception {
+        String password = "a disposable test password";
+        var account = createMember("ExpiringUser", "ACTIVE", password);
+        String cookie = loggedInCookie(account.username(), password);
+        String sessionId = new String(Base64.getDecoder().decode(cookie.substring("SESSION=".length())), java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(new JdbcTemplate(dataSource).update("UPDATE SPRING_SESSION SET EXPIRY_TIME = 0, LAST_ACCESS_TIME = 0 WHERE SESSION_ID = ?",
+                sessionId)).isEqualTo(1);
+        assertThat(api("GET", "/api/me/session", cookie, null, null).statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void limitsLoginAttemptsForTheNormalizedAccount() throws Exception {
+        var before = csrf(null);
+        for (int attempt = 0; attempt < 6; attempt++) {
+            String name = attempt % 2 == 0 ? "BurstFixture" : "burstfixture";
+            assertThat(api("POST", "/api/auth/login", before.cookie(), before.token(), credentials(name, "a disposable test password")).statusCode())
+                    .isEqualTo(401);
+        }
+        var limited = api("POST", "/api/auth/login", before.cookie(), before.token(), credentials(" BURSTFIXTURE ", "a disposable test password"));
+        assertThat(limited.statusCode()).isEqualTo(429);
+        assertThat(limited.body()).contains("RATE_LIMITED");
+        assertThat(limited.headers().firstValueAsLong("Retry-After").orElseThrow()).isPositive();
     }
 
     @Test
@@ -262,6 +362,95 @@ class WebStationMysqlIT {
         repository.save(session);
         return session.getId();
     }
+
+    private void verifyAdministratorWebSession(UserRow admin, String password) throws Exception {
+        var before = csrf(null);
+        var login = api("POST", "/api/auth/login", before.cookie(), before.token(),
+                credentials("  " + admin.getUsername().toUpperCase(Locale.ROOT) + "  ", password));
+        assertThat(login.statusCode()).isEqualTo(204);
+        String active = sessionCookie(login);
+        assertThat(active).isNotNull().isNotEqualTo(before.cookie());
+        assertThat(login.headers().firstValue("Set-Cookie").orElseThrow()).contains("HttpOnly", "SameSite=Lax");
+        assertThat(login.headers().firstValue("Cache-Control")).contains("no-store");
+        assertThat(api("GET", "/api/me/session", before.cookie(), null, null).statusCode()).isEqualTo(401);
+        assertThat(viewer(active)).isEqualTo(admin.getUsername());
+        var personal = api("GET", "/api/home", active, null, null);
+        assertThat(json.readTree(personal.body()).path("view").stringValue()).isEqualTo("personal");
+        assertThat(json.readTree(personal.body()).path("viewer").path("username").stringValue()).isEqualTo(admin.getUsername());
+        var publicView = api("GET", "/api/home?view=public", active, null, null);
+        assertThat(publicView.body()).contains("\"view\":\"public\"").doesNotContain("\"viewer\"", admin.getUsername());
+        assertThat(api("GET", "/api/admin/users", active, null, null).statusCode()).isEqualTo(404);
+
+        assertThat(api("POST", "/api/auth/logout", active, before.token(), null).statusCode()).isEqualTo(403);
+        var after = csrf(active);
+        assertThat(api("POST", "/api/auth/logout", active, before.token(), null).statusCode()).isEqualTo(403);
+        var logout = api("POST", "/api/auth/logout", after.cookie(), after.token(), null);
+        assertThat(logout.statusCode()).isEqualTo(204);
+        assertThat(logout.headers().firstValue("Set-Cookie").orElseThrow()).contains("Max-Age=0");
+        assertThat(api("GET", "/api/me/session", after.cookie(), null, null).statusCode()).isEqualTo(401);
+        assertThat(api("GET", "/api/home", after.cookie(), null, null).body()).contains("\"view\":\"public\"");
+    }
+
+    private AccountFixture createMember(String username, String status, String password) {
+        String userId = UUID.randomUUID().toString();
+        String workspaceId = UUID.randomUUID().toString();
+        var jdbc = new JdbcTemplate(dataSource);
+        jdbc.update("""
+                INSERT INTO users (id, username, username_key, password_hash, role, status)
+                VALUES (?, ?, ?, ?, 'MEMBER', ?)
+                """, userId, username, username.toLowerCase(Locale.ROOT), AccountCredentials.passwordEncoder().encode(password), status);
+        jdbc.update("INSERT INTO workspaces (id, owner_user_id) VALUES (?, ?)", workspaceId, userId);
+        return new AccountFixture(userId, workspaceId, username);
+    }
+
+    private String loggedInCookie(String username, String password) throws Exception {
+        var before = csrf(null);
+        var response = api("POST", "/api/auth/login", before.cookie(), before.token(), credentials(username, password));
+        assertThat(response.statusCode()).isEqualTo(204);
+        String authenticated = sessionCookie(response);
+        assertThat(authenticated).isNotNull().isNotEqualTo(before.cookie());
+        return authenticated;
+    }
+
+    private String viewer(String cookie) throws Exception {
+        var response = api("GET", "/api/me/session", cookie, null, null);
+        assertThat(response.statusCode()).isEqualTo(200);
+        var body = json.readTree(response.body());
+        assertThat(body.size()).isEqualTo(1);
+        return body.get("username").stringValue();
+    }
+
+    private CsrfFixture csrf(String cookie) throws Exception {
+        var response = api("GET", "/api/auth/csrf", cookie, null, null);
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
+        String returned = sessionCookie(response);
+        assertThat(returned != null || cookie != null).isTrue();
+        String token = json.readTree(response.body()).path("token").stringValue();
+        assertThat(token).isNotBlank();
+        return new CsrfFixture(returned == null ? cookie : returned, token);
+    }
+
+    private String credentials(String username, String password) {
+        return json.writeValueAsString(Map.of("username", username, "password", password));
+    }
+
+    private static String sessionCookie(HttpResponse<?> response) {
+        return response.headers().allValues("Set-Cookie").stream().filter(value -> value.startsWith("SESSION="))
+                .map(value -> value.split(";", 2)[0]).findFirst().orElse(null);
+    }
+
+    private HttpResponse<String> api(String method, String path, String cookie, String token, String body) throws Exception {
+        var request = HttpRequest.newBuilder(uri(path)).timeout(Duration.ofSeconds(8));
+        if (cookie != null) request.header("Cookie", cookie);
+        if (token != null) request.header("X-CSRF-TOKEN", token);
+        if (body != null) request.header("Content-Type", "application/json");
+        return client.send(request.method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body))
+                .build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private record AccountFixture(String id, String workspaceId, String username) {}
+    private record CsrfFixture(String cookie, String token) {}
 
     private static <S extends Session> void saveAttributeAfterDeletingSession(SessionRepository<S> repository, String id) {
         S stale = repository.findById(id);
