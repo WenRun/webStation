@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue'
 import type { SessionViewer } from '../app/api'
+import StationAvatar from './StationAvatar.vue'
 import { networkLabels, type NetworkPreference, type NetworkStatus } from './network'
 
 const props = defineProps<{ name: string; navigation?: boolean; viewer?: SessionViewer; signingOut?: boolean; network?: NetworkStatus; canPublish?: boolean }>()
@@ -83,7 +84,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
       <div v-if="viewer" ref="accountArea" class="station-disclosure" @focusout="leaveMenu($event, 'account')">
         <button ref="accountTrigger" class="station-trigger avatar-trigger" type="button" aria-label="账号菜单" :title="viewer.username"
           :aria-expanded="open === 'account'" :aria-controls="accountId" @click="toggle('account')" @keydown.down.prevent="openByArrow('account')">
-          <span aria-hidden="true">{{ viewer.username.charAt(0).toUpperCase() }}</span>
+          <StationAvatar :username="viewer.username" :src="viewer.avatarUrl" />
         </button>
         <nav v-show="open === 'account'" :id="accountId" class="station-dropdown" aria-label="账号操作">
           <span class="station-account-name">{{ viewer.username }}</span>
@@ -112,7 +113,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
 button.station-trigger { cursor: pointer; }
 button.station-trigger:hover, button.station-trigger[aria-expanded='true'] { border-color: #8a97b1; }
 .network-trigger { font-size: .875rem; }
-.avatar-trigger { width: 40px; padding: 0; border-radius: 50%; font-weight: 700; color: #3734a6; background: #eef0fe; }
+.avatar-trigger { width: 40px; height: 40px; padding: 0; border-radius: 50%; font-weight: 700; color: #3734a6; background: #eef0fe; }
 .station-dropdown { position: absolute; inset: calc(100% + 7px) 0 auto auto; display: grid; gap: 3px; min-width: 140px;
   max-width: min(220px, calc(100vw - 32px)); padding: 6px; border: 1px solid var(--border); border-radius: 10px;
   background: #fff; box-shadow: 0 7px 22px #23365723; }

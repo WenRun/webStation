@@ -2,6 +2,8 @@ package wenrun.webStation.account;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import wenrun.webStation.http.RequestFailure;
+import wenrun.webStation.media.MediaAssetService;
+import wenrun.webStation.media.MediaPaths;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -19,10 +21,12 @@ public class AccountProfileService {
 
     private final UserProfileMapper profiles;
     private final AccountSessionMapper accounts;
+    private final MediaAssetService media;
 
-    public AccountProfileService(UserProfileMapper profiles, AccountSessionMapper accounts) {
+    public AccountProfileService(UserProfileMapper profiles, AccountSessionMapper accounts, MediaAssetService media) {
         this.profiles = profiles;
         this.accounts = accounts;
+        this.media = media;
     }
 
     public Profile profile(SessionIdentity identity) {
@@ -40,14 +44,18 @@ public class AccountProfileService {
         UserProfileRow existing = findProfile(userId);
         String nextEmail = edit.hasEmail() ? email : existing == null ? null : existing.getEmail();
         String nextPhone = edit.hasPhone() ? phone : existing == null ? null : existing.getPhone();
+        String previousAvatar = existing == null ? null : existing.getAvatarAssetId();
+        String nextAvatar = edit.hasAvatar() ? edit.avatarAssetId() : previousAvatar;
+        if (edit.hasAvatar()) media.replaceAvatar(identity, previousAvatar, nextAvatar);
         if (existing == null) {
-            profiles.insert(new UserProfileRow(UUID.randomUUID().toString(), userId, nextEmail, nextPhone));
+            profiles.insert(new UserProfileRow(UUID.randomUUID().toString(), userId, nextEmail, nextPhone, nextAvatar));
         } else {
             profiles.update(null, Wrappers.<UserProfileRow>lambdaUpdate().eq(UserProfileRow::getUserId, userId)
                     .set(edit.hasEmail(), UserProfileRow::getEmail, nextEmail)
-                    .set(edit.hasPhone(), UserProfileRow::getPhone, nextPhone));
+                    .set(edit.hasPhone(), UserProfileRow::getPhone, nextPhone)
+                    .set(edit.hasAvatar(), UserProfileRow::getAvatarAssetId, nextAvatar));
         }
-        return new Profile(identity.username(), nextEmail, nextPhone, null);
+        return new Profile(identity.username(), nextEmail, nextPhone, MediaPaths.privateUrl(nextAvatar));
     }
 
     private UserProfileRow findProfile(String userId) {
@@ -55,7 +63,8 @@ public class AccountProfileService {
     }
 
     private static Profile toProfile(SessionIdentity identity, UserProfileRow row) {
-        return new Profile(identity.username(), row == null ? null : row.getEmail(), row == null ? null : row.getPhone(), null);
+        return new Profile(identity.username(), row == null ? null : row.getEmail(), row == null ? null : row.getPhone(),
+                row == null ? null : MediaPaths.privateUrl(row.getAvatarAssetId()));
     }
 
     static String normalizeEmail(String input) {
@@ -87,6 +96,6 @@ public class AccountProfileService {
         return new RequestFailure(HttpStatus.BAD_REQUEST, "INVALID_EMAIL", "邮箱格式不正确。");
     }
 
-    public record Edit(boolean hasEmail, String email, boolean hasPhone, String phone) {}
+    public record Edit(boolean hasEmail, String email, boolean hasPhone, String phone, boolean hasAvatar, String avatarAssetId) {}
     public record Profile(String username, String email, String phone, String avatarUrl) {}
 }

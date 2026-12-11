@@ -35,13 +35,14 @@ class AccountController {
         return profiles.profile(identity);
     }
 
-    /** 修改本人的联系方式；省略保留原值，显式 null 或空白文本清空。 */
+    /** 更新本人资料，省略保留；头像仅能绑定本人有效暂存，显式 null 移除，失败不改变旧资料。 */
     @PatchMapping(value = "/api/me/profile", consumes = MediaType.APPLICATION_JSON_VALUE)
     AccountProfileService.Profile updateProfile(@AuthenticationPrincipal SessionIdentity identity,
                                                  HttpServletRequest request) throws IOException {
-        var body = JsonRequest.read(request, json, "email", "phone");
+        var body = JsonRequest.read(request, json, "email", "phone", "avatarAssetId");
         return profiles.update(identity, new AccountProfileService.Edit(body.has("email"), JsonRequest.nullableText(body, "email"),
-                body.has("phone"), JsonRequest.nullableText(body, "phone")));
+                body.has("phone"), JsonRequest.nullableText(body, "phone"),
+                body.has("avatarAssetId"), JsonRequest.nullableText(body, "avatarAssetId")));
     }
 
     /** 核验当前密码后为本人改密并轮换会话；旧设备失效，成功无正文。 */

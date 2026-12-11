@@ -34,12 +34,12 @@ class AuthController {
         this.json = json;
     }
 
-    /** 在限流检查后签发当前会话的 CSRF 令牌；登录用户仅附本人展示信息。 */
+    /** 在限流检查后签发当前会话的 CSRF 令牌；登录用户只附用于确认提交身份的用户名。 */
     @GetMapping("/api/auth/csrf")
     CsrfResponse csrf(HttpServletRequest request, @AuthenticationPrincipal SessionIdentity identity) {
         limits.checkCsrf(request.getRemoteAddr());
         var exposed = (CsrfToken) request.getAttribute(CsrfToken.class.getName());
-        return new CsrfResponse(exposed.getToken(), identity == null ? null : identity.viewer());
+        return new CsrfResponse(exposed.getToken(), identity == null ? null : new CsrfViewer(identity.username()));
     }
 
     /** 注册开关开启时创建普通账号和工作区，成功返回 201，不自动登录。 */
@@ -70,12 +70,13 @@ class AuthController {
         return ResponseEntity.noContent().build();
     }
 
-    /** 展示当前用户和管理入口资格，不替代管理接口自身的授权校验。 */
+    /** 返回本人和头像及管理入口资格，不替代后台或图片读取的逐次授权。 */
     @GetMapping("/api/me/session")
     SessionIdentity.SessionView session(@AuthenticationPrincipal SessionIdentity identity) {
         return identity.sessionView();
     }
 
     // 前端保存私有编辑时，用同一会话签发的令牌与展示身份防止跨标签换号串写。
-    record CsrfResponse(String token, @JsonInclude(JsonInclude.Include.NON_NULL) SessionIdentity.Viewer viewer) {}
+    record CsrfResponse(String token, @JsonInclude(JsonInclude.Include.NON_NULL) CsrfViewer viewer) {}
+    record CsrfViewer(String username) {}
 }

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   ApiError, changeManagedAccountStatus, changePassword, createCard, deleteCard, loadAdminAudit, loadCard, loadCards,
   loadCardTemplates, loadHome, loadManagedAccounts, loadPersonalLayout, loadProfile, saveCard, savePersonalLayout,
-  loadPublicSite, loadSession, login, logout, register, revokeManagedAccountSessions, saveAdminSite, saveProfile,
+  loadPublicSite, loadSession, login, logout, register, revokeManagedAccountSessions, saveAdminSite, saveProfile, uploadAvatar,
 } from './api'
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify({
@@ -10,6 +10,35 @@ const json = (data: unknown, status = 200) => new Response(JSON.stringify({
 }), {
   status,
   headers: { 'content-type': 'application/json' },
+})
+
+describe('avatar requests', () => {
+  it('stages raw file bytes with CSRF before any profile mutation', async () => {
+    const file = new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' })
+    const resource = { id: 'fixture-id', url: '/api/assets/fixture-id', width: 16, height: 16 }
+    const fetchMock = vi.fn().mockResolvedValueOnce(json({ token: 'token', viewer: { username: 'Fixture' } }))
+      .mockResolvedValueOnce(json(resource, 201))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await uploadAvatar('Fixture', file)).toEqual(resource)
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/me/uploads?purpose=avatar', expect.objectContaining({
+      method: 'POST', body: file, credentials: 'same-origin',
+      headers: expect.objectContaining({ 'Content-Type': 'application/octet-stream', 'X-CSRF-TOKEN': 'token' }),
+    }))
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('only removes an avatar when the save explicitly sends null and refuses stale owners', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(json({ token: 'token', viewer: { username: 'Fixture' } }))
+      .mockResolvedValueOnce(json({ username: 'Fixture', avatarUrl: null }))
+      .mockResolvedValueOnce(json({ token: 'token', viewer: { username: 'Other' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    await saveProfile('Fixture', { avatarAssetId: null })
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/me/profile', expect.objectContaining({
+      method: 'PATCH', body: JSON.stringify({ avatarAssetId: null }),
+    }))
+    await expect(uploadAvatar('Fixture', new Blob(['fixture']))).rejects.toMatchObject({ code: 'SESSION_CHANGED' })
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
 })
 
 describe('layout requests', () => {
@@ -206,7 +235,7 @@ describe('registration and private account settings', () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(json({ token: 'profile-token', viewer: { username: 'Fixture' } }))
       .mockResolvedValueOnce(json(profile))
     vi.stubGlobal('fetch', fetchMock)
-    expect(await saveProfile('Fixture', null, '')).toEqual(profile)
+    expect(await saveProfile('Fixture', { email: null, phone: '' })).toEqual(profile)
     expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/me/profile', expect.objectContaining({
       method: 'PATCH', body: JSON.stringify({ email: null, phone: '' }),
       headers: expect.objectContaining({ 'X-CSRF-TOKEN': 'profile-token' }),

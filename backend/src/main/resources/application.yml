@@ -28,6 +28,10 @@ spring:
   session:
     jdbc:
       initialize-schema: never
+  servlet:
+    multipart:
+      # 图片走授权后的限量原始请求体，不先把 multipart 原件写入容器临时目录。
+      enabled: false
   web:
     resources:
       # 只开放应用显式注册的静态资源路径，不自动暴露整个类路径静态目录。

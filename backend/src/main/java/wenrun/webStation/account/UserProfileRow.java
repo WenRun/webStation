@@ -12,17 +12,20 @@ public class UserProfileRow {
     private String userId;
     private String email;
     private String phone;
+    private String avatarAssetId;
 
     public UserProfileRow() {}
 
-    UserProfileRow(String id, String userId, String email, String phone) {
+    UserProfileRow(String id, String userId, String email, String phone, String avatarAssetId) {
         this.id = id;
         this.userId = userId;
         this.email = email;
         this.phone = phone;
+        this.avatarAssetId = avatarAssetId;
     }
 
     public String getUserId() { return userId; }
     public String getEmail() { return email; }
     public String getPhone() { return phone; }
+    public String getAvatarAssetId() { return avatarAssetId; }
 }

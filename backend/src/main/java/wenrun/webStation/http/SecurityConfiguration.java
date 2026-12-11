@@ -26,7 +26,7 @@ public class SecurityConfiguration {
     // 只向访客开放列出的只读入口，新加接口不默认对外暴露。
     private static final String[] PUBLIC_READ_ROUTES = {
             "/", "/help", "/privacy", "/login", "/register", "/workspace", "/workspace/account", "/workspace/cards", "/workspace/layout", "/workspace/admin", "/favicon.svg", "/assets/**",
-            "/api/home", "/api/site/public", "/api/auth/csrf", "/livez", "/readyz"
+            "/api/home", "/api/site/public", "/api/auth/csrf", "/api/public/assets/**", "/livez", "/readyz"
     };
     private static final String CSP = "default-src 'self'; script-src 'self'; style-src 'self'; "
             + "img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
@@ -53,7 +53,7 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.HEAD, PUBLIC_READ_ROUTES).permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/logout", "/api/auth/register").permitAll()
                         .requestMatchers("/api/admin", "/api/admin/**").hasRole("ADMIN")
-                        .requestMatchers("/api/me", "/api/me/**").authenticated()
+                        .requestMatchers("/api/me", "/api/me/**", "/api/assets", "/api/assets/**").authenticated()
                         .anyRequest().denyAll())
                 .exceptionHandling(handlers -> handlers
                         .authenticationEntryPoint((request, response, error) -> {
@@ -90,7 +90,8 @@ public class SecurityConfiguration {
 
     private static boolean isPrivateApi(String path) {
         return path.equals("/api/me") || path.startsWith("/api/me/")
-                || path.equals("/api/admin") || path.startsWith("/api/admin/");
+                || path.equals("/api/admin") || path.startsWith("/api/admin/")
+                || path.equals("/api/assets") || path.startsWith("/api/assets/");
     }
 
 }

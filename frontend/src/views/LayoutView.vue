@@ -134,7 +134,11 @@ async function verifyIdentity() {
     if (viewer.username !== who) {
       clearPrivate()
       void refresh()
-    } else identityRetry.value = false
+    } else {
+      // 同账号复查只同步已保存头像，不覆盖编辑中的布局草稿。
+      if (base.value) base.value = { ...base.value, viewer: { ...base.value.viewer, avatarUrl: viewer.avatarUrl } }
+      identityRetry.value = false
+    }
   } catch (error) {
     if (controller.signal.aborted) return
     if (error instanceof ApiError && error.status === 401) expireSession()

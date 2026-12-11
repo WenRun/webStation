@@ -17,6 +17,7 @@
         <java.version>21</java.version>
         <mybatis-plus.version>3.5.19</mybatis-plus.version>
         <bouncycastle.version>1.84</bouncycastle.version>
+        <twelvemonkeys.version>3.15.3</twelvemonkeys.version>
     </properties>
     <dependencies>
         <dependency>
@@ -53,6 +54,12 @@
             <groupId>org.bouncycastle</groupId>
             <artifactId>bcprov-jdk18on</artifactId>
             <version>${bouncycastle.version}</version>
+        </dependency>
+        <!-- 纯 Java WebP 解码；统一只输出由 JDK 重编码的 PNG。 -->
+        <dependency>
+            <groupId>com.twelvemonkeys.imageio</groupId>
+            <artifactId>imageio-webp</artifactId>
+            <version>${twelvemonkeys.version}</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

@@ -95,7 +95,7 @@ public class AccountLifecycleService {
                 .set(UserRow::getPasswordHash, hash)
                 .set(UserRow::getSessionEpoch, nextEpoch));
         if (updated != 1) throw staleSession();
-        return new SessionIdentity(identity.userId(), identity.username(), identity.role(), identity.workspaceId(), nextEpoch);
+        return new SessionIdentity(identity.userId(), identity.username(), identity.role(), identity.workspaceId(), nextEpoch, identity.avatarAssetId());
     }
 
     private boolean matches(String currentPassword, String hash) {

@@ -5,6 +5,7 @@ export interface PublicSite {
 
 export interface SessionViewer {
   username: string
+  avatarUrl?: string | null
 }
 
 export interface SessionDetails extends SessionViewer {
@@ -16,6 +17,14 @@ export interface AccountProfile extends SessionViewer {
   phone: string | null
   avatarUrl: string | null
 }
+
+export interface ProfileChanges {
+  email?: string | null
+  phone?: string | null
+  avatarAssetId?: string | null
+}
+
+export interface UploadedImage { id: string; url: string; width: number; height: number }
 
 export interface SiteManagement {
   registrationOpen: boolean
@@ -202,10 +211,11 @@ async function writeWithCsrf(path: string, method: 'POST' | 'PATCH' | 'PUT' | 'D
   if (expectedUsername !== undefined && viewer?.username !== expectedUsername) {
     throw new ApiError(401, null, 'SESSION_CHANGED')
   }
+  const image = data instanceof Blob
   return request(path, {
     method,
-    headers: data ? { 'X-CSRF-TOKEN': token, 'Content-Type': 'application/json' } : { 'X-CSRF-TOKEN': token },
-    body: data ? JSON.stringify(data) : undefined,
+    headers: data ? { 'X-CSRF-TOKEN': token, 'Content-Type': image ? 'application/octet-stream' : 'application/json' } : { 'X-CSRF-TOKEN': token },
+    body: image ? data : data ? JSON.stringify(data) : undefined,
     signal,
   })
 }
@@ -227,8 +237,11 @@ export const register = (username: string, password: string, confirmPassword: st
 export const logout = (signal?: AbortSignal) =>
   writeWithCsrf('/api/auth/logout', 'POST', undefined, signal).then(response => expectStatus(response, 204))
 
-export const saveProfile = (username: string, email: string | null, phone: string | null, signal?: AbortSignal) =>
-  writeWithCsrf('/api/me/profile', 'PATCH', { email, phone }, signal, username).then(jsonBody<AccountProfile>)
+export const saveProfile = (username: string, changes: ProfileChanges, signal?: AbortSignal) =>
+  writeWithCsrf('/api/me/profile', 'PATCH', changes, signal, username).then(jsonBody<AccountProfile>)
+
+export const uploadAvatar = (username: string, file: Blob, signal?: AbortSignal) =>
+  writeWithCsrf('/api/me/uploads?purpose=avatar', 'POST', file, signal, username).then(jsonBody<UploadedImage>)
 
 export const changePassword = (username: string, currentPassword: string, newPassword: string, confirmPassword: string, signal?: AbortSignal) =>
   writeWithCsrf('/api/me/password', 'POST', { currentPassword, newPassword, confirmPassword }, signal, username)

@@ -11,8 +11,11 @@ import wenrun.webStation.bootstrap.DatabaseMigration;
 import wenrun.webStation.bootstrap.FirstAdminInitializer;
 import wenrun.webStation.card.CardService;
 import wenrun.webStation.http.AuthenticatedSessionFixture;
+import wenrun.webStation.media.ImageFixture;
+import wenrun.webStation.media.MediaGarbageCollector;
 import wenrun.webStation.workspace.WorkspaceMapper;
 import wenrun.webStation.workspace.WorkspaceRow;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -25,6 +28,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -34,6 +38,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import java.util.zip.ZipFile;
+import javax.imageio.ImageIO;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
@@ -72,6 +77,7 @@ class WebStationMysqlIT {
     @Autowired JdbcIndexedSessionRepository sessions;
     @Autowired AccountSessionMapper identities;
     @Autowired JsonMapper json;
+    @Autowired MediaGarbageCollector mediaCleanup;
 
     @DynamicPropertySource
     static void useExplicitTestDatabase(DynamicPropertyRegistry properties) {
@@ -128,7 +134,11 @@ class WebStationMysqlIT {
                 VALUES (?, ?, 'link', 1, ?, 'light', ?, ?)
                 """, existingCard.id(), workspaceId, existingCard.title(), json.writeValueAsString(existingCard.config()), json.writeValueAsBytes(existingCard).length);
         assertThat(get("/readyz").statusCode()).isEqualTo(503);
+        assertThat(Flyway.configure().dataSource(dataSource).target("6").load().migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(get("/readyz").statusCode()).isEqualTo(503);
         assertThat(DatabaseMigration.migrate(dataSource).migrationsExecuted).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM media_assets", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT avatar_asset_id FROM user_profiles WHERE user_id = ?", String.class, userId)).isNull();
         assertThat(jdbc.queryForObject("SELECT title FROM card_instances WHERE id = ?", String.class, existingCard.id()))
                 .isEqualTo("迁移前卡片");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM layout_items", Long.class)).isZero();
@@ -148,7 +158,9 @@ class WebStationMysqlIT {
     @AfterAll
     void closeResources() throws IOException {
         client.close();
-        Files.deleteIfExists(STORAGE);
+        try (var paths = Files.walk(STORAGE)) {
+            for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
+        }
     }
 
     @Test
@@ -157,7 +169,7 @@ class WebStationMysqlIT {
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.TABLES
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'flyway_schema_history' AND TABLE_COMMENT <> ''
-                """, Long.class)).isEqualTo(10L);
+                """, Long.class)).isEqualTo(11L);
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.COLUMNS
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'flyway_schema_history' AND COLUMN_COMMENT = ''
@@ -165,7 +177,7 @@ class WebStationMysqlIT {
         assertThat(jdbc.queryForList("""
                 SELECT COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'flyway_schema_history' AND CONSTRAINT_NAME = 'PRIMARY'
-                """, String.class)).containsExactly("id", "id", "id", "id", "id", "id", "id", "id", "id", "id");
+                """, String.class)).containsExactlyElementsOf(java.util.Collections.nCopies(11, "id"));
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()
                 """, Long.class)).isZero();
@@ -1202,6 +1214,225 @@ class WebStationMysqlIT {
         jdbc.update("UPDATE site_settings SET publishing_workspace_id = ? WHERE id = 1", publisher.account().workspaceId());
     }
 
+    @Test
+    void stagesOnlyOwnAvatarsAndBindsReplacesAndRemovesThemWithSavedProfile() throws Exception {
+        var owner = layoutOwner("AvatarOwnerProbe");
+        var other = layoutOwner("AvatarOtherProbe");
+        var admin = layoutOwner("AvatarAdminProbe");
+        var jdbc = new JdbcTemplate(dataSource);
+        jdbc.update("UPDATE users SET role = 'ADMIN' WHERE id = ?", admin.account().id());
+        try {
+            byte[] png = ImageFixture.raster("png", 320, 240);
+            assertError(postImage(owner.cookie(), null, "avatar", "image/png", HttpRequest.BodyPublishers.ofByteArray(png)), 403, "FORBIDDEN");
+            var staged = stageImage(owner, "avatar", "image/png", png);
+            String id = staged.path("id").stringValue(), url = staged.path("url").stringValue();
+            assertThat(staged.path("width").asInt()).isEqualTo(160);
+            assertThat(staged.path("height").asInt()).isEqualTo(120);
+            assertThat(image(url, owner.cookie())).isNotEmpty();
+            assertThat(successData(api("GET", "/api/me/profile", owner.cookie(), null, null)).path("avatarUrl").isNull()).isTrue();
+            assertThat(home(owner).path("viewer").has("avatarUrl")).isFalse();
+            assertError(get(url), 401, "UNAUTHENTICATED");
+            assertError(get("/api/public/assets/" + id), 404, "MEDIA_NOT_FOUND");
+            assertError(api("GET", url, other.cookie(), null, null), 404, "MEDIA_NOT_FOUND");
+            assertError(api("GET", url, admin.cookie(), null, null), 404, "MEDIA_NOT_FOUND");
+
+            assertThat(saveAvatar(owner, id, "owner@example.test").path("avatarUrl").stringValue()).isEqualTo(url);
+            assertThat(home(owner).path("viewer").path("avatarUrl").stringValue()).isEqualTo(url);
+            assertThat(successData(api("GET", "/api/me/session", owner.cookie(), null, null)).path("avatarUrl").stringValue()).isEqualTo(url);
+            assertThat(successData(api("GET", "/api/auth/csrf", owner.cookie(), null, null)).path("viewer").size()).isOne();
+            assertThat(layout(owner).path("viewer").path("avatarUrl").stringValue()).isEqualTo(url);
+            assertThat(home(other).toString()).doesNotContain(id);
+            assertThat(guest(owner.cookie()).toString()).doesNotContain(id, "avatarUrl");
+            assertThat(successData(api("GET", "/api/admin/users?q=AvatarOwnerProbe", admin.cookie(), null, null)).toString())
+                    .doesNotContain(id, "avatarUrl", "owner@example.test");
+            assertError(api("GET", url, admin.cookie(), null, null), 404, "MEDIA_NOT_FOUND");
+
+            var foreign = stageImage(other, "avatar", "image/png", png);
+            var wrongPurpose = stageImage(owner, "card_icon", "image/png", png);
+            for (var candidate : List.of(foreign, wrongPurpose)) {
+                assertError(api("PATCH", "/api/me/profile", owner.cookie(), owner.token(), json.writeValueAsString(Map.of(
+                        "email", "not-saved@example.test", "avatarAssetId", candidate.path("id").stringValue()))), 404, "MEDIA_NOT_FOUND");
+            }
+            var unchanged = successData(api("GET", "/api/me/profile", owner.cookie(), null, null));
+            assertThat(unchanged.path("avatarUrl").stringValue()).isEqualTo(url);
+            assertThat(unchanged.path("email").stringValue()).isEqualTo("owner@example.test");
+
+            var replacement = stageImage(owner, "avatar", "image/webp", ImageFixture.webp());
+            String replacementId = replacement.path("id").stringValue(), replacementUrl = replacement.path("url").stringValue();
+            assertThat(ImageIO.read(new ByteArrayInputStream(image(replacementUrl, owner.cookie()))).getWidth()).isEqualTo(32);
+            assertThat(saveAvatar(owner, replacementId, null).path("avatarUrl").stringValue()).isEqualTo(replacementUrl);
+            assertError(api("GET", url, owner.cookie(), null, null), 404, "MEDIA_NOT_FOUND");
+            assertThat(mediaFile(id)).exists();
+            mediaCleanup.sweep();
+            assertThat(mediaFile(id)).doesNotExist();
+            assertThat(mediaFile(replacementId)).exists();
+            assertThat(saveAvatar(owner, null, null).path("avatarUrl").isNull()).isTrue();
+            assertThat(home(owner).path("viewer").has("avatarUrl")).isFalse();
+            assertError(api("GET", replacementUrl, owner.cookie(), null, null), 404, "MEDIA_NOT_FOUND");
+            mediaCleanup.sweep();
+            assertThat(mediaFile(replacementId)).doesNotExist();
+        } finally {
+            jdbc.update("UPDATE users SET role = 'MEMBER' WHERE id = ?", admin.account().id());
+        }
+    }
+
+    @Test
+    void rejectsInvalidOversizedAndOverQuotaUploadsWithoutAffectingAnotherAccount() throws Exception {
+        var owner = layoutOwner("AvatarQuotaProbe");
+        var other = layoutOwner("AvatarQuotaOther");
+        byte[] png = ImageFixture.raster("png", 24, 24);
+        assertError(postImage(owner.cookie(), owner.token(), "unrecognized", "image/png", HttpRequest.BodyPublishers.ofByteArray(png)), 400, "INVALID_MEDIA_PURPOSE");
+        assertError(postImage(owner.cookie(), owner.token(), "avatar", "image/jpeg", HttpRequest.BodyPublishers.ofByteArray(png)), 415, "IMAGE_TYPE_MISMATCH");
+        assertError(postImage(owner.cookie(), owner.token(), "avatar", "image/png",
+                HttpRequest.BodyPublishers.ofString("not an image")), 415, "INVALID_IMAGE_FORMAT");
+        byte[] large = new byte[512 * 1024 + 1];
+        assertError(postImage(owner.cookie(), owner.token(), "avatar", "application/octet-stream",
+                HttpRequest.BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(large))), 413, "IMAGE_TOO_LARGE");
+        byte[] jpeg = ImageFixture.raster("jpeg", 24, 48);
+        var first = stageImage(owner, "avatar", "image/jpeg", jpeg);
+        String id = first.path("id").stringValue(), url = first.path("url").stringValue();
+        assertThat(ImageIO.read(new ByteArrayInputStream(image(url, owner.cookie()))).getHeight()).isEqualTo(48);
+        for (int i = 1; i < 4; i++) stageImage(owner, "avatar", "image/png", png);
+        assertError(postImage(owner.cookie(), owner.token(), "avatar", "image/png", HttpRequest.BodyPublishers.ofByteArray(png)), 409, "MEDIA_ACCOUNT_LIMIT");
+        assertThat(stageImage(other, "avatar", "image/png", png).path("id").isString()).isTrue();
+        var jdbc = new JdbcTemplate(dataSource);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM media_assets WHERE workspace_id = ?", Long.class,
+                owner.account().workspaceId())).isEqualTo(4L);
+        jdbc.update("UPDATE media_assets SET expires_at = DATE_SUB(CURRENT_TIMESTAMP(6), INTERVAL 1 SECOND) WHERE id = ?", id);
+        assertError(api("GET", url, owner.cookie(), null, null), 404, "MEDIA_NOT_FOUND");
+        assertError(api("PATCH", "/api/me/profile", owner.cookie(), owner.token(), json.writeValueAsString(Map.of("avatarAssetId", id))),
+                404, "MEDIA_NOT_FOUND");
+        mediaCleanup.sweep();
+        assertThat(mediaFile(id)).doesNotExist();
+        assertThat(stageImage(owner, "avatar", "image/png", png).path("id").isString()).isTrue();
+        // 处理中反复替换形成的小文件也计入账户总件数；即使字节不多也不能占满全站配额。
+        jdbc.update("UPDATE media_assets SET state = 'RETIRED' WHERE workspace_id = ?", owner.account().workspaceId());
+        for (int i = 0; i < 12; i++) jdbc.update("""
+                INSERT INTO media_assets (id, workspace_id, purpose, state, size_bytes, width, height, expires_at)
+                VALUES (?, ?, 'avatar', 'RETIRED', 10, 1, 1, DATE_ADD(CURRENT_TIMESTAMP(6), INTERVAL 1 MINUTE))
+                """, UUID.randomUUID().toString(), owner.account().workspaceId());
+        assertError(postImage(owner.cookie(), owner.token(), "avatar", "image/png", HttpRequest.BodyPublishers.ofByteArray(png)), 409, "MEDIA_ACCOUNT_LIMIT");
+        assertThat(stageImage(other, "avatar", "image/png", png).path("id").isString()).isTrue();
+    }
+
+    @Test
+    void rollsBackFileRegistrationAndProfileBindingFailures() throws Exception {
+        var owner = layoutOwner("AvatarRollbackProbe");
+        var jdbc = new JdbcTemplate(dataSource);
+        byte[] png = ImageFixture.raster("png", 24, 24);
+        var initial = stageImage(owner, "avatar", "image/png", png);
+        String initialId = initial.path("id").stringValue(), initialUrl = initial.path("url").stringValue();
+        saveAvatar(owner, initialId, "before@example.test");
+        long files = managedFiles();
+        jdbc.execute("""
+                CREATE TRIGGER reject_fixture_media BEFORE INSERT ON media_assets FOR EACH ROW
+                BEGIN
+                    IF NEW.workspace_id = '%s' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fixture media insert failure'; END IF;
+                END
+                """.formatted(owner.account().workspaceId()));
+        try {
+            assertError(postImage(owner.cookie(), owner.token(), "avatar", "image/png", HttpRequest.BodyPublishers.ofByteArray(png)), 503, "DATABASE_UNAVAILABLE");
+            assertThat(managedFiles()).isEqualTo(files);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM media_assets WHERE workspace_id = ?", Long.class, owner.account().workspaceId())).isOne();
+        } finally { jdbc.execute("DROP TRIGGER reject_fixture_media"); }
+        var staged = stageImage(owner, "avatar", "image/png", png);
+        String id = staged.path("id").stringValue(), url = staged.path("url").stringValue();
+        jdbc.execute("""
+                CREATE TRIGGER reject_fixture_avatar BEFORE UPDATE ON user_profiles FOR EACH ROW
+                BEGIN
+                    IF OLD.user_id = '%s' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fixture avatar binding failure'; END IF;
+                END
+                """.formatted(owner.account().id()));
+        try {
+            assertError(api("PATCH", "/api/me/profile", owner.cookie(), owner.token(), json.writeValueAsString(Map.of(
+                    "email", "not-saved@example.test", "avatarAssetId", id))), 503, "DATABASE_UNAVAILABLE");
+            assertThat(home(owner).path("viewer").path("avatarUrl").stringValue()).isEqualTo(initialUrl);
+            assertThat(image(initialUrl, owner.cookie())).isNotEmpty();
+            assertThat(image(url, owner.cookie())).isNotEmpty();
+            assertThat(jdbc.queryForObject("SELECT state FROM media_assets WHERE id = ?", String.class, id)).isEqualTo("STAGED");
+            assertThat(successData(api("GET", "/api/me/profile", owner.cookie(), null, null)).path("email").stringValue()).isEqualTo("before@example.test");
+        } finally { jdbc.execute("DROP TRIGGER reject_fixture_avatar"); }
+    }
+
+    @Test
+    void publicImageNeedsCurrentOwnedVisibleCardReferencesAndNeverServesAvatars() throws Exception {
+        var publisher = layoutOwner("MediaPublisherProbe");
+        var outsider = layoutOwner("MediaPublisherOutsider");
+        var jdbc = new JdbcTemplate(dataSource);
+        String previous = publishingWorkspace(jdbc);
+        try {
+            assignPublishingFixture(jdbc, publisher);
+            var config = Map.of("wanUrl", "https://example.test/");
+            String first = cardId(createLink(publisher, 0, "图标关联一", null, config));
+            String second = cardId(createLink(publisher, 1, "图标关联二", null, config));
+            byte[] png = ImageFixture.raster("png", 24, 24);
+            String icon = stageImage(publisher, "card_icon", "image/png", png).path("id").stringValue();
+            String publicPath = "/api/public/assets/" + icon;
+            assertError(get(publicPath), 404, "MEDIA_NOT_FOUND");
+            // 仅测试基础设施的真实已绑定引用；链接图标编辑入口由后续卡片任务接入。
+            jdbc.update("UPDATE media_assets SET state = 'BOUND', expires_at = NULL WHERE id = ?", icon);
+            jdbc.update("UPDATE card_instances SET icon_asset_id = ? WHERE id IN (?, ?)", icon, first, second);
+            assertError(get(publicPath), 404, "MEDIA_NOT_FOUND");
+            successData(putLayout(publisher, 2, List.of(position(first, 0, 0, 6, 1), position(second, 6, 0, 6, 1)), List.of(),
+                    List.of(Map.of("cardId", first, "isPublic", true), Map.of("cardId", second, "isPublic", true))));
+            assertThat(image(publicPath, null)).isNotEmpty();
+            assertError(api("GET", "/api/assets/" + icon, outsider.cookie(), null, null), 404, "MEDIA_NOT_FOUND");
+            successData(api("PATCH", "/api/me/cards/" + first, publisher.cookie(), publisher.token(), "{\"baseRevision\":3,\"isPublic\":false}"));
+            assertThat(image(publicPath, null)).isNotEmpty();
+            successData(putLayout(publisher, 4, List.of(position(first, 0, 0, 6, 1)), List.of(), List.of()));
+            assertError(get(publicPath), 404, "MEDIA_NOT_FOUND");
+            successData(putLayout(publisher, 5, List.of(position(second, 0, 0, 6, 1)), List.of(), List.of()));
+            var avatar = stageImage(publisher, "avatar", "image/png", png);
+            String avatarId = avatar.path("id").stringValue();
+            saveAvatar(publisher, avatarId, null);
+            jdbc.update("UPDATE card_instances SET icon_asset_id = ? WHERE id = ?", avatarId, second);
+            assertError(get("/api/public/assets/" + avatarId), 404, "MEDIA_NOT_FOUND");
+            assertError(get(publicPath), 404, "MEDIA_NOT_FOUND");
+        } finally {
+            jdbc.update("UPDATE site_settings SET publishing_workspace_id = ? WHERE id = 1", previous);
+            jdbc.update("UPDATE users SET role = 'MEMBER' WHERE id = ?", publisher.account().id());
+        }
+    }
+
+    private HttpResponse<String> postImage(String cookie, String csrf, String purpose, String mime, HttpRequest.BodyPublisher contents)
+            throws Exception {
+        var request = HttpRequest.newBuilder(uri("/api/me/uploads?purpose=" + purpose)).timeout(Duration.ofSeconds(8)).header("Content-Type", mime);
+        if (cookie != null) request.header("Cookie", cookie);
+        if (csrf != null) request.header("X-CSRF-TOKEN", csrf);
+        return client.send(request.POST(contents).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private JsonNode stageImage(CardOwner owner, String purpose, String mime, byte[] bytes) throws Exception {
+        var response = postImage(owner.cookie(), owner.token(), purpose, mime, HttpRequest.BodyPublishers.ofByteArray(bytes));
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(201);
+        return successData(response);
+    }
+
+    private JsonNode saveAvatar(CardOwner owner, String id, String email) throws Exception {
+        var fields = json.createObjectNode();
+        if (id == null) fields.putNull("avatarAssetId"); else fields.put("avatarAssetId", id);
+        if (email != null) fields.put("email", email);
+        return successData(api("PATCH", "/api/me/profile", owner.cookie(), owner.token(), fields.toString()));
+    }
+
+    private byte[] image(String path, String cookie) throws Exception {
+        var request = HttpRequest.newBuilder(uri(path)).timeout(Duration.ofSeconds(8));
+        if (cookie != null) request.header("Cookie", cookie);
+        var response = client.send(request.GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("Content-Type")).contains("image/png");
+        assertThat(response.headers().firstValue("X-Content-Type-Options")).contains("nosniff");
+        assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
+        assertThat(response.body()).startsWith((byte) 137, (byte) 80, (byte) 78, (byte) 71);
+        return response.body();
+    }
+
+    private static Path mediaFile(String id) { return STORAGE.resolve("media").resolve(id.substring(0, 1)).resolve(id + ".png"); }
+
+    private static long managedFiles() throws IOException {
+        try (var paths = Files.walk(STORAGE)) { return paths.filter(Files::isRegularFile).count(); }
+    }
+
     private CardOwner layoutOwner(String username) throws Exception {
         var account = createMember(username, "ACTIVE", "a disposable test password");
         var identity = identities.findActiveIdentity(account.id(), 0);
@@ -1263,6 +1494,8 @@ class WebStationMysqlIT {
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V4__add_admin_audit.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V5__add_card_instances.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V6__add_layout_items.sql")).isNotNull();
+            assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V7__add_protected_media.sql")).isNotNull();
+            assertThat(jar.getEntry("BOOT-INF/classes/mapper/MediaAssetMapper.xml")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/static/index.html")).isNotNull();
         }
     }
