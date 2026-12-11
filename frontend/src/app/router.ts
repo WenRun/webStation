@@ -14,6 +14,7 @@ export const router = createRouter({
     { path: '/register', component: () => import('../views/RegisterView.vue') },
     { path: '/workspace', component: () => import('../views/WorkspaceView.vue') },
     { path: '/workspace/account', component: () => import('../views/AccountView.vue') },
+    { path: '/workspace/admin', component: () => import('../views/AdminView.vue') },
     { path: '/:pathMatch(.*)*', component: publicPage, props: { page: 'not-found' } },
   ],
   scrollBehavior: () => ({ top: 0 }),

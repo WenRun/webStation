@@ -2,13 +2,13 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | 1.8 · 自助注册、改密与本人资料 |
+| 文档版本 | 1.9 · 站点管理与审计 |
 | 更新日期 | 2026-12-11 |
 | 需求基线 | [PRD v0.18 · 账号头像与导航菜单](requirements.md) |
 | 交互参照 | [导航首页](prototypes/index.html) · [账号设置](prototypes/account.html) · [布局配置](prototypes/layout.html) · [管理员组件库](prototypes/components.html) |
-| 文档边界 | 本文定义实现方案、开发顺序和验收方法。当前实现范围为 P1.1、PLAT-01 和 PLAT-02；其余接口与数据表为规划，容量数字是待验证的初始预算。 |
+| 文档边界 | 本文定义实现方案、开发顺序和验收方法。当前实现范围为 P1.1 与 PLAT-01 至 PLAT-03；其余接口与数据表为规划，容量数字是待验证的初始预算。 |
 
-**当前代码**：已接通登录、退出和会话授权，以及账号自助注册、改密与私有联系方式；`GET /api/home` 区分访客和当前用户，`/workspace/account` 只显示本人资料。`registrationAvailable` 从站点注册开关取得，管理界面留给 PLAT-03；头像、卡片和网格尚未开放。数据库要求 Flyway **V3**。启动方式见 [README](../README.md)，镜像部署及隔离库测试见 [部署说明](../deploy/README.md)。
+**当前代码**：已接通登录退出、会话授权、自助注册、改密和私有联系方式，以及 `/workspace/admin` 的注册开关、账号管理、会话撤销、内网入口与审计。`GET /api/home` 区分访客和当前用户，不传管理数据。头像、卡片、布局和内外网择址尚未开放。数据库要求 Flyway **V4**。启动方式见 [README](../README.md)，镜像部署及隔离库测试见 [部署说明](../deploy/README.md)。
 
 ## 1. 技术选型与开发边界
 
@@ -241,7 +241,7 @@ API 同源，默认 JSON；登录会话由 Cookie 提供，写接口带 CSRF 令
 | `GET /api/site/public` | 所有人。用于登录、注册、帮助和隐私页的站点默认标识及注册开关；首页不依赖它。 |
 | `GET /api/auth/csrf` | 获取当前会话的 CSRF token（`{ "token": "…" }`）；已登录时仅附本人 `viewer.username`，供前端阻止跨标签换号后提交旧表单。仅提交表单需要时请求。 |
 | `POST /api/auth/login`、`POST /api/auth/logout` | 登录使用 `username`、`password` 的 JSON，请求带 CSRF；成功返回 `204` 并新建、销毁会话。退出后前端切回匿名首页。 |
-| `GET /api/me/session` | 校验当前会话，返回最小的本人展示信息（`username`），只在进入后台等私有入口使用；不加在首页首屏请求中。 |
+| `GET /api/me/session` | 校验当前会话；返回 `username` 和管理入口展示用的 `canManageSite`，不返回账号 ID、工作区或联系方式。不加在首页首屏请求中，后台 API 仍独立鉴权。 |
 | `POST /api/auth/register` | 自助注册：只接收 `username`、`password`、`confirmPassword`；受站点开关和限流保护，创建普通账号和个人工作区，成功返回 `201`、不自动登录。 |
 | `GET/PATCH /api/me/profile` | 当前只读写本人的 `email`、`phone`，省略字段不变，`null` 或空白文本清空。返回用户名和可空 `avatarUrl`；`avatarAssetId` 的写入在 PLAT-08 接入。 |
 | `POST /api/me/password` | `currentPassword`、`newPassword`、`confirmPassword`；核验当前密码后同步更新密码哈希和会话代数，`204` 为本设备换发会话，其他设备旧会话失效。 |
@@ -253,9 +253,9 @@ API 同源，默认 JSON；登录会话由 Cookie 提供，写接口带 CSRF 令
 | `GET /api/me/exports/workspace` | 导出本人导航配置；下载响应 `no-store`，不通过持久公开地址下载。 |
 | `POST /api/me/imports/preview`、`POST /api/me/imports/{id}/commit` | 受限文件上传、校验预检、二次确认提交；令牌绑定操作者和工作区。 |
 | `GET /api/card-runtime/weather` | 首屏后按有限数量卡片 ID 批量取天气。按当前视图重新判定权限；显式公开视图只接受当前公开天气卡 ID，不接收账号或供应方地址。 |
-| `GET/PATCH /api/admin/site` | 管理注册、站点默认外观和内网入口；仅管理员。 |
+| `GET/PATCH /api/admin/site` | 当前仅管理员可读写 `registrationOpen` 和 `lanOrigins`。部分更新，两项可在同一事务内保存。内网入口处理为协议、主机和端口，拒绝路径、查询参数、片段或凭据；站点外观另在 PLAT-09 接入。 |
 | `GET /api/admin/plugins`、`PATCH /api/admin/plugins/{type}`、`PUT /api/admin/plugins/{type}/listing` | 列出所有内置插件；修改允许的默认值；上下架和审计，不允许改代码标识或版本。 |
-| `GET /api/admin/users`、`PUT /api/admin/users/{id}/status`、`POST /api/admin/users/{id}/revoke-sessions`、`GET /api/admin/audit` | 账号清单、启停、撤销和审计；列表不含头像、联系方式及工作区内容。 |
+| `GET /api/admin/users`、`PUT /api/admin/users/{id}/status`、`POST /api/admin/users/{id}/revoke-sessions`、`GET /api/admin/audit` | 仅管理员。账号以 `q` 包含匹配用户名；列表使用 `page`/`size`，返回 `items`、`page`、`size`、`hasMore`。状态写入 `ACTIVE`/`DISABLED`，启停与撤销使用会话代数使旧会话失效。账号列表不含头像、联系方式及工作区内容；审计只含操作者、动作、对象、结果、时间和追踪号。 |
 
 ### 7.1 公开首页响应示例
 

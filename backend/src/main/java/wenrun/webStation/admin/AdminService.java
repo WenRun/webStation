@@ -1,0 +1,186 @@
+package wenrun.webStation.admin;
+
+import wenrun.webStation.account.AccountSessionMapper;
+import wenrun.webStation.account.SessionIdentity;
+import wenrun.webStation.admin.AdminMapper.AuditEntry;
+import wenrun.webStation.admin.AdminMapper.UserSummary;
+import wenrun.webStation.http.RequestFailure;
+import wenrun.webStation.site.SiteMapper;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.dao.DataAccessException;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.json.JsonMapper;
+
+@Service
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+public class AdminService {
+    private static final Logger log = LoggerFactory.getLogger(AdminService.class);
+    private final AdminMapper admin;
+    private final SiteMapper site;
+    private final AccountSessionMapper accounts;
+    private final JsonMapper json;
+    private final TransactionTemplate transaction;
+    private final TransactionTemplate failureAuditTransaction;
+
+    public AdminService(AdminMapper admin, SiteMapper site, AccountSessionMapper accounts, JsonMapper json,
+                        PlatformTransactionManager manager) {
+        this.admin = admin;
+        this.site = site;
+        this.accounts = accounts;
+        this.json = json;
+        transaction = new TransactionTemplate(manager);
+        failureAuditTransaction = new TransactionTemplate(manager);
+        failureAuditTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    }
+
+    public SiteSettings siteSettings() {
+        var row = admin.siteSettings();
+        if (row == null) throw siteNotReady();
+        var saved = json.readTree(row.lanOrigins());
+        List<String> origins = new ArrayList<>();
+        if (!saved.isArray()) throw siteNotReady();
+        for (var entry : saved) {
+            if (!entry.isString()) throw siteNotReady();
+            origins.add(entry.stringValue());
+        }
+        return new SiteSettings(row.registrationOpen(), List.copyOf(origins));
+    }
+
+    public SiteSettings updateSite(SessionIdentity actor, String requestId, Boolean registrationOpen, List<String> lanOrigins) {
+        var registration = new Action("REGISTRATION_UPDATE", null);
+        var origins = new Action("LAN_ORIGINS_UPDATE", null);
+        List<Action> requested = new ArrayList<>(2);
+        if (registrationOpen != null) requested.add(registration);
+        if (lanOrigins != null) requested.add(origins);
+        return change(actor, requestId, requested, () -> {
+            var old = siteSettings();
+            boolean open = registrationOpen == null ? old.registrationOpen() : registrationOpen;
+            List<String> nextOrigins = lanOrigins == null ? old.lanOrigins() : LanOrigins.normalize(lanOrigins);
+            boolean registrationChanged = old.registrationOpen() != open;
+            boolean originsChanged = !old.lanOrigins().equals(nextOrigins);
+            if (registrationChanged || originsChanged) {
+                admin.updateSite(open, json.writeValueAsString(nextOrigins));
+                if (registrationChanged) audit(actor, requestId, registration, "SUCCESS", "OK");
+                if (originsChanged) audit(actor, requestId, origins, "SUCCESS", "OK");
+            }
+            return new SiteSettings(open, nextOrigins);
+        });
+    }
+
+    public Page<UserSummary> users(String search, int page, int size) {
+        String key = search.strip().toLowerCase(Locale.ROOT);
+        if (!key.matches("[a-z0-9_]{0,32}")) {
+            throw new RequestFailure(HttpStatus.BAD_REQUEST, "INVALID_SEARCH", "请输入最多 32 位字母、数字或下划线搜索用户名。");
+        }
+        int offset = pageOffset(page, size);
+        return pageOf(admin.users(key, size + 1, offset), page, size);
+    }
+
+    public Page<AuditEntry> auditEntries(int page, int size) {
+        int offset = pageOffset(page, size);
+        return pageOf(admin.audit(size + 1, offset), page, size);
+    }
+
+    public void updateUserStatus(SessionIdentity actor, String requestId, String requestedId, String status) {
+        var action = new Action("ACCOUNT_STATUS_UPDATE", userId(requestedId));
+        change(actor, requestId, List.of(action), () -> {
+            if (!"ACTIVE".equals(status) && !"DISABLED".equals(status)) {
+                throw new RequestFailure(HttpStatus.BAD_REQUEST, "INVALID_ACCOUNT_STATUS", "无效的账号状态。");
+            }
+            var user = target(action);
+            if (user.status().equals(status)) return null;
+            if ("DISABLED".equals(status) && "ADMIN".equals(user.role()) && "ACTIVE".equals(user.status())
+                    && admin.activeAdminCount() <= 1) {
+                throw new RequestFailure(HttpStatus.CONFLICT, "LAST_ACTIVE_ADMIN", "不能停用最后一个有效管理员。");
+            }
+            // 停用和恢复均推进代数，不能因恢复账号而重新启用旧会话。
+            admin.updateStatus(user.id(), status);
+            audit(actor, requestId, action, "SUCCESS", "OK");
+            return null;
+        });
+    }
+
+    public void revokeSessions(SessionIdentity actor, String requestId, String requestedId) {
+        var action = new Action("SESSIONS_REVOKE", userId(requestedId));
+        change(actor, requestId, List.of(action), () -> {
+            admin.revokeSessions(target(action).id());
+            audit(actor, requestId, action, "SUCCESS", "OK");
+            return null;
+        });
+    }
+
+    private <T> T change(SessionIdentity actor, String requestId, List<Action> actions, Supplier<T> work) {
+        try {
+            return transaction.execute(status -> {
+                // 与站点开关、初始化和其他管理写入串行。总是先锁站点，再锁账号。
+                if (site.lockSettings() == null) throw siteNotReady();
+                if (accounts.lockActiveAdministrator(actor.userId(), actor.sessionEpoch()) == null) {
+                    throw new RequestFailure(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "会话已失效，请重新登录。");
+                }
+                return work.get();
+            });
+        } catch (RuntimeException failure) {
+            // 业务与成功审计同事务；业务回滚后独立记录失败，不存原始请求或异常文本。
+            String code = failure instanceof RequestFailure problem ? problem.code()
+                    : failure instanceof DataAccessException ? "DATABASE_UNAVAILABLE" : "INTERNAL_ERROR";
+            try {
+                failureAuditTransaction.executeWithoutResult(status ->
+                        actions.forEach(action -> audit(actor, requestId, action, "FAILED", code)));
+            } catch (RuntimeException auditFailure) {
+                log.warn("无法写入管理失败审计，请求 {}（{}）", requestId, auditFailure.getClass().getSimpleName());
+            }
+            throw failure;
+        }
+    }
+
+    private void audit(SessionIdentity actor, String requestId, Action action, String outcome, String code) {
+        admin.addAudit(UUID.randomUUID().toString(), actor.userId(), actor.username(), action.code(), action.userId(),
+                outcome, code, requestId);
+    }
+
+    private UserSummary target(Action action) {
+        var user = action.userId() == null ? null : admin.lockUser(action.userId());
+        if (user == null) throw new RequestFailure(HttpStatus.NOT_FOUND, "ACCOUNT_NOT_FOUND", "账号不存在。");
+        return user;
+    }
+
+    private static String userId(String input) {
+        if (input.length() != 36) return null;
+        try {
+            String canonical = UUID.fromString(input).toString();
+            return canonical.equalsIgnoreCase(input) ? canonical : null;
+        } catch (IllegalArgumentException invalid) {
+            return null;
+        }
+    }
+
+    private static RequestFailure siteNotReady() {
+        return new RequestFailure(HttpStatus.SERVICE_UNAVAILABLE, "SITE_NOT_READY", "站点设置暂不可用。");
+    }
+
+    private static int pageOffset(int page, int size) {
+        if (page < 1 || page > 10_000 || size < 1 || size > 100) {
+            throw new RequestFailure(HttpStatus.BAD_REQUEST, "INVALID_PAGE", "分页参数不正确。");
+        }
+        return (page - 1) * size;
+    }
+
+    private static <T> Page<T> pageOf(List<T> rows, int page, int size) {
+        return new Page<>(List.copyOf(rows.subList(0, Math.min(size, rows.size()))), page, size, rows.size() > size);
+    }
+
+    private record Action(String code, String userId) {}
+    public record SiteSettings(boolean registrationOpen, List<String> lanOrigins) {}
+    public record Page<T>(List<T> items, int page, int size, boolean hasMore) {}
+}

@@ -18,4 +18,7 @@ public interface AccountSessionMapper {
     // 在修改个人资料的事务中与账号停用、改密等写入串行化。
     @Select("SELECT id FROM users WHERE id = #{userId} AND status = 'ACTIVE' AND session_epoch = #{epoch} FOR UPDATE")
     String lockActiveAccount(@Param("userId") String userId, @Param("epoch") long epoch);
+
+    @Select("SELECT id FROM users WHERE id = #{userId} AND role = 'ADMIN' AND status = 'ACTIVE' AND session_epoch = #{epoch} FOR UPDATE")
+    String lockActiveAdministrator(@Param("userId") String userId, @Param("epoch") long epoch);
 }

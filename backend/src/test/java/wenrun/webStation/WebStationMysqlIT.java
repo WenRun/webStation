@@ -106,10 +106,15 @@ class WebStationMysqlIT {
 
         assertThat(Flyway.configure().dataSource(dataSource).target("2").load().migrate().migrationsExecuted).isEqualTo(1);
         assertThat(get("/readyz").statusCode()).isEqualTo(503);
+        assertThat(Flyway.configure().dataSource(dataSource).target("3").load().migrate().migrationsExecuted).isEqualTo(1);
+        jdbc.update("INSERT INTO user_profiles (id, user_id, email) VALUES (?, ?, 'legacy@example.test')", UUID.randomUUID().toString(), userId);
+        assertThat(get("/readyz").statusCode()).isEqualTo(503);
         assertThat(DatabaseMigration.migrate(dataSource).migrationsExecuted).isEqualTo(1);
         assertThat(DatabaseMigration.migrate(dataSource).migrationsExecuted).isZero();
         assertThat(jdbc.queryForObject("SELECT username FROM users WHERE id = ?", String.class, userId))
                 .isEqualTo("LegacyMember");
+        assertThat(jdbc.queryForObject("SELECT email FROM user_profiles WHERE user_id = ?", String.class, userId))
+                .isEqualTo("legacy@example.test");
         assertThat(jdbc.queryForObject("SELECT revision FROM workspaces WHERE id = ? AND owner_user_id = ?",
                 Long.class, workspaceId, userId)).isEqualTo(7L);
         Session retained = sessions.findById(retainedSessionId);
@@ -130,7 +135,7 @@ class WebStationMysqlIT {
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.TABLES
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'flyway_schema_history' AND TABLE_COMMENT <> ''
-                """, Long.class)).isEqualTo(7L);
+                """, Long.class)).isEqualTo(8L);
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.COLUMNS
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'flyway_schema_history' AND COLUMN_COMMENT = ''
@@ -138,7 +143,7 @@ class WebStationMysqlIT {
         assertThat(jdbc.queryForList("""
                 SELECT COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'flyway_schema_history' AND CONSTRAINT_NAME = 'PRIMARY'
-                """, String.class)).containsExactly("id", "id", "id", "id", "id", "id", "id");
+                """, String.class)).containsExactly("id", "id", "id", "id", "id", "id", "id", "id");
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()
                 """, Long.class)).isZero();
@@ -185,7 +190,7 @@ class WebStationMysqlIT {
 
     @Test
     void servesOnlyKnownSpaRoutesAndFingerprintedResources() throws Exception {
-        for (String path : new String[] { "/", "/help", "/privacy", "/login", "/register", "/workspace", "/workspace/account" }) {
+        for (String path : new String[] { "/", "/help", "/privacy", "/login", "/register", "/workspace", "/workspace/account", "/workspace/admin" }) {
             var response = get(path);
             assertThat(response.statusCode()).isEqualTo(200);
             assertThat(response.headers().firstValue("cache-control")).contains("no-cache");
@@ -250,6 +255,7 @@ class WebStationMysqlIT {
                 "SELECT publishing_workspace_id FROM site_settings WHERE id = 1", String.class))
                 .isEqualTo(workspace.getId());
         verifyAdministratorWebSession(admin, password);
+        verifySiteManagement(admin, password);
     }
 
     @Test
@@ -517,6 +523,27 @@ class WebStationMysqlIT {
     }
 
     @Test
+    void managementReadsAndWritesRequireTheAdministratorRole() throws Exception {
+        String password = "a disposable test password";
+        var member = createMember("OrdinaryManageProbe", "ACTIVE", password);
+        String cookie = loggedInCookie(member.username(), password);
+        var info = json.readTree(api("GET", "/api/me/session", cookie, null, null).body());
+        assertThat(info.path("canManageSite").asBoolean()).isFalse();
+        var token = csrf(cookie);
+        for (String path : new String[] { "/api/admin/site", "/api/admin/users", "/api/admin/audit" }) {
+            assertThat(get(path).statusCode()).isEqualTo(401);
+            assertThat(api("GET", path, cookie, null, null).statusCode()).isEqualTo(403);
+        }
+        assertThat(api("PATCH", "/api/admin/site", cookie, token.token(), "{\"registrationOpen\":false}").statusCode())
+                .isEqualTo(403);
+        assertThat(api("PUT", "/api/admin/users/" + member.id() + "/status", cookie, token.token(), "{\"status\":\"DISABLED\"}").statusCode())
+                .isEqualTo(403);
+        assertThat(api("POST", "/api/admin/users/" + member.id() + "/revoke-sessions", cookie, token.token(), null).statusCode())
+                .isEqualTo(403);
+        assertThat(viewer(cookie)).isEqualTo(member.username());
+    }
+
+    @Test
     void packagesMapperMigrationAndVueAssetsTogether() throws IOException {
         try (var jar = new ZipFile("target/webstation.jar")) {
             assertThat(jar.getEntry("BOOT-INF/classes/wenrun/webStation/WebStationApplication.class")).isNotNull();
@@ -527,6 +554,7 @@ class WebStationMysqlIT {
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V1__platform_baseline.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V2__standardize_table_definitions.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V3__add_user_profiles.sql")).isNotNull();
+            assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V4__add_admin_audit.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/static/index.html")).isNotNull();
         }
     }
@@ -563,7 +591,7 @@ class WebStationMysqlIT {
         assertThat(json.readTree(personal.body()).path("viewer").path("username").stringValue()).isEqualTo(admin.getUsername());
         var publicView = api("GET", "/api/home?view=public", active, null, null);
         assertThat(publicView.body()).contains("\"view\":\"public\"").doesNotContain("\"viewer\"", admin.getUsername());
-        assertThat(api("GET", "/api/admin/users", active, null, null).statusCode()).isEqualTo(404);
+        assertThat(api("GET", "/api/admin/users", active, null, null).statusCode()).isEqualTo(200);
 
         assertThat(api("POST", "/api/auth/logout", active, before.token(), null).statusCode()).isEqualTo(403);
         var after = csrf(active);
@@ -573,6 +601,98 @@ class WebStationMysqlIT {
         assertThat(logout.headers().firstValue("Set-Cookie").orElseThrow()).contains("Max-Age=0");
         assertThat(api("GET", "/api/me/session", after.cookie(), null, null).statusCode()).isEqualTo(401);
         assertThat(api("GET", "/api/home", after.cookie(), null, null).body()).contains("\"view\":\"public\"");
+    }
+
+    private void verifySiteManagement(UserRow adminUser, String password) throws Exception {
+        String adminCookie = loggedInCookie(adminUser.getUsername(), password);
+        var token = csrf(adminCookie);
+        var info = json.readTree(api("GET", "/api/me/session", adminCookie, null, null).body());
+        assertThat(info.path("canManageSite").asBoolean()).isTrue();
+        var member = createMember("Managed_Fixture", "ACTIVE", password);
+        var jdbc = new JdbcTemplate(dataSource);
+        jdbc.update("INSERT INTO user_profiles (id, user_id, email, phone) VALUES (?, ?, ?, ?)",
+                UUID.randomUUID().toString(), member.id(), "private-managed@example.test", "+86 139-0013-8000");
+        var listing = api("GET", "/api/admin/users?q=MANAGED_&size=1", adminCookie, null, null);
+        assertThat(listing.statusCode()).isEqualTo(200);
+        assertThat(listing.headers().firstValue("Cache-Control")).contains("no-store");
+        assertThat(listing.body()).contains(member.username(), "MEMBER", "ACTIVE", "createdAt")
+                .doesNotContain("private-managed@example.test", "139-0013", "password", "workspace", "avatar", "sessionEpoch");
+        assertThat(api("GET", "/api/admin/users?size=1", adminCookie, null, null).body()).contains("\"hasMore\":true");
+        assertThat(api("GET", "/api/admin/users?page=0", adminCookie, null, null).statusCode()).isEqualTo(400);
+
+        try {
+            var settings = api("PATCH", "/api/admin/site", adminCookie, token.token(), json.writeValueAsString(Map.of(
+                    "registrationOpen", false, "lanOrigins", java.util.List.of("HTTP://NAS.EXAMPLE.test:80/", "https://lan.example.test:8443"))));
+            assertThat(settings.statusCode()).isEqualTo(200);
+            assertThat(settings.body()).contains("\"registrationOpen\":false", "http://nas.example.test", "https://lan.example.test:8443");
+            assertThat(get("/api/site/public").body()).contains("\"registrationAvailable\":false").doesNotContain("lan.example.test");
+            var rejectedSettings = api("PATCH", "/api/admin/site", adminCookie, token.token(),
+                    "{\"registrationOpen\":true,\"lanOrigins\":[\"http://bad-origin.example.test/forbidden-path\"]}");
+            assertThat(rejectedSettings.statusCode()).isEqualTo(400);
+            assertThat(rejectedSettings.body()).contains("INVALID_LAN_ORIGIN").doesNotContain("forbidden-path");
+            assertThat(get("/api/site/public").body()).contains("\"registrationAvailable\":false");
+            assertThat(register("ManagementClosedSignup", password, csrf(null)).statusCode()).isEqualTo(403);
+
+            String old = loggedInCookie(member.username(), password);
+            assertThat(userStatus(adminCookie, token.token(), member.id(), "DISABLED").statusCode()).isEqualTo(204);
+            assertThat(api("GET", "/api/me/session", old, null, null).statusCode()).isEqualTo(401);
+            var disabled = csrf(null);
+            assertThat(api("POST", "/api/auth/login", disabled.cookie(), disabled.token(), credentials(member.username(), password)).statusCode())
+                    .isEqualTo(401);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM workspaces WHERE owner_user_id = ?", Long.class, member.id())).isEqualTo(1);
+            assertThat(userStatus(adminCookie, token.token(), member.id(), "ACTIVE").statusCode()).isEqualTo(204);
+            assertThat(api("GET", "/api/me/session", old, null, null).statusCode()).isEqualTo(401);
+            String newer = loggedInCookie(member.username(), password);
+            assertThat(api("POST", "/api/admin/users/" + member.id() + "/revoke-sessions", adminCookie, token.token(), null).statusCode())
+                    .isEqualTo(204);
+            assertThat(api("GET", "/api/me/session", newer, null, null).statusCode()).isEqualTo(401);
+            assertThat(viewer(loggedInCookie(member.username(), password))).isEqualTo(member.username());
+
+            var lastAdmin = userStatus(adminCookie, token.token(), adminUser.getId(), "DISABLED");
+            assertThat(lastAdmin.statusCode()).isEqualTo(409);
+            assertThat(lastAdmin.body()).contains("LAST_ACTIVE_ADMIN");
+            assertThat(viewer(adminCookie)).isEqualTo(adminUser.getUsername());
+            var audit = api("GET", "/api/admin/audit?size=100", adminCookie, null, null);
+            assertThat(audit.statusCode()).isEqualTo(200);
+            assertThat(audit.body()).contains(adminUser.getUsername(), "REGISTRATION_UPDATE", "LAN_ORIGINS_UPDATE",
+                    "ACCOUNT_STATUS_UPDATE", "SESSIONS_REVOKE", "SUCCESS", "FAILED", "LAST_ACTIVE_ADMIN", "INVALID_LAN_ORIGIN",
+                    lastAdmin.headers().firstValue("X-Request-Id").orElseThrow())
+                    .doesNotContain("private-managed@example.test", "139-0013", "nas.example.test", "lan.example.test", password);
+            assertThat(api("GET", "/api/admin/audit?size=1", adminCookie, null, null).body()).contains("\"hasMore\":true");
+        } finally {
+            // 还原隔离测试库中的开关，避免干扰其他注册用例。
+            jdbc.update("UPDATE site_settings SET registration_open = TRUE, lan_origins = JSON_ARRAY() WHERE id = 1");
+        }
+
+        verifyParallelAdministratorProtection(adminUser, adminCookie, token.token(), password);
+    }
+
+    private void verifyParallelAdministratorProtection(UserRow first, String firstCookie, String firstToken, String password) throws Exception {
+        var second = createMember("SecondAdminProbe", "ACTIVE", password);
+        var jdbc = new JdbcTemplate(dataSource);
+        jdbc.update("UPDATE users SET role = 'ADMIN' WHERE id = ?", second.id());
+        try {
+            String secondCookie = loggedInCookie(second.username(), password);
+            String secondToken = csrf(secondCookie).token();
+            var start = new CountDownLatch(1);
+            try (var executor = Executors.newFixedThreadPool(2)) {
+                var a = executor.submit(() -> { start.await(); return userStatus(firstCookie, firstToken, second.id(), "DISABLED").statusCode(); });
+                var b = executor.submit(() -> { start.await(); return userStatus(secondCookie, secondToken, first.getId(), "DISABLED").statusCode(); });
+                start.countDown();
+                var statuses = java.util.List.of(a.get(10, TimeUnit.SECONDS), b.get(10, TimeUnit.SECONDS));
+                assertThat(statuses.stream().filter(code -> code == 204).count()).isEqualTo(1);
+                assertThat(statuses).allMatch(code -> code == 204 || code == 401 || code == 403 || code == 409);
+            }
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE role='ADMIN' AND status='ACTIVE'", Long.class)).isEqualTo(1);
+        } finally {
+            jdbc.update("UPDATE users SET status = 'ACTIVE' WHERE id = ?", first.getId());
+            jdbc.update("DELETE FROM workspaces WHERE owner_user_id = ?", second.id());
+            jdbc.update("DELETE FROM users WHERE id = ?", second.id());
+        }
+    }
+
+    private HttpResponse<String> userStatus(String cookie, String token, String userId, String status) throws Exception {
+        return api("PUT", "/api/admin/users/" + userId + "/status", cookie, token, json.writeValueAsString(Map.of("status", status)));
     }
 
     private AccountFixture createMember(String username, String status, String password) {
@@ -600,7 +720,8 @@ class WebStationMysqlIT {
         var response = api("GET", "/api/me/session", cookie, null, null);
         assertThat(response.statusCode()).isEqualTo(200);
         var body = json.readTree(response.body());
-        assertThat(body.size()).isEqualTo(1);
+        assertThat(body.size()).isEqualTo(2);
+        assertThat(body.path("canManageSite").isBoolean()).isTrue();
         return body.get("username").stringValue();
     }
 

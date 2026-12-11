@@ -65,8 +65,8 @@ class AuthController {
     }
 
     @GetMapping("/api/me/session")
-    SessionIdentity.Viewer session(@AuthenticationPrincipal SessionIdentity identity) {
-        return identity.viewer();
+    SessionIdentity.SessionView session(@AuthenticationPrincipal SessionIdentity identity) {
+        return identity.sessionView();
     }
 
     // 前端保存私有编辑时，用同一会话签发的令牌与展示身份防止跨标签换号串写。

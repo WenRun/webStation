@@ -7,10 +7,47 @@ export interface SessionViewer {
   username: string
 }
 
+export interface SessionDetails extends SessionViewer {
+  canManageSite: boolean
+}
+
 export interface AccountProfile extends SessionViewer {
   email: string | null
   phone: string | null
   avatarUrl: string | null
+}
+
+export interface SiteManagement {
+  registrationOpen: boolean
+  lanOrigins: string[]
+}
+
+export type AccountStatus = 'ACTIVE' | 'DISABLED'
+
+export interface ManagedAccount {
+  id: string
+  username: string
+  role: 'ADMIN' | 'MEMBER'
+  status: AccountStatus
+  createdAt: string
+}
+
+export interface AdminAuditItem {
+  id: string
+  actorUsername: string
+  action: string
+  targetUsername: string | null
+  outcome: 'SUCCESS' | 'FAILED'
+  resultCode: string
+  requestId: string
+  createdAt: string
+}
+
+export interface ResultPage<T> {
+  items: T[]
+  page: number
+  size: number
+  hasMore: boolean
 }
 
 interface HomePayload {
@@ -73,10 +110,15 @@ async function load<T>(path: string, signal?: AbortSignal): Promise<T> {
 
 export const loadHome = (signal?: AbortSignal) => load<HomeView>('/api/home', signal)
 export const loadPublicSite = (signal?: AbortSignal) => load<PublicSite>('/api/site/public', signal)
-export const loadSession = (signal?: AbortSignal) => load<SessionViewer>('/api/me/session', signal)
+export const loadSession = (signal?: AbortSignal) => load<SessionDetails>('/api/me/session', signal)
 export const loadProfile = (signal?: AbortSignal) => load<AccountProfile>('/api/me/profile', signal)
+export const loadAdminSite = (signal?: AbortSignal) => load<SiteManagement>('/api/admin/site', signal)
+export const loadManagedAccounts = (q: string, page: number, signal?: AbortSignal) =>
+  load<ResultPage<ManagedAccount>>(`/api/admin/users?${new URLSearchParams({ q, page: String(page) })}`, signal)
+export const loadAdminAudit = (page: number, signal?: AbortSignal) =>
+  load<ResultPage<AdminAuditItem>>(`/api/admin/audit?${new URLSearchParams({ page: String(page) })}`, signal)
 
-async function writeWithCsrf(path: string, method: 'POST' | 'PATCH', data: Record<string, string | null> | undefined,
+async function writeWithCsrf(path: string, method: 'POST' | 'PATCH' | 'PUT', data: object | undefined,
                            signal?: AbortSignal, expectedUsername?: string) {
   // 令牌绑定当前服务器会话，不在登录、退出或换号后复用。
   const { token, viewer } = await load<{ token: string; viewer?: SessionViewer }>('/api/auth/csrf', signal)
@@ -110,4 +152,15 @@ export const saveProfile = (username: string, email: string | null, phone: strin
 
 export const changePassword = (username: string, currentPassword: string, newPassword: string, confirmPassword: string, signal?: AbortSignal) =>
   writeWithCsrf('/api/me/password', 'POST', { currentPassword, newPassword, confirmPassword }, signal, username)
+    .then(response => expectStatus(response, 204))
+
+export const saveAdminSite = (username: string, settings: SiteManagement, signal?: AbortSignal) =>
+  writeWithCsrf('/api/admin/site', 'PATCH', settings, signal, username).then(jsonBody<SiteManagement>)
+
+export const changeManagedAccountStatus = (username: string, id: string, status: AccountStatus, signal?: AbortSignal) =>
+  writeWithCsrf(`/api/admin/users/${encodeURIComponent(id)}/status`, 'PUT', { status }, signal, username)
+    .then(response => expectStatus(response, 204))
+
+export const revokeManagedAccountSessions = (username: string, id: string, signal?: AbortSignal) =>
+  writeWithCsrf(`/api/admin/users/${encodeURIComponent(id)}/revoke-sessions`, 'POST', undefined, signal, username)
     .then(response => expectStatus(response, 204))

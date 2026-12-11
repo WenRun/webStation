@@ -1,0 +1,60 @@
+package wenrun.webStation.admin;
+
+import java.time.Instant;
+import java.util.List;
+import org.apache.ibatis.annotations.Insert;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
+
+@Mapper
+public interface AdminMapper {
+    @Select("SELECT registration_open AS registrationOpen, CAST(lan_origins AS CHAR) AS lanOrigins FROM site_settings WHERE id = 1")
+    SiteRow siteSettings();
+
+    @Update("UPDATE site_settings SET registration_open = #{open}, lan_origins = CAST(#{origins} AS JSON) WHERE id = 1")
+    void updateSite(@Param("open") boolean open, @Param("origins") String origins);
+
+    // 仅列出允许出现在管理后台的字段；查询字符串不是 LIKE 通配符。
+    @Select("""
+            SELECT id, username, role, status, created_at AS createdAt
+            FROM users
+            WHERE #{prefix} = '' OR LOCATE(#{prefix}, username_key) > 0
+            ORDER BY created_at DESC, id DESC LIMIT #{limit} OFFSET #{offset}
+            """)
+    List<UserSummary> users(@Param("prefix") String prefix, @Param("limit") int limit, @Param("offset") int offset);
+
+    @Select("SELECT id, username, role, status, created_at AS createdAt FROM users WHERE id = #{id} FOR UPDATE")
+    UserSummary lockUser(@Param("id") String id);
+
+    @Select("SELECT COUNT(*) FROM users WHERE role = 'ADMIN' AND status = 'ACTIVE'")
+    int activeAdminCount();
+
+    @Update("UPDATE users SET status = #{status}, session_epoch = session_epoch + 1 WHERE id = #{id}")
+    void updateStatus(@Param("id") String id, @Param("status") String status);
+
+    @Update("UPDATE users SET session_epoch = session_epoch + 1 WHERE id = #{id}")
+    void revokeSessions(@Param("id") String id);
+
+    @Insert("""
+            INSERT INTO admin_audit (id, actor_user_id, actor_username, action, target_user_id, outcome, result_code, request_id)
+            VALUES (#{id}, #{actorId}, #{actorName}, #{action}, #{targetId}, #{outcome}, #{code}, #{requestId})
+            """)
+    void addAudit(@Param("id") String id, @Param("actorId") String actorId, @Param("actorName") String actorName,
+                  @Param("action") String action, @Param("targetId") String targetId, @Param("outcome") String outcome,
+                  @Param("code") String code, @Param("requestId") String requestId);
+
+    @Select("""
+            SELECT a.id, a.actor_username AS actorUsername, a.action, u.username AS targetUsername,
+                   a.outcome, a.result_code AS resultCode, a.request_id AS requestId, a.created_at AS createdAt
+            FROM admin_audit a LEFT JOIN users u ON u.id = a.target_user_id
+            ORDER BY a.created_at DESC, a.id DESC LIMIT #{limit} OFFSET #{offset}
+            """)
+    List<AuditEntry> audit(@Param("limit") int limit, @Param("offset") int offset);
+
+    record SiteRow(boolean registrationOpen, String lanOrigins) {}
+    record UserSummary(String id, String username, String role, String status, Instant createdAt) {}
+    record AuditEntry(String id, String actorUsername, String action, String targetUsername, String outcome,
+                      String resultCode, String requestId, Instant createdAt) {}
+}

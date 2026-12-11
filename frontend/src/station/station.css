@@ -36,6 +36,16 @@ button { font: inherit; }
 .form-error { color: #9c242b; margin-block: 0; }
 .account-page section { border-top: 1px solid var(--border); padding-top: 4px; margin-top: 24px; }
 .account-page .login-form { max-width: 36ch; }
+.admin-page { max-width: none; }
+.admin-page section { border-top: 1px solid var(--border); padding-top: 12px; margin-top: 20px; }
+.admin-form { display: grid; gap: 8px; max-width: 64ch; }
+.admin-form textarea, .admin-search input { max-width: 100%; padding: 8px; font: inherit; }
+.admin-form button { justify-self: start; }
+.admin-search, .admin-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+.admin-table-wrap { overflow-x: auto; }
+.admin-table { width: 100%; border-collapse: collapse; text-align: left; }
+.admin-table th, .admin-table td { border-bottom: 1px solid var(--border); padding: 8px; white-space: nowrap; }
+.admin-row-actions button + button, .admin-confirm button + button { margin-inline-start: 8px; }
 .skip-link { position: absolute; top: 8px; left: 8px; z-index: 1; padding: 8px 12px; border-radius: 6px; background: #fff; transform: translateY(-200%); }
 .skip-link:focus { transform: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

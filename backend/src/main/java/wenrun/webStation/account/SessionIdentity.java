@@ -6,5 +6,10 @@ public record SessionIdentity(String userId, String username, String role, Strin
         return new Viewer(username);
     }
 
+    public SessionView sessionView() {
+        return new SessionView(username, "ADMIN".equals(role));
+    }
+
     public record Viewer(String username) {}
+    public record SessionView(String username, boolean canManageSite) {}
 }

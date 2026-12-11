@@ -1,8 +1,50 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, changePassword, loadHome, loadProfile, loadPublicSite, loadSession, login, logout, register, saveProfile } from './api'
+import {
+  ApiError, changeManagedAccountStatus, changePassword, loadAdminAudit, loadHome, loadManagedAccounts, loadProfile,
+  loadPublicSite, loadSession, login, logout, register, revokeManagedAccountSessions, saveAdminSite, saveProfile,
+} from './api'
 
 const json = (body: unknown) => new Response(JSON.stringify(body), {
   headers: { 'content-type': 'application/json' },
+})
+
+describe('site administration requests', () => {
+  it('loads only one page at a time from the private account and audit endpoints', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(json({ items: [], page: 2, size: 20, hasMore: true }))
+      .mockResolvedValueOnce(json({ items: [], page: 3, size: 20, hasMore: false }))
+    vi.stubGlobal('fetch', fetchMock)
+    expect((await loadManagedAccounts('filter_name', 2)).hasMore).toBe(true)
+    expect((await loadAdminAudit(3)).page).toBe(3)
+    expect(fetchMock).toHaveBeenNthCalledWith(1, '/api/admin/users?q=filter_name&page=2', expect.objectContaining({ cache: 'no-store' }))
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/admin/audit?page=3', expect.objectContaining({ cache: 'no-store' }))
+  })
+
+  it('submits settings with the active administrator’s CSRF token', async () => {
+    const settings = { registrationOpen: false, lanOrigins: ['https://lan.example.test:8443'] }
+    const fetchMock = vi.fn().mockResolvedValueOnce(json({ token: 'admin-token', viewer: { username: 'FixtureAdmin' } }))
+      .mockResolvedValueOnce(json(settings))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await saveAdminSite('FixtureAdmin', settings)).toEqual(settings)
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/admin/site', expect.objectContaining({
+      method: 'PATCH', body: JSON.stringify(settings), headers: expect.objectContaining({ 'X-CSRF-TOKEN': 'admin-token' }),
+    }))
+  })
+
+  it('keeps account status and session revocation as separate commands', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(json({ token: 'first-token', viewer: { username: 'FixtureAdmin' } }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(json({ token: 'second-token', viewer: { username: 'FixtureAdmin' } }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await changeManagedAccountStatus('FixtureAdmin', 'test-id', 'DISABLED')
+    await revokeManagedAccountSessions('FixtureAdmin', 'test-id')
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/admin/users/test-id/status', expect.objectContaining({
+      method: 'PUT', body: JSON.stringify({ status: 'DISABLED' }), headers: expect.objectContaining({ 'X-CSRF-TOKEN': 'first-token' }),
+    }))
+    expect(fetchMock).toHaveBeenNthCalledWith(4, '/api/admin/users/test-id/revoke-sessions', expect.objectContaining({
+      method: 'POST', headers: expect.objectContaining({ 'X-CSRF-TOKEN': 'second-token' }),
+    }))
+  })
 })
 
 describe('session requests', () => {

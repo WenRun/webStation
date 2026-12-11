@@ -1,0 +1,97 @@
+package wenrun.webStation.http;
+
+import jakarta.servlet.http.HttpServletRequest;
+import wenrun.webStation.account.SessionIdentity;
+import wenrun.webStation.admin.AdminMapper.AuditEntry;
+import wenrun.webStation.admin.AdminMapper.UserSummary;
+import wenrun.webStation.admin.AdminService;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.json.JsonMapper;
+
+@RestController
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+class AdminController {
+    private final AdminService admin;
+    private final JsonMapper json;
+
+    AdminController(AdminService admin, JsonMapper json) {
+        this.admin = admin;
+        this.json = json;
+    }
+
+    @GetMapping("/api/admin/site")
+    AdminService.SiteSettings siteSettings() {
+        return admin.siteSettings();
+    }
+
+    @PatchMapping(value = "/api/admin/site", consumes = MediaType.APPLICATION_JSON_VALUE)
+    AdminService.SiteSettings updateSite(@AuthenticationPrincipal SessionIdentity identity, HttpServletRequest request,
+                                        @RequestAttribute(RequestMetadataFilter.REQUEST_ID) String requestId) throws IOException {
+        var body = JsonRequest.read(request, json, "registrationOpen", "lanOrigins");
+        Boolean registrationOpen = null;
+        if (body.has("registrationOpen")) {
+            var open = body.path("registrationOpen");
+            if (!open.isBoolean()) throw invalidSettings();
+            registrationOpen = open.asBoolean();
+        }
+        List<String> lanOrigins = null;
+        if (body.has("lanOrigins")) {
+            var input = body.path("lanOrigins");
+            if (!input.isArray()) throw invalidSettings();
+            lanOrigins = new ArrayList<>();
+            for (var origin : input) {
+                if (!origin.isString()) throw invalidSettings();
+                lanOrigins.add(origin.stringValue());
+            }
+        }
+        return admin.updateSite(identity, requestId, registrationOpen, lanOrigins);
+    }
+
+    @GetMapping("/api/admin/users")
+    AdminService.Page<UserSummary> users(@RequestParam(defaultValue = "") String q,
+                                         @RequestParam(defaultValue = "1") int page,
+                                         @RequestParam(defaultValue = "20") int size) {
+        return admin.users(q, page, size);
+    }
+
+    @PutMapping(value = "/api/admin/users/{id}/status", consumes = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<Void> updateUserStatus(@AuthenticationPrincipal SessionIdentity identity, @PathVariable String id,
+                                          HttpServletRequest request,
+                                          @RequestAttribute(RequestMetadataFilter.REQUEST_ID) String requestId) throws IOException {
+        var body = JsonRequest.read(request, json, "status");
+        admin.updateUserStatus(identity, requestId, id, JsonRequest.requiredText(body, "status"));
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/api/admin/users/{id}/revoke-sessions")
+    ResponseEntity<Void> revoke(@AuthenticationPrincipal SessionIdentity identity, @PathVariable String id,
+                                @RequestAttribute(RequestMetadataFilter.REQUEST_ID) String requestId) {
+        admin.revokeSessions(identity, requestId, id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/api/admin/audit")
+    AdminService.Page<AuditEntry> audit(@RequestParam(defaultValue = "1") int page,
+                                       @RequestParam(defaultValue = "20") int size) {
+        return admin.auditEntries(page, size);
+    }
+
+    private RequestFailure invalidSettings() {
+        return new RequestFailure(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "站点设置格式不正确。");
+    }
+}
