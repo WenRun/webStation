@@ -9,7 +9,7 @@ const card = (id: string, title = id): SavedCard => ({ id, title, type: 'link', 
   configVersion: 1, isPublic: false })
 const pos = (cardId: string, x: number, y = 0, w = 6, h = 1): GridPosition => ({ cardId, x, y, w, h })
 const a = card('a'), b = card('b')
-const base: PersonalLayout = { siteName: 'fixture', viewer: { username: 'Fixture' }, revision: 3, maxRows: 2400,
+const base: PersonalLayout = { siteName: 'fixture', lanOrigins: [], viewer: { username: 'Fixture' }, revision: 3, maxRows: 2400,
   cards: [a, b], layout: { columns: 24, items: [pos('a', 0), pos('b', 12)] } }
 
 function remote(items: GridPosition[], cards = [a, b]): PersonalLayout {

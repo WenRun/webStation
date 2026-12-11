@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Param;
 @Mapper
 public interface SiteMapper {
     String selectPublicSiteName();
+    String selectLanOrigins();
     Boolean selectRegistrationOpen();
     Boolean lockRegistrationOpen();
     Integer lockSettings();

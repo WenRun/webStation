@@ -153,7 +153,7 @@ function changePage(kind: 'users' | 'audit', direction: number) {
             <label class="check-field"><input v-model="registrationOpen" type="checkbox" :disabled="busy || signingOut" />开放自助注册</label>
             <label for="lan-origins">内网入口</label>
             <textarea id="lan-origins" v-model="lanOrigins" rows="4" aria-describedby="lan-origins-help" :disabled="busy || signingOut" />
-            <small id="lan-origins-help">一行一个 HTTP(S) 站点来源，例如 http://nas.local:8080。仅用于选择导航地址，不授予访问权限。留空可清除全部入口。</small>
+            <small id="lan-origins-help">一行一个浏览器用来访问 webStation 的 HTTP(S) 来源，例如 http://nas.local:8080。协议、主机和端口须完整匹配；不要填卡片目标地址或网段。此规则只用于选择导航地址，不授予权限。留空可清除全部入口。</small>
             <button type="submit" class="outline-link" :disabled="busy || signingOut">保存站点设置</button>
           </form>
         </section>

@@ -46,7 +46,7 @@ public class LayoutService {
     public Snapshot read(SessionIdentity identity) {
         // 编辑器需同时取到已放置和未放置的本人卡片；所有资料与修订号来自同一快照，受工作区配额约束。
         long revision = workspaces.revision(identity);
-        return new Snapshot(identity.viewer(), site.requireName(), revision, GridRules.MAX_ROWS,
+        return new Snapshot(identity.viewer(), site.requireName(), site.lanOrigins(), revision, GridRules.MAX_ROWS,
                 new Grid(GridRules.COLUMNS, layouts.findSavedPositions(identity.workspaceId())),
                 cards.findWorkspaceCards(identity.workspaceId()).stream().map(CardRow::toCard).toList());
     }
@@ -154,7 +154,7 @@ public class LayoutService {
     public record Save(long baseRevision, List<Item> items, List<NewCard> newCards, List<Update> cardUpdates) {}
     public record Saved(long revision, Map<String, String> newCardIds) {}
     public record Grid(int columns, List<GridPosition> items) {}
-    public record Snapshot(SessionIdentity.Viewer viewer, String siteName, long revision, int maxRows,
+    public record Snapshot(SessionIdentity.Viewer viewer, String siteName, List<String> lanOrigins, long revision, int maxRows,
                            Grid layout, List<CardService.Card> cards) {}
     public record Navigation(Grid layout, List<CardService.Card> cards) {
         public static Navigation empty() {

@@ -34,7 +34,7 @@ class LayoutController {
         this.json = json;
     }
 
-    /** 读取本人编辑快照：已保存位置、可放置资料、站名和对应的工作区修订号。 */
+    /** 读取本人编辑快照：位置、卡片、工作区修订号以及只读预览需要的站名和内网入口。 */
     @GetMapping
     LayoutService.Snapshot snapshot(@AuthenticationPrincipal SessionIdentity identity) {
         return layouts.read(identity);

@@ -93,6 +93,7 @@ export type StationLayout = { columns: 24; items: GridPosition[] }
 export interface PersonalLayout {
   viewer: SessionViewer
   siteName: string
+  lanOrigins: string[]
   revision: number
   maxRows: number
   layout: StationLayout
@@ -118,13 +119,13 @@ interface HomePayload {
     filings: { label: string; url: string | null }[]
     background: { mode: 'builtin'; images: [] }
   }
-  network: { mode: 'wan' }
   layout: StationLayout
   cards: StationCardData[]
 }
 
 export type HomeView = HomePayload & (
-  { view: 'public'; viewer?: never } | { view: 'personal'; viewer: SessionViewer }
+  { view: 'public'; network: { mode: 'wan' }; viewer?: never }
+  | { view: 'personal'; network: { mode: 'auto'; lanOrigins: string[] }; viewer: SessionViewer }
 )
 
 export class ApiError extends Error {

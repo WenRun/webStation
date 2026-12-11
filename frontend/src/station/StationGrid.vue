@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { GridRect, StationCardData, StationLayout } from '../app/api'
+import type { CardNavigation } from '../cards/linkNavigation'
 import { gridStyle, readingOrder } from './grid'
 import StationCard from './StationCard.vue'
 
 const props = defineProps<{
   layout: StationLayout; cards: readonly StationCardData[]; canvas?: boolean; rows?: number;
-  label: string; candidate?: { rect: GridRect; valid: boolean }
+  label: string; navigation?: CardNavigation; candidate?: { rect: GridRect; valid: boolean }
 }>()
 const element = ref<HTMLElement>()
 defineExpose({ element })
@@ -25,7 +26,7 @@ const entries = computed(() => {
     <div ref="element" class="station-grid" role="group" :aria-label="label"
       :style="canvas ? { '--canvas-rows': rows ?? 10 } : undefined">
       <div v-for="{ item, card } in entries" :key="item.cardId" class="station-tile" :data-card-id="item.cardId" :style="gridStyle(item)">
-        <StationCard :card="card" />
+        <StationCard :card="card" :navigation="canvas ? undefined : navigation" />
         <slot v-if="canvas" name="controls" :item="item" :card="card" />
       </div>
       <div v-if="canvas && candidate" class="station-ghost" :class="{ invalid: !candidate.valid }" :style="gridStyle(candidate.rect)" aria-hidden="true" />

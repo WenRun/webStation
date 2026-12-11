@@ -346,7 +346,7 @@ function acceptLatest(merge: boolean) {
     <template v-if="preview && base && draft">
       <div class="preview-shell" :data-width="previewWidth">
         <StationView :site-name="base.siteName" :viewer="base.viewer" :pending="false" :layout="currentGrid" :cards="draft.cards"
-          :signing-out="locked" @logout="requestLogout" />
+          :lan-origins="base.lanOrigins" :signing-out="locked" @logout="requestLogout" />
       </div>
       <nav class="preview-tools" aria-label="首页草稿预览控制">
         <strong>个人草稿预览</strong>

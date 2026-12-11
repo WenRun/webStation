@@ -26,7 +26,7 @@ class PublicSiteController {
         this.layouts = layouts;
     }
 
-    /** 本人首页只读取已提交的布局；匿名或显式公开视图不查询私人卡片，也不接受工作区参数。 */
+    /** 本人首页只读取已提交的布局并给浏览器匹配入口所需的规则；匿名或显式公开视图不下发内网入口和私人卡片。 */
     @GetMapping("/api/home")
     HomeView home(@RequestParam MultiValueMap<String, String> query, @AuthenticationPrincipal SessionIdentity identity) {
         if (!query.isEmpty() && !(query.size() == 1 && List.of("public").equals(query.get("view")))) {
@@ -36,7 +36,9 @@ class PublicSiteController {
         var appearance = new Appearance(site.requireName(), null, List.of(), new Background("builtin", List.of()));
         // 发布尚未接入；不要用当前登录用户的布局填充任何公开响应。
         var navigation = viewer == null ? LayoutService.Navigation.empty() : layouts.readNavigation(identity);
-        return new HomeView(viewer == null ? "public" : "personal", appearance, new Network("wan"),
+        // 访客不读取入口清单；登录态按浏览器当前入口和本人偏好选择，不以请求头猜测网络。
+        var network = viewer == null ? new Network("wan", null) : new Network("auto", site.lanOrigins());
+        return new HomeView(viewer == null ? "public" : "personal", appearance, network,
                 navigation.layout(), navigation.cards(), viewer);
     }
 
@@ -50,6 +52,6 @@ class PublicSiteController {
                     @JsonInclude(JsonInclude.Include.NON_NULL) SessionIdentity.Viewer viewer) {}
     record Appearance(String name, String logoUrl, List<Object> filings, Background background) {}
     record Background(String mode, List<Object> images) {}
-    record Network(String mode) {}
+    record Network(String mode, @JsonInclude(JsonInclude.Include.NON_NULL) List<String> lanOrigins) {}
     record PublicSite(String name, boolean registrationAvailable) {}
 }

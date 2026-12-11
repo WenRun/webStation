@@ -213,6 +213,33 @@ class WebStationMysqlIT {
     }
 
     @Test
+    void sendsSavedLanOriginsOnlyToPersonalViewsWithoutAcceptingNetworkOverrides() throws Exception {
+        var member = layoutOwner("NetworkScopeProbe");
+        var jdbc = new JdbcTemplate(dataSource);
+        String saved = jdbc.queryForObject("SELECT CAST(lan_origins AS CHAR) FROM site_settings WHERE id = 1", String.class);
+        String lan = "https://nas.fixture.test:8443";
+        try {
+            jdbc.update("UPDATE site_settings SET lan_origins = JSON_ARRAY(?) WHERE id = 1", lan);
+            var personal = home(member);
+            assertThat(personal.path("network")).isEqualTo(json.valueToTree(Map.of("mode", "auto", "lanOrigins", List.of(lan))));
+            assertThat(personal.path("viewer").path("username").stringValue()).isEqualTo(member.account().username());
+            assertThat(layout(member).path("lanOrigins").get(0).stringValue()).isEqualTo(lan);
+            for (String cookie : new String[] { null, member.cookie() }) {
+                var guest = api("GET", "/api/home?view=public", cookie, null, null);
+                assertThat(successData(guest).path("network")).isEqualTo(json.valueToTree(Map.of("mode", "wan")));
+                assertThat(guest.body()).doesNotContain(lan, "lanOrigins", "viewer");
+                assertThat(guest.headers().firstValue("Cache-Control")).contains("no-store");
+            }
+            assertThat(get("/api/home").body()).doesNotContain(lan, "lanOrigins");
+            assertThat(get("/api/site/public").body()).doesNotContain(lan, "lanOrigins");
+            assertError(get("/api/me/layout"), 401, "UNAUTHENTICATED");
+            assertError(api("GET", "/api/home?mode=lan", member.cookie(), null, null), 400, "INVALID_HOME_VIEW");
+        } finally {
+            jdbc.update("UPDATE site_settings SET lan_origins = ? WHERE id = 1", saved);
+        }
+    }
+
+    @Test
     void usesSameErrorEnvelopeForMvcSecurityAndRequestFirewall() throws Exception {
         assertError(get("/api/home?workspaceId=not-public"), 400, "INVALID_HOME_VIEW");
         assertError(get("/api/me/session"), 401, "UNAUTHENTICATED");
@@ -1136,6 +1163,8 @@ class WebStationMysqlIT {
             assertThat(register("ManagementClosedSignup", password, csrf(null)).statusCode()).isEqualTo(403);
 
             String old = loggedInCookie(member.username(), password);
+            assertThat(successData(api("GET", "/api/home", old, null, null)).path("network").path("lanOrigins"))
+                    .isEqualTo(json.valueToTree(List.of("http://nas.example.test", "https://lan.example.test:8443")));
             assertThat(userStatus(adminCookie, token.token(), member.id(), "DISABLED").statusCode()).isEqualTo(204);
             assertThat(api("GET", "/api/me/session", old, null, null).statusCode()).isEqualTo(401);
             var disabled = csrf(null);

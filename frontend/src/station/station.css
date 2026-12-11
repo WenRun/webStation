@@ -19,7 +19,6 @@ button { font: inherit; }
 .station-brand img { flex: 0 0 auto; }
 .station-brand span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .station-actions { display: flex; align-items: center; gap: clamp(10px, 3vw, 18px); flex: 0 0 auto; }
-.account-entry { max-width: clamp(52px, 21vw, 140px); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .network-label { color: #46536a; font-size: 0.875rem; }
 .outline-link, .status-panel button { display: inline-flex; min-height: 40px; align-items: center; padding: 6px 14px; border: 1px solid var(--border); border-radius: 9px; background: #fff; color: inherit; text-decoration: none; }
 .outline-link:hover, .status-panel button:hover { border-color: #8794a8; }
