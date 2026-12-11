@@ -24,7 +24,7 @@ export function announceSessionChange(refreshCurrent = true) {
   channel?.postMessage('session-changed')
 }
 
-export function useSessionRead<T>(load: (signal: AbortSignal) => Promise<T>) {
+export function useSessionRead<T>(load: (signal: AbortSignal) => Promise<T>, onInvalidate?: () => void) {
   const value = shallowRef<T>()
   const error = shallowRef<unknown>()
   const pending = ref(true)
@@ -53,8 +53,9 @@ export function useSessionRead<T>(load: (signal: AbortSignal) => Promise<T>) {
 
   onMounted(refresh)
   onUnmounted(clear)
-  watch(revision, refresh, { flush: 'sync' })
-  watch(hidden, clear, { flush: 'sync' })
+  // 调用方可在会话重验前丢弃关联输入；常规分页或重试不属于换会话。
+  watch(revision, () => { onInvalidate?.(); void refresh() }, { flush: 'sync' })
+  watch(hidden, () => { onInvalidate?.(); clear() }, { flush: 'sync' })
   return { value, error, pending, refresh, clear }
 }
 

@@ -9,17 +9,22 @@ import wenrun.webStation.account.UserMapper;
 import wenrun.webStation.account.UserRow;
 import wenrun.webStation.bootstrap.DatabaseMigration;
 import wenrun.webStation.bootstrap.FirstAdminInitializer;
+import wenrun.webStation.card.CardService;
 import wenrun.webStation.workspace.WorkspaceMapper;
 import wenrun.webStation.workspace.WorkspaceRow;
 import java.io.IOException;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -110,6 +115,11 @@ class WebStationMysqlIT {
         assertThat(Flyway.configure().dataSource(dataSource).target("3").load().migrate().migrationsExecuted).isEqualTo(1);
         jdbc.update("INSERT INTO user_profiles (id, user_id, email) VALUES (?, ?, 'legacy@example.test')", UUID.randomUUID().toString(), userId);
         assertThat(get("/readyz").statusCode()).isEqualTo(503);
+        assertThat(Flyway.configure().dataSource(dataSource).target("4").load().migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(get("/readyz").statusCode()).isEqualTo(503);
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'card_instances'
+                """, Long.class)).isZero();
         assertThat(DatabaseMigration.migrate(dataSource).migrationsExecuted).isEqualTo(1);
         assertThat(DatabaseMigration.migrate(dataSource).migrationsExecuted).isZero();
         assertThat(jdbc.queryForObject("SELECT username FROM users WHERE id = ?", String.class, userId))
@@ -136,7 +146,7 @@ class WebStationMysqlIT {
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.TABLES
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'flyway_schema_history' AND TABLE_COMMENT <> ''
-                """, Long.class)).isEqualTo(8L);
+                """, Long.class)).isEqualTo(9L);
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.COLUMNS
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'flyway_schema_history' AND COLUMN_COMMENT = ''
@@ -144,7 +154,7 @@ class WebStationMysqlIT {
         assertThat(jdbc.queryForList("""
                 SELECT COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'flyway_schema_history' AND CONSTRAINT_NAME = 'PRIMARY'
-                """, String.class)).containsExactly("id", "id", "id", "id", "id", "id", "id", "id");
+                """, String.class)).containsExactly("id", "id", "id", "id", "id", "id", "id", "id", "id");
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()
                 """, Long.class)).isZero();
@@ -206,7 +216,7 @@ class WebStationMysqlIT {
 
     @Test
     void servesOnlyKnownSpaRoutesAndFingerprintedResources() throws Exception {
-        for (String path : new String[] { "/", "/help", "/privacy", "/login", "/register", "/workspace", "/workspace/account", "/workspace/admin" }) {
+        for (String path : new String[] { "/", "/help", "/privacy", "/login", "/register", "/workspace", "/workspace/account", "/workspace/cards", "/workspace/admin" }) {
             var response = get(path);
             assertThat(response.statusCode()).isEqualTo(200);
             assertThat(response.headers().firstValue("cache-control")).contains("no-cache");
@@ -562,6 +572,260 @@ class WebStationMysqlIT {
     }
 
     @Test
+    void sharesTemplatesButScopesSearchDetailsAndAllWritesToTheOwner() throws Exception {
+        var a = cardOwner("CardOwnerA");
+        var b = cardOwner("CardOwnerB");
+        var templates = successData(api("GET", "/api/me/plugins", a.cookie(), null, null));
+        assertThat(templates).isEqualTo(successData(api("GET", "/api/me/plugins", b.cookie(), null, null)));
+        assertThat(templates.size()).isOne();
+        assertThat(templates.get(0).path("type").stringValue()).isEqualTo("link");
+        assertThat(templates.get(0).path("defaultStyle").stringValue()).isEqualTo("light");
+        assertThat(templates.get(0).path("defaultSize").path("w").asInt()).isEqualTo(6);
+
+        String lan = "http://nas.home.test:8080/相册?q=a%20b#本地";
+        var first = createLink(a, 0, "  家庭相册%_😀  ", null, Map.of("lanUrl", " " + lan + " ", "wanUrl", "https://example.test/photos"));
+        var second = createLink(a, 1, "家庭相册普通", "dark", Map.of("wanUrl", "https://example.test/two"));
+        var other = createLink(b, 0, "家庭相册%_乙", "soft", Map.of("wanUrl", "https://other.test/"));
+        String firstId = first.path("id").stringValue();
+        String secondId = second.path("id").stringValue();
+        String otherId = other.path("id").stringValue();
+        assertThat(first.path("title").stringValue()).isEqualTo("家庭相册%_😀");
+        assertThat(first.path("style").stringValue()).isEqualTo("light");
+        assertThat(first.path("isPublic").asBoolean()).isFalse();
+        assertThat(first.path("configVersion").asInt()).isOne();
+        assertThat(first.path("config").path("lanUrl").stringValue()).isEqualTo(lan);
+
+        String search = "/api/me/cards?type=link&q=" + URLEncoder.encode("家庭相册%_", StandardCharsets.UTF_8);
+        var aResult = api("GET", search, a.cookie(), null, null);
+        var aList = successData(aResult);
+        assertThat(aResult.headers().firstValue("Cache-Control")).contains("no-store");
+        assertThat(aList.path("viewer").path("username").stringValue()).isEqualTo("CardOwnerA");
+        assertThat(aList.path("revision").asLong()).isEqualTo(2);
+        assertThat(aList.path("items").size()).isOne();
+        assertThat(aList.path("items").get(0).path("id").stringValue()).isEqualTo(firstId);
+        assertThat(aResult.body()).doesNotContain(lan, "lanUrl", "wanUrl", "workspaceId", secondId, otherId);
+        var bList = successData(api("GET", search, b.cookie(), null, null));
+        assertThat(bList.path("items").size()).isOne();
+        assertThat(bList.path("items").get(0).path("id").stringValue()).isEqualTo(otherId);
+
+        String firstPath = "/api/me/cards/" + firstId;
+        assertThat(successData(api("GET", firstPath, a.cookie(), null, null)).path("card")).isEqualTo(first);
+        assertError(api("GET", firstPath, b.cookie(), null, null), 404, "CARD_NOT_FOUND");
+        assertError(api("PATCH", firstPath, b.cookie(), b.token(), "{\"baseRevision\":0,\"title\":\"Not mine\"}"), 404, "CARD_NOT_FOUND");
+        assertError(api("DELETE", firstPath + "?baseRevision=0", b.cookie(), b.token(), null), 404, "CARD_NOT_FOUND");
+        assertError(api("GET", "/api/me/cards/" + UUID.randomUUID(), a.cookie(), null, null), 404, "CARD_NOT_FOUND");
+
+        var changed = successData(api("PATCH", firstPath, a.cookie(), a.token(), "{\"baseRevision\":2,\"title\":\"已改名\",\"style\":\"soft\"}"));
+        assertThat(changed.path("revision").asLong()).isEqualTo(3);
+        assertThat(changed.path("card").path("config")).isEqualTo(first.path("config"));
+        assertThat(changed.path("card").path("style").stringValue()).isEqualTo("soft");
+        var replaced = successData(api("PATCH", firstPath, a.cookie(), a.token(),
+                "{\"baseRevision\":3,\"config\":{\"wanUrl\":\"https://example.test/new\"}}"));
+        assertThat(replaced.path("revision").asLong()).isEqualTo(4);
+        assertThat(replaced.path("card").path("config").has("lanUrl")).isFalse();
+        assertThat(successData(api("GET", firstPath, a.cookie(), null, null)).path("card")).isEqualTo(replaced.path("card"));
+        assertThat(successData(api("GET", "/api/me/cards/" + secondId, a.cookie(), null, null)).path("card")).isEqualTo(second);
+
+        for (String cookie : new String[] { null, a.cookie(), b.cookie() }) {
+            var home = api("GET", "/api/home", cookie, null, null);
+            assertThat(successData(home).path("cards").size()).isZero();
+            assertThat(home.body()).doesNotContain(firstId, secondId, otherId, lan);
+        }
+        assertError(api("DELETE", firstPath + "?baseRevision=3", a.cookie(), a.token(), null), 409, "REVISION_CONFLICT");
+        var deleted = api("DELETE", firstPath + "?baseRevision=4", a.cookie(), a.token(), null);
+        assertThat(deleted.statusCode()).isEqualTo(204);
+        assertThat(deleted.body()).isEmpty();
+        assertError(api("GET", firstPath, a.cookie(), null, null), 404, "CARD_NOT_FOUND");
+        var remaining = successData(api("GET", "/api/me/cards", a.cookie(), null, null));
+        assertThat(remaining.path("revision").asLong()).isEqualTo(5);
+        assertThat(remaining.path("items").size()).isOne();
+        assertThat(remaining.path("items").get(0).path("id").stringValue()).isEqualTo(secondId);
+    }
+
+    @Test
+    void rejectsUnsafeLinksUnexpectedFieldsAndBadRevisionsWithoutWriting() throws Exception {
+        var owner = cardOwner("CardInputProbe");
+        String path = "/api/me/cards";
+        String valid = linkRequest(0, "有效名称", null, Map.of("wanUrl", "https://example.test/"));
+        assertError(get(path), 401, "UNAUTHENTICATED");
+        assertError(get("/api/me/plugins"), 401, "UNAUTHENTICATED");
+        assertError(api("POST", path, owner.cookie(), null, valid), 403, "FORBIDDEN");
+        assertError(api("GET", path + "?page=41", owner.cookie(), null, null), 400, "INVALID_REQUEST");
+        assertError(api("GET", path + "?type=weather", owner.cookie(), null, null), 400, "UNSUPPORTED_CARD_TYPE");
+        for (String url : new String[] { "", "//example.test", "file:///tmp/data", "javascript:void(0)", "http:///no-host",
+                "https://@example.test/", "http://user:password@example.test/", "http://example.test:99999/", "http://example.test:/",
+                "https://example.test/a b", "https://example.test/%zz", "https://example.test/" + "a".repeat(2048) }) {
+            var bad = api("POST", path, owner.cookie(), owner.token(), linkRequest(0, "有效名称", null, Map.of("wanUrl", url)));
+            assertError(bad, 400, "INVALID_CARD_URL");
+            assertThat(bad.body()).doesNotContain("password@example.test");
+        }
+        assertError(api("POST", path, owner.cookie(), owner.token(), linkRequest(0, "有效名称", null, Map.of())), 400, "INVALID_CARD_URL");
+        assertError(api("POST", path, owner.cookie(), owner.token(), linkRequest(0, "有效名称", null,
+                Map.of("wanUrl", "https://example.test/", "icon", "remote"))), 400, "INVALID_CARD_CONFIG");
+        assertError(api("POST", path, owner.cookie(), owner.token(), linkRequest(0, "有效名称", "custom-css",
+                Map.of("wanUrl", "https://example.test/"))), 400, "INVALID_CARD_STYLE");
+        assertError(api("POST", path, owner.cookie(), owner.token(), linkRequest(0, "😀".repeat(65), null,
+                Map.of("wanUrl", "https://example.test/"))), 400, "INVALID_CARD_TITLE");
+        for (String field : new String[] { "isPublic", "workspaceId", "userId", "configVersion" }) {
+            var injected = json.readTree(valid).asObject().put(field, true);
+            assertError(api("POST", path, owner.cookie(), owner.token(), json.writeValueAsString(injected)), 400, "INVALID_REQUEST");
+        }
+        for (String malformedRevision : new String[] { "0.0", "\"0\"", "null", "-1", "9223372036854775808" }) {
+            String bad = valid.replace("\"baseRevision\":0", "\"baseRevision\":" + malformedRevision);
+            assertError(api("POST", path, owner.cookie(), owner.token(), bad), 400, "INVALID_REQUEST");
+        }
+        assertError(api("POST", path, owner.cookie(), owner.token(), valid + " ".repeat(65_536)), 413, "REQUEST_TOO_LARGE");
+        var initial = successData(api("GET", path, owner.cookie(), null, null));
+        assertThat(initial.path("revision").asLong()).isZero();
+        assertThat(initial.path("items").size()).isZero();
+
+        String prefix = "https://example.test/";
+        String longest = prefix + "a".repeat(2048 - prefix.length());
+        assertThat(longest.length()).isEqualTo(2048);
+        var card = createLink(owner, 0, "😀".repeat(64), null, Map.of("lanUrl", longest, "wanUrl", longest));
+        assertThat(card.path("title").stringValue()).isEqualTo("😀".repeat(64));
+        assertThat(card.path("config").path("wanUrl").stringValue()).isEqualTo(longest);
+        String cardPath = path + "/" + card.path("id").stringValue();
+        assertError(api("PATCH", cardPath, owner.cookie(), owner.token(), "{\"baseRevision\":1,\"type\":\"memo\"}"), 400, "INVALID_REQUEST");
+        assertError(api("PATCH", cardPath, owner.cookie(), owner.token(), "{\"baseRevision\":1,\"isPublic\":true}"), 400, "INVALID_REQUEST");
+        assertError(api("DELETE", cardPath + "?baseRevision=1", owner.cookie(), null, null), 403, "FORBIDDEN");
+    }
+
+    @Test
+    void competingCardWritesWithTheSameRevisionCannotBothCommit() throws Exception {
+        var owner = cardOwner("CardRaceProbe");
+        var start = new CountDownLatch(1);
+        try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+            var first = workers.submit(() -> { start.await(); return postLink(owner, 0, "First", Map.of("wanUrl", "https://one.test/")); });
+            var second = workers.submit(() -> { start.await(); return postLink(owner, 0, "Second", Map.of("wanUrl", "https://two.test/")); });
+            start.countDown();
+            var left = first.get(10, TimeUnit.SECONDS);
+            var right = second.get(10, TimeUnit.SECONDS);
+            assertThat(new int[] { left.statusCode(), right.statusCode() }).containsExactlyInAnyOrder(201, 409);
+            assertError(left.statusCode() == 409 ? left : right, 409, "REVISION_CONFLICT");
+        }
+        var result = successData(api("GET", "/api/me/cards", owner.cookie(), null, null));
+        assertThat(result.path("revision").asLong()).isOne();
+        assertThat(result.path("items").size()).isOne();
+    }
+
+    @Test
+    void rollsBackNewCardIfWorkspaceRevisionCannotBeWritten() throws Exception {
+        var owner = cardOwner("CardRollbackProbe");
+        var jdbc = new JdbcTemplate(dataSource);
+        // 注入只影响该工作区的修订号写入错误，验证插入发生后不会留下半次保存。
+        jdbc.execute("""
+                CREATE TRIGGER reject_card_fixture_revision BEFORE UPDATE ON workspaces FOR EACH ROW
+                BEGIN
+                    IF OLD.id = '%s' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'test revision failure'; END IF;
+                END
+                """.formatted(owner.account().workspaceId()));
+        try {
+            var failed = postLink(owner, 0, "Rollback", Map.of("wanUrl", "https://rollback.test/"));
+            assertError(failed, 503, "DATABASE_UNAVAILABLE");
+            assertThat(failed.body()).doesNotContain("test revision failure");
+            var unchanged = successData(api("GET", "/api/me/cards", owner.cookie(), null, null));
+            assertThat(unchanged.path("items").size()).isZero();
+            assertThat(unchanged.path("revision").asLong()).isZero();
+        } finally {
+            jdbc.execute("DROP TRIGGER reject_card_fixture_revision");
+        }
+    }
+
+    @Test
+    void enforcesCountAndUtf8DataQuotasIndependentlyAndCanFreeSpace() throws Exception {
+        var many = cardOwner("CardCountProbe");
+        var rows = new ArrayList<CardService.Card>();
+        var smallConfig = json.createObjectNode().put("wanUrl", "https://example.test/");
+        for (int i = 0; i < 999; i++) rows.add(fixtureCard("批量 " + i, smallConfig));
+        seedCards(many, rows);
+        createLink(many, 0, "第 1000 张", null, Map.of("wanUrl", "https://example.test/"));
+        assertError(postLink(many, 1, "第 1001 张", Map.of("wanUrl", "https://example.test/")), 409, "CARD_COUNT_LIMIT");
+        var middle = successData(api("GET", "/api/me/cards?type=link&page=20", many.cookie(), null, null));
+        var last = successData(api("GET", "/api/me/cards?type=link&page=40", many.cookie(), null, null));
+        assertThat(middle.path("items").size()).isEqualTo(25);
+        assertThat(middle.path("hasMore").asBoolean()).isTrue();
+        assertThat(last.path("items").size()).isEqualTo(25);
+        assertThat(last.path("hasMore").asBoolean()).isFalse();
+        assertThat(last.path("revision").asLong()).isOne();
+
+        var large = cardOwner("CardBytesProbe");
+        var small = fixtureCard("小卡", smallConfig);
+        String prefix = "https://example.test/";
+        String url = prefix + "😀".repeat(2048 - prefix.length());
+        var longConfig = json.createObjectNode().put("lanUrl", url).put("wanUrl", url);
+        long limit = 2L * 1024 * 1024;
+        long used = json.writeValueAsBytes(small).length;
+        var big = fixtureCard("大卡", longConfig);
+        int bigBytes = json.writeValueAsBytes(big).length;
+        rows.clear();
+        rows.add(small);
+        rows.add(big);
+        used += bigBytes;
+        while (used + bigBytes <= limit) {
+            rows.add(fixtureCard(big.title(), longConfig));
+            used += bigBytes;
+        }
+        // 用末尾的一张较短实例把剩余容量压到不足扩展小卡，保留真实 JSON 和实际 UTF-8 计量。
+        if (limit - used >= bigBytes - json.writeValueAsBytes(small).length) {
+            rows.add(fixtureCard("补足", json.createObjectNode().put("wanUrl", prefix + "x".repeat(1024))));
+        }
+        seedCards(large, rows);
+        var over = postLink(large, 0, "大卡", Map.of("lanUrl", url, "wanUrl", url));
+        assertError(over, 409, "CARD_DATA_LIMIT");
+        var grow = api("PATCH", "/api/me/cards/" + small.id(), large.cookie(), large.token(),
+                json.writeValueAsString(Map.of("baseRevision", 0, "config", longConfig)));
+        assertError(grow, 409, "CARD_DATA_LIMIT");
+        var unchanged = successData(api("GET", "/api/me/cards/" + small.id(), large.cookie(), null, null));
+        assertThat(unchanged.path("revision").asLong()).isZero();
+        assertThat(unchanged.path("card").path("config")).isEqualTo(smallConfig);
+        assertThat(api("DELETE", "/api/me/cards/" + big.id() + "?baseRevision=0", large.cookie(), large.token(), null).statusCode()).isEqualTo(204);
+        createLink(large, 1, "大卡", null, Map.of("lanUrl", url, "wanUrl", url));
+    }
+
+    private CardOwner cardOwner(String username) throws Exception {
+        String password = "a disposable test password";
+        var account = createMember(username, "ACTIVE", password);
+        var csrf = csrf(loggedInCookie(username, password));
+        return new CardOwner(account, csrf.cookie(), csrf.token());
+    }
+
+    private JsonNode createLink(CardOwner owner, long revision, String title, String style, Map<String, String> config) throws Exception {
+        var response = api("POST", "/api/me/cards", owner.cookie(), owner.token(), linkRequest(revision, title, style, config));
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(201);
+        var snapshot = successData(response);
+        assertThat(snapshot.path("revision").asLong()).isEqualTo(revision + 1);
+        return snapshot.path("card");
+    }
+
+    private HttpResponse<String> postLink(CardOwner owner, long revision, String title, Map<String, String> config) throws Exception {
+        return api("POST", "/api/me/cards", owner.cookie(), owner.token(), linkRequest(revision, title, null, config));
+    }
+
+    private String linkRequest(long revision, String title, String style, Map<String, String> config) {
+        var body = json.createObjectNode().put("baseRevision", revision).put("type", "link").put("title", title);
+        if (style != null) body.put("style", style);
+        var configNode = body.putObject("config");
+        config.forEach(configNode::put);
+        return json.writeValueAsString(body);
+    }
+
+    private CardService.Card fixtureCard(String title, JsonNode config) {
+        return new CardService.Card(UUID.randomUUID().toString(), "link", 1, title, "light", false, config);
+    }
+
+    private void seedCards(CardOwner owner, List<CardService.Card> fixtures) {
+        var values = fixtures.stream().map(card -> new Object[] { card.id(), owner.account().workspaceId(), card.title(),
+                json.writeValueAsString(card.config()), json.writeValueAsBytes(card).length }).toList();
+        new JdbcTemplate(dataSource).batchUpdate("""
+                INSERT INTO card_instances (id, workspace_id, type, config_version, title, style, config, data_bytes)
+                VALUES (?, ?, 'link', 1, ?, 'light', ?, ?)
+                """, values);
+    }
+
+    private record CardOwner(AccountFixture account, String cookie, String token) {}
+
+    @Test
     void packagesMapperMigrationAndVueAssetsTogether() throws IOException {
         try (var jar = new ZipFile("target/webstation.jar")) {
             assertThat(jar.getEntry("BOOT-INF/classes/wenrun/webStation/WebStationApplication.class")).isNotNull();
@@ -569,10 +833,12 @@ class WebStationMysqlIT {
             assertThat(jar.getEntry("BOOT-INF/classes/application-dev.yml")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/application-prod.yml")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/mapper/SiteMapper.xml")).isNotNull();
+            assertThat(jar.getEntry("BOOT-INF/classes/mapper/CardMapper.xml")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V1__platform_baseline.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V2__standardize_table_definitions.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V3__add_user_profiles.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V4__add_admin_audit.sql")).isNotNull();
+            assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V5__add_card_instances.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/static/index.html")).isNotNull();
         }
     }

@@ -13,9 +13,13 @@ final class JsonRequest {
     private JsonRequest() {}
 
     static JsonNode read(HttpServletRequest request, JsonMapper json, String... allowed) throws IOException {
+        return read(request, json, MAX_BYTES, allowed);
+    }
+
+    static JsonNode read(HttpServletRequest request, JsonMapper json, int maxBytes, String... allowed) throws IOException {
         // 即使没有 Content-Length 也限制读取，拒绝不在接口约定内的字段。
-        byte[] bytes = request.getInputStream().readNBytes(MAX_BYTES + 1);
-        if (bytes.length > MAX_BYTES) {
+        byte[] bytes = request.getInputStream().readNBytes(maxBytes + 1);
+        if (bytes.length > maxBytes) {
             throw new RequestFailure(HttpStatus.PAYLOAD_TOO_LARGE, "REQUEST_TOO_LARGE", "请求内容过大。");
         }
         JsonNode body;

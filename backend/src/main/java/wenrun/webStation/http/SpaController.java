@@ -13,8 +13,8 @@ import org.springframework.web.bind.annotation.RestController;
 class SpaController {
     private final Resource index = new ClassPathResource("static/index.html");
 
-    /** 已知页面路径才回退到 SPA 壳；API 与静态资源仍保留各自的状态和内容类型。 */
-    @GetMapping(value = {"/", "/help", "/privacy", "/login", "/register", "/workspace", "/workspace/account", "/workspace/admin"},
+    /** 数据管理等已知页面路径只返回 SPA 壳；个人资料权限由 API 校验，未知路径不回退。 */
+    @GetMapping(value = {"/", "/help", "/privacy", "/login", "/register", "/workspace", "/workspace/account", "/workspace/cards", "/workspace/admin"},
             produces = MediaType.TEXT_HTML_VALUE)
     ResponseEntity<Resource> page() {
         if (!index.exists()) {

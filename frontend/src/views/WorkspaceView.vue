@@ -28,8 +28,9 @@ const { signingOut, signOutFailed, signOut } = useSignOut(async () => {
       <p v-if="pending" role="status">正在验证会话…</p>
       <template v-else-if="viewer">
         <p>已登录为 {{ viewer.username }}。</p>
-        <p>布局编辑和数据管理将在后续阶段开放。</p>
+        <p>可先维护个人卡片；布局编辑和首页展示将在后续阶段开放。</p>
         <p v-if="signOutFailed" role="alert">暂时无法确认退出，请重试。</p>
+        <RouterLink class="outline-link" to="/workspace/cards">数据管理</RouterLink>
         <RouterLink class="outline-link" to="/workspace/account">账号设置</RouterLink>
         <RouterLink v-if="viewer.canManageSite" class="outline-link" to="/workspace/admin">站点管理</RouterLink>
         <RouterLink class="outline-link" to="/">返回首页</RouterLink>

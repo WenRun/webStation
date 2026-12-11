@@ -2,13 +2,13 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | 1.10 · 统一响应与异常处理规范 |
+| 文档版本 | 1.11 · 内置组件注册与个人卡片 |
 | 更新日期 | 2026-12-11 |
 | 需求基线 | [PRD v0.18 · 账号头像与导航菜单](requirements.md) |
 | 交互参照 | [导航首页](prototypes/index.html) · [账号设置](prototypes/account.html) · [布局配置](prototypes/layout.html) · [管理员组件库](prototypes/components.html) |
-| 文档边界 | 本文定义实现方案、开发顺序和验收方法。当前实现范围为 P1.1 与 PLAT-01 至 PLAT-03；其余接口与数据表为规划，容量数字是待验证的初始预算。 |
+| 文档边界 | 本文定义实现方案、开发顺序和验收方法。当前实现范围为 P1.1 与 PLAT-01 至 PLAT-04；除明确标注已经接通的能力外，其余接口与数据表为规划，容量数字不是上线 SLA。 |
 
-**当前代码**：已接通登录退出、会话授权、自助注册、改密和私有联系方式，以及 `/workspace/admin` 的注册开关、账号管理、会话撤销、内网入口与审计。`GET /api/home` 区分访客和当前用户，不传管理数据。头像、卡片、布局和内外网择址尚未开放。数据库要求 Flyway **V4**。启动方式见 [README](../README.md)，镜像部署及隔离库测试见 [部署说明](../deploy/README.md)。
+**当前代码**：已接通登录退出、会话授权、自助注册、改密和私有联系方式，以及 `/workspace/admin` 的注册开关、账号管理、会话撤销、内网入口与审计。`/workspace/cards` 支持内置 `link` 模板和本人卡片管理。`GET /api/home` 区分访客和当前用户，不返回未放置卡片。头像、放置布局、内外网择址、访客发布和模板管理尚未开放。数据库要求 Flyway **V5**。启动方式见 [README](../README.md)，镜像部署及隔离库测试见 [部署说明](../deploy/README.md)。
 
 ## 1. 技术选型与开发边界
 
@@ -146,7 +146,7 @@ webStation/
 | 平台 | 所有权、发布权、事务、限额、网格、组件库、导入导出、图片访问、错误兜底。插件不自行读写账号、会话或其他工作区。 |
 | 可选实时数据 | 仅需要的类型提供运行时数据服务。通过同源 API 在首屏之后取数，可设置超时、限流和缓存；外部失败只影响该类卡片。 |
 
-后端接口示意（职责约定，不是已发布 SDK）：
+后端目标契约（`definition` 和 `normalize` 已实现，`publicFields` 随 PLAT-07 接入；不是面向第三方的 SDK）：
 
 ```java
 interface CardPlugin {
@@ -159,6 +159,8 @@ interface CardPlugin {
 `normalize` 拒绝类型不符和不允许的字段；实际保存时用后端规范化结果。`publicFields` 必须重新构造白名单对象，不能复制完整配置再删几个字段；平台先验证有权发布且已保存，再调用它。前端 View 和 Java 类型定义在 CI 校验 `type` 一致；默认值以 API 的生效目录为准，不在 Vue 维护一套会发生漂移的生产默认值。组件加载失败时只隔离该卡片，不在首页添加通用占位区，不删除原数据；后台可提示组件不可用。
 
 各卡片类型从 `configVersion: 1` 起步，首版只校验本版本支持的配置，不提供历史格式转换接口；不支持的版本在导入预检时拒绝。保留版本号供正式上线后按实际变更演进。升级不能物理移除已有数据依赖的插件代码；管理员「下架」只变更目录状态。
+
+**PLAT-04 的接入方式**：后端新增实现 `CardPlugin` 的 Spring Bean，提供不可变模板元数据和规范化函数；`CardPluginRegistry` 拒绝重复 `type`。前端在 `src/cards/registry.ts` 用相同 `type` 分别注册展示和编辑的异步入口。模板的样式与尺寸默认值由 `GET /api/me/plugins` 提供，表单不自行设定一套默认值。当前只注册 `link`，展示模块只在后台预览中使用，不预加载到首页。管理员覆盖、目录上下架与公开投影不在本项交付内。
 
 ### 5.2 管理员组件库和上下架语义
 
@@ -185,6 +187,8 @@ interface CardPlugin {
 | `memo` | `8×2` / `6×2` | 纯文本，保留换行，不执行 HTML。保存失败不覆盖原正文，当前页可重试；发布前提示访客可读全文。 |
 | `weather` | `8×2` / `6×2` | 城市必填，每张卡独立配置 `C/F`；不读取设备位置、不要求用户提供服务密钥。按规范化站点/城市标识取数，公共卡只公开该卡城市与天气。无数据即显示「暂无天气数据」。 |
 
+PLAT-04 的最小 `link` 仅接受 `lanUrl`、`wanUrl`；两项至少其一有效，空白或 `null` 规范化为省略。地址必须有主机且不含凭据，允许路径、查询和片段，不访问目标。备注、图标和按地址搜索在第二阶段完成；表单中的样式预览不生成跳转入口。
+
 天气服务由运营方选用符合使用条款的供应方。后端只访问预配置供应方地址，不允许卡片配置传入 API URL；同名城市通过供应方位置标识区分，城市无法解析时保留文字并显示无数据，不使用别的地点的数据。首屏只返回需要展示的配置；之后按卡片 ID 批量取得有权访问的天气。草稿里新增或修改了城市时，预览显示草稿中的城市与无数据状态，不用旧 ID 的已保存城市数据。按供应方 + 位置 ID 合并并发请求，缓存单位统一为摄氏度，显示时转换。建议新鲜期从 10–15 分钟起步；Redis 未启用或故障时使用有界进程缓存和限时取数，失败就显示无数据，不阻断首页。
 
 ## 6. 数据结构与事务
@@ -193,13 +197,13 @@ interface CardPlugin {
 
 项目维护的表必须写中文表注释和字段 `COMMENT`，统一用单列 `id` 作主键，不定义数据库外键。保留支持查询和去重的普通索引、唯一索引和 `CHECK` 约束；记录是否存在、跨工作区归属和关联数据清理由服务在同一事务内保证。Flyway 自管的 `flyway_schema_history` 不适用此约定。
 
-当前 V2 在保留 V1 校验和的前提下升级账号、工作区、站点设置/外观和两张会话表。已执行 V1 的环境必须在启动更新后的应用前先执行迁移。操作说明见 [Flyway 指南](flyway.md)。
+V2 在保留 V1 校验和的前提下升级账号、工作区、站点和会话表；V3 到 V5 分别新增本人资料、审计和卡片实例。旧开发库须先执行迁移到 V5，再启动更新后的应用。操作说明见 [Flyway 指南](flyway.md)。
 
 | 表 | 主要字段和约束 |
 | --- | --- |
 | `users` / `user_profiles` | `users` 含原用户名、规范化用户名唯一索引、密码哈希、角色、启停状态和 `session_epoch`；`user_profiles` 用独立 `id` 作主键，`user_id` 唯一，保存邮箱、手机号和可空的 `avatar_asset_id`。联系方式仅本人资料接口读取，头像引用仅给本人。 |
 | `workspaces` | `id`、`owner_user_id UNIQUE`、`revision`。普通注册时同事务创建；不通过请求参数指定归属。 |
-| `card_instances` | `id`、`workspace_id`、`type`、`config_version`、`title`、`style`、`is_public DEFAULT FALSE`、`config JSON`；保证 `(workspace_id, id)` 唯一。 |
+| `card_instances` | `id`、`workspace_id`、`type`、`config_version`、`title`、`style`、`is_public DEFAULT FALSE`、`config JSON`。使用全局唯一的 `id`，访问时同时约束 `workspace_id`；有配额计量与创建时间字段。 |
 | `layout_items` | `id` 主键，`(workspace_id, card_id)` 唯一；`x/y/w/h` 整数；写入时在工作区事务内校验卡片存在且属于同一工作区，按 `(workspace_id, y, x, card_id)` 索引读取。发布后也不另存一份个人坐标。 |
 | `plugin_catalog` | `id` 主键，`type` 唯一；保存 `listed`、名称/说明/默认样式/宽高覆盖值、修改时间。插件代码版本和最小尺寸由注册表提供，不由库表覆盖。 |
 | `site_settings` | 单记录：注册开关、内网入口、唯一 `publishing_workspace_id`。数据库只存管理员指定展示工作区的引用，不接受访客输入为数据源。 |
@@ -217,6 +221,8 @@ interface CardPlugin {
 - **普通 CRUD**：业务表使用 `BaseMapper` 和 Lambda Wrapper；私有实体的查询、更新、删除在 SQL 条件中显式带服务端解析的 `workspace_id`（个人资料按 `user_id`），不能在私有接口用裸 `selectById`、`updateById` 或 `deleteById` 代替归属检查。权限不依赖全局多租户拦截器。已有 UUID 主键由应用生成并用 `IdType.INPUT` 映射，不改用框架自动生成的数字 ID；`layout_items` 的组合业务键操作用自定义 Mapper。
 - **复杂查询和批量写入**：`/api/home` 的已保存布局联结、访客可见范围、`FOR SHARE` / `FOR UPDATE`、布局批量替换用明确的 Mapper SQL。首页在同一只读快照内批量取卡片、布局和外观，不逐卡查库；访客响应仍按字段白名单构造，不直接序列化持久化实体。数据管理按工作区过滤后有界分页，支持类型、名称和允许搜索的地址/城市字段；首版用参数绑定的 MySQL `LIMIT/OFFSET`，不额外引入分页拦截器。查询值使用参数绑定，排序使用服务端白名单，禁止拼接用户输入为 SQL。
 - **映射与缓存**：插件 `config JSON` 使用统一的 JSON `TypeHandler`；用 `BaseMapper` 读写时启用对应结果映射，自定义查询用 `resultMap` 显式声明。按 MySQL 原生 JSON 列验证往返读写。不启用 Mapper 二级缓存，权限判断、首页与公开撤回以数据库为准。
+
+已实现的 `card_instances`（V5）独立于布局表，按工作区及工作区内类型建立分页索引。`CardConfigTypeHandler` 将 Jackson 树绑定到 MySQL JSON；资料详情用 MyBatis-Plus 自动结果映射，列表只查摘要，不加载私有地址。`data_bytes` 保存规范化实例（含 `id`、类型及版本、名称、样式、公开标记和配置）的紧凑 UTF-8 JSON 字节数，不按数据库 JSON 文本格式计算。分页使用创建时间及 `id` 排序，名称在本人工作区做参数化的字面量包含匹配。
 
 ### 6.3 写操作边界
 
@@ -245,8 +251,10 @@ API 同源，默认 JSON；登录会话由 Cookie 提供，写接口带 CSRF 令
 | `POST /api/auth/register` | 自助注册：只接收 `username`、`password`、`confirmPassword`；受站点开关和限流保护，创建普通账号和个人工作区，成功返回 `201`、不自动登录。 |
 | `GET/PATCH /api/me/profile` | 当前只读写本人的 `email`、`phone`，省略字段不变，`null` 或空白文本清空。返回用户名和可空 `avatarUrl`；`avatarAssetId` 的写入在 PLAT-08 接入。 |
 | `POST /api/me/password` | `currentPassword`、`newPassword`、`confirmPassword`；核验当前密码后同步更新密码哈希和会话代数，`204` 为本设备换发会话，其他设备旧会话失效。 |
-| `GET /api/me/plugins` | 登录用户获取已上架模板与生效默认值。已下架实例仍可凭自身数据取得编辑需要的类型字段/约束，不从新增目录判断能否展示。 |
-| `GET/POST /api/me/cards`、`PATCH/DELETE /api/me/cards/{id}` | 个人卡片检索、新增未放置、更新、删除；`isPublic` 仅指定展示工作区的发布管理员可写。写请求携带 `baseRevision`（DELETE 用查询参数）。 |
+| `GET /api/me/plugins` | 登录用户读取内置模板与默认值；PLAT-04 仅返回 `link`。PLAT-10 再接入管理员覆盖和上下架；新增目录与已有实例编辑权限分开。 |
+| `GET /api/me/cards` | 本人的卡片摘要；使用 `q`（名称）、`type`（可选）、`page`（默认 1、固定每页 25）；返回 `viewer`、`revision`、`items`、`page`、`size`、`hasMore`。不返回地址。 |
+| `GET /api/me/cards/{id}` | 本人编辑时读取 `{ revision, card }`；`card` 包含 `id`、`type`、`configVersion`、`title`、`style`、`isPublic` 和规范化 `config`。 |
+| `POST /api/me/cards`、`PATCH/DELETE /api/me/cards/{id}` | 新增私有未放置卡片、更新、删除。写请求携带 `baseRevision`（DELETE 用查询参数）。PLAT-04 拒绝写入 `isPublic`；发布管理员权限在 PLAT-07 接入。 |
 | `GET/PUT /api/me/layout` | 获取已保存布局和其卡片，或按 `baseRevision` 整体保存；成功返回新修订号和新卡 ID 映射。 |
 | `GET/PUT /api/me/appearance` | 本人读取生效设定；普通账号写个人覆盖，管理员的默认值写入管理员站点接口。 |
 | `POST /api/me/uploads`、`GET /api/assets/{id}` | 按用途上传受限图片并由本人读取；头像使用独立用途 `avatar`。仅可公开的资源走 `GET /api/public/assets/{id}`，访问时核验当前公开关联。 |
@@ -256,6 +264,10 @@ API 同源，默认 JSON；登录会话由 Cookie 提供，写接口带 CSRF 令
 | `GET/PATCH /api/admin/site` | 当前仅管理员可读写 `registrationOpen` 和 `lanOrigins`。部分更新，两项可在同一事务内保存。内网入口处理为协议、主机和端口，拒绝路径、查询参数、片段或凭据；站点外观另在 PLAT-09 接入。 |
 | `GET /api/admin/plugins`、`PATCH /api/admin/plugins/{type}`、`PUT /api/admin/plugins/{type}/listing` | 列出所有内置插件；修改允许的默认值；上下架和审计，不允许改代码标识或版本。 |
 | `GET /api/admin/users`、`PUT /api/admin/users/{id}/status`、`POST /api/admin/users/{id}/revoke-sessions`、`GET /api/admin/audit` | 仅管理员。账号以 `q` 包含匹配用户名；列表使用 `page`/`size`，返回 `items`、`page`、`size`、`hasMore`。状态写入 `ACTIVE`/`DISABLED`，启停与撤销使用会话代数使旧会话失效。账号列表不含头像、联系方式及工作区内容；审计只含操作者、动作、对象、结果、时间和追踪号。 |
+
+**PLAT-04 个人卡片写入约定**：新增时提交 `type`、`title`、`config` 和 `baseRevision`，可省略 `style` 以使用模板默认值。更新只接受 `title`、`style`、`config` 与 `baseRevision`，至少修改一项；省略保留，提交 `config` 时整体替换。新增返回 `201`，更新返回 `200`，二者的 `data` 均为 `{ revision, card }`；删除返回无正文的 `204`。未登录为 `401`，他人或不存在的卡片 ID 同为 `404`，旧修订号为 `409 REVISION_CONFLICT`。请求体上限仅在卡片写接口放宽至 64 KiB，以容纳两个最大地址及 JSON 转义。
+
+读列表和详情时，内容与修订号使用同一数据库快照。写入从会话取工作区，锁定仍有效的账号后再锁本人工作区；校验修订号、卡片归属和配额后，将实例变更与修订号递增一并提交。此阶段无布局位置，因此卡片都标为「未放置」，不进入 `GET /api/home`。后续布局、导入和删除关联位置须沿用同一工作区锁和修订号。
 
 ### 7.1 公开首页响应示例
 
@@ -391,7 +403,7 @@ API 同源，默认 JSON；登录会话由 Cookie 提供，写接口带 CSRF 令
 
 | 对象 | 建议基线 |
 | --- | --- |
-| 工作区 | 1,000 张卡片（含未放置）；最大行数 2,400；单账户卡片规范化 JSON 合计 2 MiB。限制网格的整数计算和请求大小，拒绝而非静默截断。 |
+| 工作区 | 1,000 张卡片（含未放置）；最大行数 2,400；单账户卡片规范化 JSON 合计 2 MiB。PLAT-04 已按工作区检查卡片数和 UTF-8 字节数；网格整数约束在 PLAT-05 接入。超限拒绝而非静默截断。 |
 | 字段 | 卡名 64 字、可选链接备注 200 字、单个链接 2,048 字符、便签 1,000 字、天气城市 64 字；前后端以同一字符计数口径校验。 |
 | 图片资源 | 每套图库 8 张，可从单张上传 2 MiB 起步，并独立限制像素和总媒体量。头像和 Logo 各单张 512 KiB，卡片图标单张 256 KiB，账户可导出卡片图标合计 4 MiB；为缩略图、暂存和并行解码设单独限制。 |
 | 导入 | 个人 JSON 文件 16 MiB、已校验预检单保留约 15 分钟；书签数量和一次追加量独立限制。测试最大合法导出可成功导入，校正 Base64 膨胀和请求体上限。 |

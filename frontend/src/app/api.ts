@@ -50,6 +50,38 @@ export interface ResultPage<T> {
   hasMore: boolean
 }
 
+export interface CardTemplate {
+  type: string
+  releaseVersion: string
+  configVersion: number
+  name: string
+  description: string
+  icon: string
+  styles: { id: string; label: string }[]
+  defaultStyle: string
+  defaultSize: { w: number; h: number }
+  minSize: { w: number; h: number }
+}
+
+export interface CardDraft {
+  title: string
+  style: string
+  config: Record<string, unknown>
+}
+
+export interface CardSummary {
+  id: string
+  type: string
+  title: string
+  style: string
+}
+
+export type CardPage = ResultPage<CardSummary> & { viewer: SessionViewer; revision: number }
+export interface CardSnapshot {
+  revision: number
+  card: CardSummary & CardDraft & { configVersion: number; isPublic: boolean }
+}
+
 interface HomePayload {
   appearance: {
     name: string
@@ -129,7 +161,7 @@ export const loadManagedAccounts = (q: string, page: number, signal?: AbortSigna
 export const loadAdminAudit = (page: number, signal?: AbortSignal) =>
   load<ResultPage<AdminAuditItem>>(`/api/admin/audit?${new URLSearchParams({ page: String(page) })}`, signal)
 
-async function writeWithCsrf(path: string, method: 'POST' | 'PATCH' | 'PUT', data: object | undefined,
+async function writeWithCsrf(path: string, method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', data: object | undefined,
                            signal?: AbortSignal, expectedUsername?: string) {
   // 令牌绑定当前服务器会话，不在登录、退出或换号后复用。
   const { token, viewer } = await load<{ token: string; viewer?: SessionViewer }>('/api/auth/csrf', signal)
@@ -177,4 +209,23 @@ export const changeManagedAccountStatus = (username: string, id: string, status:
 
 export const revokeManagedAccountSessions = (username: string, id: string, signal?: AbortSignal) =>
   writeWithCsrf(`/api/admin/users/${encodeURIComponent(id)}/revoke-sessions`, 'POST', undefined, signal, username)
+    .then(response => expectStatus(response, 204))
+
+export const loadCardTemplates = (signal?: AbortSignal) => load<CardTemplate[]>('/api/me/plugins', signal)
+
+export const loadCards = (q: string, type: string, page: number, signal?: AbortSignal) =>
+  load<CardPage>(`/api/me/cards?${new URLSearchParams({ q, type, page: String(page) })}`, signal)
+
+const cardPath = (id: string) => `/api/me/cards/${encodeURIComponent(id)}`
+export const loadCard = (id: string, signal?: AbortSignal) => load<CardSnapshot>(cardPath(id), signal)
+
+export const createCard = (username: string, type: string, baseRevision: number, draft: CardDraft, signal?: AbortSignal) =>
+  writeWithCsrf('/api/me/cards', 'POST', { ...draft, type, baseRevision }, signal, username)
+    .then(response => { expectStatus(response, 201); return jsonBody<CardSnapshot>(response) })
+
+export const saveCard = (username: string, id: string, baseRevision: number, draft: Partial<CardDraft>, signal?: AbortSignal) =>
+  writeWithCsrf(cardPath(id), 'PATCH', { ...draft, baseRevision }, signal, username).then(jsonBody<CardSnapshot>)
+
+export const deleteCard = (username: string, id: string, baseRevision: number, signal?: AbortSignal) =>
+  writeWithCsrf(`${cardPath(id)}?baseRevision=${baseRevision}`, 'DELETE', undefined, signal, username)
     .then(response => expectStatus(response, 204))

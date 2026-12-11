@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  ApiError, changeManagedAccountStatus, changePassword, loadAdminAudit, loadHome, loadManagedAccounts, loadProfile,
+  ApiError, changeManagedAccountStatus, changePassword, createCard, deleteCard, loadAdminAudit, loadCard, loadCards,
+  loadCardTemplates, loadHome, loadManagedAccounts, loadProfile, saveCard,
   loadPublicSite, loadSession, login, logout, register, revokeManagedAccountSessions, saveAdminSite, saveProfile,
 } from './api'
 
@@ -9,6 +10,60 @@ const json = (data: unknown, status = 200) => new Response(JSON.stringify({
 }), {
   status,
   headers: { 'content-type': 'application/json' },
+})
+
+describe('personal card requests', () => {
+  const draft = { title: '链接示例', style: 'dark', config: { wanUrl: 'https://example.test/' } }
+
+  it('loads a filtered private page and a card detail separately', async () => {
+    const page = { items: [], page: 2, size: 25, hasMore: true, revision: 12, viewer: { username: 'Fixture' } }
+    const detail = { revision: 12, card: { ...draft, id: 'fixture-id', type: 'link', configVersion: 1, isPublic: false } }
+    const fetchMock = vi.fn().mockResolvedValueOnce(json([{ type: 'link' }]))
+      .mockResolvedValueOnce(json(page)).mockResolvedValueOnce(json(detail))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await loadCardTemplates()).toEqual([{ type: 'link' }])
+    expect(await loadCards('label_%', 'link', 2)).toEqual(page)
+    expect(await loadCard('fixture-id')).toEqual(detail)
+    expect(fetchMock).toHaveBeenNthCalledWith(1, '/api/me/plugins', expect.objectContaining({ cache: 'no-store' }))
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/me/cards?q=label_%25&type=link&page=2', expect.objectContaining({ cache: 'no-store' }))
+    expect(fetchMock).toHaveBeenNthCalledWith(3, '/api/me/cards/fixture-id', expect.objectContaining({ cache: 'no-store' }))
+  })
+
+  it('uses the original revision and current CSRF token for creation and deletion', async () => {
+    const token = () => json({ token: 'fixture-token', viewer: { username: 'Fixture' } })
+    const fetchMock = vi.fn().mockResolvedValueOnce(token()).mockResolvedValueOnce(json({ revision: 13 }, 201))
+      .mockResolvedValueOnce(token()).mockResolvedValueOnce(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetchMock)
+    expect((await createCard('Fixture', 'link', 12, draft)).revision).toBe(13)
+    await deleteCard('Fixture', 'fixture-id', 13)
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/me/cards', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ ...draft, type: 'link', baseRevision: 12 }),
+      headers: expect.objectContaining({ 'X-CSRF-TOKEN': 'fixture-token' }),
+    }))
+    expect(fetchMock).toHaveBeenNthCalledWith(4, '/api/me/cards/fixture-id?baseRevision=13', expect.objectContaining({
+      method: 'DELETE', body: undefined, headers: expect.objectContaining({ 'X-CSRF-TOKEN': 'fixture-token' }),
+    }))
+  })
+
+  it('surfaces a revision conflict and does not retry the write', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(json({ token: 'fixture-token', viewer: { username: 'Fixture' } }))
+      .mockResolvedValueOnce(new Response('{"code":"REVISION_CONFLICT","requestId":"conflict-fixture"}', {
+        status: 409, headers: { 'content-type': 'application/json' },
+      }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(saveCard('Fixture', 'fixture-id', 12, draft)).rejects.toMatchObject({ status: 409, code: 'REVISION_CONFLICT' })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/me/cards/fixture-id', expect.objectContaining({
+      method: 'PATCH', body: JSON.stringify({ ...draft, baseRevision: 12 }),
+    }))
+  })
+
+  it('never sends the card draft after the current session changes identity', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(json({ token: 'other-token', viewer: { username: 'Other' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(createCard('Fixture', 'link', 0, draft)).rejects.toMatchObject({ status: 401, code: 'SESSION_CHANGED' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('site administration requests', () => {

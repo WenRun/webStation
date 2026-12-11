@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="wenrun.webStation.card.CardMapper">
+    <select id="findPage" resultType="wenrun.webStation.card.CardService$Summary">
+        SELECT id, type, title, style FROM card_instances WHERE workspace_id = #{workspaceId}
+        <if test="type != null">AND type = #{type}</if>
+        <!-- 在单个工作区的有界数据内做字面量匹配，不把 % 和 _ 解释为通配符。 -->
+        <if test="query != ''">AND LOCATE(#{query}, title) &gt; 0</if>
+        ORDER BY created_at DESC, id DESC LIMIT #{limit} OFFSET #{offset}
+    </select>
+    <select id="measureUsage" resultType="wenrun.webStation.card.CardMapper$Usage">
+        SELECT COUNT(*) AS cardCount, COALESCE(SUM(data_bytes), 0) AS dataBytes
+        FROM card_instances WHERE workspace_id = #{workspaceId}
+    </select>
+    <update id="updateDetails">
+        UPDATE card_instances
+        SET title = #{title}, style = #{style}, config = #{config,typeHandler=wenrun.webStation.card.CardConfigTypeHandler},
+            data_bytes = #{dataBytes}
+        WHERE id = #{id} AND workspace_id = #{workspaceId}
+    </update>
+</mapper>

@@ -1,0 +1,46 @@
+package wenrun.webStation.card;
+
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableName;
+import tools.jackson.databind.JsonNode;
+
+@TableName(value = "card_instances", autoResultMap = true)
+public class CardRow {
+    @TableId(type = IdType.INPUT)
+    private String id;
+    private String workspaceId;
+    private String type;
+    private int configVersion;
+    private String title;
+    private String style;
+    private boolean isPublic;
+    @TableField(typeHandler = CardConfigTypeHandler.class)
+    private JsonNode config;
+    private int dataBytes;
+
+    public CardRow() {}
+
+    CardRow(String workspaceId, CardService.Card card, int dataBytes) {
+        this.id = card.id();
+        this.workspaceId = workspaceId;
+        this.type = card.type();
+        this.configVersion = card.configVersion();
+        this.title = card.title();
+        this.style = card.style();
+        this.isPublic = card.isPublic();
+        this.config = card.config();
+        this.dataBytes = dataBytes;
+    }
+
+    public String getId() { return id; }
+    public String getWorkspaceId() { return workspaceId; }
+    public String getType() { return type; }
+    public int getConfigVersion() { return configVersion; }
+    public String getTitle() { return title; }
+    public String getStyle() { return style; }
+    public boolean getIsPublic() { return isPublic; }
+    public JsonNode getConfig() { return config; }
+    public int getDataBytes() { return dataBytes; }
+}
