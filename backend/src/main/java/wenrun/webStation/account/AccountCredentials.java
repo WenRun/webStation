@@ -40,6 +40,12 @@ public final class AccountCredentials {
         return new Argon2PasswordEncoder(16, 32, 1, 19 * 1024, 2);
     }
 
+    public static boolean hasValidPasswordLength(String password) {
+        if (password == null) return false;
+        int length = password.codePointCount(0, password.length());
+        return length >= 15 && length <= 128;
+    }
+
     public record Username(String display, String key) {
     }
 }

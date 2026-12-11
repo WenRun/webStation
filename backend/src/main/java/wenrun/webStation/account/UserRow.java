@@ -20,12 +20,20 @@ public class UserRow {
     }
 
     public static UserRow firstAdministrator(String id, String username, String usernameKey, String passwordHash) {
+        return activeAccount(id, username, usernameKey, passwordHash, "ADMIN");
+    }
+
+    public static UserRow member(String id, String username, String usernameKey, String passwordHash) {
+        return activeAccount(id, username, usernameKey, passwordHash, "MEMBER");
+    }
+
+    private static UserRow activeAccount(String id, String username, String usernameKey, String passwordHash, String role) {
         UserRow row = new UserRow();
         row.id = id;
         row.username = username;
         row.usernameKey = usernameKey;
         row.passwordHash = passwordHash;
-        row.role = "ADMIN";
+        row.role = role;
         row.status = "ACTIVE";
         return row;
     }

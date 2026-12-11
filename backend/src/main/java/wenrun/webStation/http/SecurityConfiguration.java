@@ -24,7 +24,7 @@ import tools.jackson.databind.json.JsonMapper;
 public class SecurityConfiguration {
     // 只向访客开放列出的只读入口，新加接口不默认对外暴露。
     private static final String[] PUBLIC_READ_ROUTES = {
-            "/", "/help", "/privacy", "/login", "/workspace", "/favicon.svg", "/assets/**",
+            "/", "/help", "/privacy", "/login", "/register", "/workspace", "/workspace/account", "/favicon.svg", "/assets/**",
             "/api/home", "/api/site/public", "/api/auth/csrf", "/livez", "/readyz"
     };
     private static final String CSP = "default-src 'self'; script-src 'self'; style-src 'self'; "
@@ -50,7 +50,7 @@ public class SecurityConfiguration {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, PUBLIC_READ_ROUTES).permitAll()
                         .requestMatchers(HttpMethod.HEAD, PUBLIC_READ_ROUTES).permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/logout").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/logout", "/api/auth/register").permitAll()
                         .requestMatchers("/api/admin", "/api/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/me", "/api/me/**").authenticated()
                         .anyRequest().denyAll())

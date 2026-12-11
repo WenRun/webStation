@@ -30,6 +30,7 @@ const { signingOut, signOutFailed, signOut } = useSignOut(async () => {
         <p>已登录为 {{ viewer.username }}。</p>
         <p>布局编辑和数据管理将在后续阶段开放。</p>
         <p v-if="signOutFailed" role="alert">暂时无法确认退出，请重试。</p>
+        <RouterLink class="outline-link" to="/workspace/account">账号设置</RouterLink>
         <RouterLink class="outline-link" to="/">返回首页</RouterLink>
       </template>
       <template v-else-if="error && !(error instanceof ApiError && error.status === 401)">

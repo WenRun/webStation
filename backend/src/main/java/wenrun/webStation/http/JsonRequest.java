@@ -1,0 +1,48 @@
+package wenrun.webStation.http;
+
+import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
+import org.springframework.http.HttpStatus;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+final class JsonRequest {
+    private static final int MAX_BYTES = 4096;
+
+    private JsonRequest() {}
+
+    static JsonNode read(HttpServletRequest request, JsonMapper json, String... allowed) throws IOException {
+        // 即使没有 Content-Length 也限制读取，拒绝不在接口约定内的字段。
+        byte[] bytes = request.getInputStream().readNBytes(MAX_BYTES + 1);
+        if (bytes.length > MAX_BYTES) {
+            throw new RequestFailure(HttpStatus.PAYLOAD_TOO_LARGE, "REQUEST_TOO_LARGE", "请求内容过大。");
+        }
+        JsonNode body;
+        try {
+            body = json.readTree(bytes);
+        } catch (JacksonException malformed) {
+            throw invalidRequest();
+        }
+        if (body == null || !body.isObject() || body.size() == 0) throw invalidRequest();
+        int recognized = 0;
+        for (String key : allowed) if (body.has(key)) recognized++;
+        if (recognized != body.size()) throw invalidRequest();
+        return body;
+    }
+
+    static String requiredText(JsonNode body, String key) {
+        JsonNode value = body.path(key);
+        if (!value.isString()) throw invalidRequest();
+        return value.stringValue();
+    }
+
+    static String nullableText(JsonNode body, String key) {
+        JsonNode value = body.path(key);
+        return value.isMissingNode() || value.isNull() ? null : requiredText(body, key);
+    }
+
+    private static RequestFailure invalidRequest() {
+        return new RequestFailure(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "请求内容格式不正确。");
+    }
+}

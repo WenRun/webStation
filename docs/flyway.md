@@ -1,6 +1,6 @@
 # webStation 的 Flyway 数据库迁移指南
 
-适用范围：当前应用使用的 MySQL 8.4 和 Flyway V1/V2。本文介绍空库初始化、版本升级和故障排查；不涉及原型数据或旧布局导入。
+适用范围：当前应用使用的 MySQL 8.4 和 Flyway V1–V3。本文介绍空库初始化、版本升级和故障排查；不涉及原型数据或旧布局导入。
 
 > **本项目在发布步骤中显式执行 `migrate`，Web 服务启动时不自动改表。** 第一次准备环境时，先建库和授权，再执行迁移，然后初始化首个管理员，最后启动服务。
 
@@ -58,16 +58,17 @@ return Flyway.configure()
 
 ### 2.3 当前库结构从哪里来？
 
-初始脚本是 [V1__platform_baseline.sql](../backend/src/main/resources/db/migration/V1__platform_baseline.sql)，之后执行 [V2__standardize_table_definitions.sql](../backend/src/main/resources/db/migration/V2__standardize_table_definitions.sql)。V2 不修改 V1 文件，在已有表上补齐中文表和字段注释，统一使用单列 `id` 主键，去掉数据库外键。关联一致性由应用事务负责。
+初始脚本是 [V1__platform_baseline.sql](../backend/src/main/resources/db/migration/V1__platform_baseline.sql)，之后执行 [V2__standardize_table_definitions.sql](../backend/src/main/resources/db/migration/V2__standardize_table_definitions.sql) 和 [V3__add_user_profiles.sql](../backend/src/main/resources/db/migration/V3__add_user_profiles.sql)。V2 在已有表上补齐中文表和字段注释，统一使用单列 `id` 主键，去掉数据库外键。V3 新建本人资料表，不改已有账号或会话。关联一致性由应用事务负责，已发布的迁移文件不改写。
 
 | 对象 | 用途 |
 | --- | --- |
 | `users`、`workspaces` | 账号和工作区基础表，包含规范化用户名唯一约束、工作区所属账号等约束。 |
 | `site_settings`、`site_appearance` | 站点设置和外观，并插入站点单例记录、默认站名 `webStation`；此时还未指定管理员展示工作区。 |
 | `SPRING_SESSION`、`SPRING_SESSION_ATTRIBUTES` | 两表均使用自增 `id`，保留 Spring Session JDBC 使用的内部标识与唯一索引。应用删除会话或清理过期记录时一并删除属性，不依赖外键级联。 |
+| `user_profiles` | V3 新增；单列 `id` 主键、`user_id` 唯一、邮箱与手机号可空。只保存本人联系资料，不参与登录或找回密码。 |
 | `flyway_schema_history` | 由 Flyway 自己管理，不套用项目的 `id` 主键和注释规范。 |
 
-**V1 不创建管理员或默认口令。** `admin init <username>` 是另一条本地命令：从交互终端读取口令，在业务事务里创建管理员、创建其工作区并指定展示来源。应用启动后可用此账号在 `/login` 登录；PLAT-01 不新增数据库迁移，也不要求重新初始化已有账号。
+**V1 不创建管理员或默认口令。** `admin init <username>` 是另一条本地命令：从交互终端读取口令，在业务事务里创建管理员、创建其工作区并指定展示来源。应用启动后可用此账号在 `/login` 登录；升级到 V3 不要求重新初始化已有账号。
 
 ## 3. 如何运行
 
@@ -89,7 +90,7 @@ java -jar backend/target/webstation.jar migrate &&
   java -jar backend/target/webstation.jar
 ```
 
-这里的「建库」指部署者先建立专用 schema 和用户授权，不要期待 V1 创建 MySQL 实例或替你授权。当前空库首次迁移会执行 V1 和 V2，报告 `本次执行 2 项`。已执行 V1 的库仅应用 V2，报告 `本次执行 1 项`；再次执行则是 `0 项`。不用重建库；已初始化过管理员时跳过 `admin init`，迁移成功后直接启动应用。
+这里的「建库」指部署者先建立专用 schema 和用户授权，不要期待 V1 创建 MySQL 实例或替你授权。空库首次迁移会执行 V1–V3，报告 `本次执行 3 项`；已在 V2 的库只执行 V3，报告 `本次执行 1 项`，再执行就是 `0 项`。不用重建库；已初始化过管理员时跳过 `admin init`，迁移成功后直接启动应用。
 
 ### 3.2 Compose 部署
 
@@ -117,15 +118,15 @@ ORDER BY installed_rank;
 | --- | --- |
 | `GET /livez` | 检查应用 HTTP 进程是否存活，不检查 MySQL、表结构或磁盘。 |
 | `GET /readyz` | 检查数据目录存在且可读写，以及数据库迁移和站点数据是否就绪；通过返回 `200` / `UP`，否则返回 `503` / `DOWN`。 |
-| 迁移版本判断 | [SiteMapper.xml](../backend/src/main/resources/mapper/SiteMapper.xml) 按 `installed_rank` 查最新一条记录，只有该条成功才取版本；[PublicSiteService](../backend/src/main/java/wenrun/webStation/site/PublicSiteService.java) 要求它等于 `REQUIRED_SCHEMA = "2"`，同时能读取站点名称。不会跳过最近的失败记录，也不会执行迁移或完整结构校验。 |
+| 迁移版本判断 | [SiteMapper.xml](../backend/src/main/resources/mapper/SiteMapper.xml) 按 `installed_rank` 查最新一条记录，只有该条成功才取版本；[PublicSiteService](../backend/src/main/java/wenrun/webStation/site/PublicSiteService.java) 要求它等于 `REQUIRED_SCHEMA = "3"`，同时能读取站点名称。不会跳过最近的失败记录，也不会执行迁移或完整结构校验。 |
 
 因此，「进程起来了」不表示「可以提供业务流量」。未迁移、连不上 MySQL、最后一条迁移失败、版本不匹配或数据目录不可写，都应优先查 `/readyz` 和部署日志。
 
 ## 5. 以后怎么增加迁移
 
-1. **新增版本文件。** 比如下次需要改变表结构时，新增 `V3__add_example_column.sql`，不要改写已执行的脚本或编辑历史表。新表、新列写清中文注释，主键为 `id`，使用索引和应用事务替代数据库外键。
-2. **同步应用预期。** 提交需要该结构的代码，将 `PublicSiteService.REQUIRED_SCHEMA` 改为此次发布执行后的版本，例如 `"3"`。由于比较的是最新记录的版本，升级后仍使用只支持前一版本的旧 JAR，会被标记为未就绪。
-3. **两条路径都测。** 在隔离 MySQL 测空库执行全套迁移、从上一版本升级并保留原有数据，再执行一次确认无待处理脚本。按新版本更新集成测试的迁移计数和包内脚本断言。现有 [WebStationMysqlIT](../backend/src/test/java/wenrun/webStation/WebStationMysqlIT.java) 覆盖 V1 数据保留、V2 表结构及会话清理、重复迁移、就绪状态和 JAR 资源；执行方式见[隔离 MySQL 测试说明](../deploy/README.md#隔离-mysql-集成测试)。
+1. **新增版本文件。** 比如下次需要改变表结构时，新增 `V4__add_example_column.sql`，不要改写已执行的脚本或编辑历史表。新表、新列写清中文注释，主键为 `id`，使用索引和应用事务替代数据库外键。
+2. **同步应用预期。** 提交需要该结构的代码，将 `PublicSiteService.REQUIRED_SCHEMA` 改为此次发布执行后的版本，例如 `"4"`。由于比较的是最新记录的版本，升级后仍使用只支持前一版本的旧 JAR，会被标记为未就绪。
+3. **两条路径都测。** 在隔离 MySQL 测空库执行全套迁移、从上一版本升级并保留原有数据，再执行一次确认无待处理脚本。按新版本更新集成测试的迁移计数和包内脚本断言。现有 [WebStationMysqlIT](../backend/src/test/java/wenrun/webStation/WebStationMysqlIT.java) 覆盖 V1 到 V3 的数据保留、表结构、会话清理、个人资料读写、重复迁移、就绪状态和 JAR 资源；执行方式见[隔离 MySQL 测试说明](../deploy/README.md#隔离-mysql-集成测试)。
 4. **使用同一发布产物。** 开发、CI 和生产使用同一套迁移文件；不同的是连接目标和权限，不是另写一套生产 SQL。不要为修复已经部署的结构去替换原脚本，优先编写新的修正版本并演练后发布。
 
 ## 6. 常见问题与安全处置

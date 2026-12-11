@@ -47,6 +47,18 @@ class AuthRateLimiterTest {
         limiter.startPasswordCheck();
     }
 
+    @Test
+    void boundsRegistrationsAndPasswordChangesSeparatelyFromLogin() {
+        var limiter = new AuthRateLimiter(new TestClock(), 16, 2, 2, 8, 8, 2);
+        for (int i = 0; i < 10; i++) limiter.checkRegistration("a");
+        assertLimited(() -> limiter.checkRegistration("a"));
+        limiter.checkRegistration("b");
+        limiter.checkPasswordChange("same-user");
+        limiter.checkPasswordChange("same-user");
+        assertLimited(() -> limiter.checkPasswordChange("same-user"));
+        limiter.checkLogin("a", "same-user");
+    }
+
     private static void assertLimited(Runnable action) {
         assertThatThrownBy(action::run).isInstanceOfSatisfying(RequestFailure.class, failure -> {
             assertThat(failure.status()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);

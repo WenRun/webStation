@@ -6,6 +6,8 @@ import org.apache.ibatis.annotations.Param;
 @Mapper
 public interface SiteMapper {
     String selectPublicSiteName();
+    Boolean selectRegistrationOpen();
+    Boolean lockRegistrationOpen();
     Integer lockSettings();
     int assignPublishingWorkspace(@Param("workspaceId") String workspaceId);
     String selectSchemaVersion();

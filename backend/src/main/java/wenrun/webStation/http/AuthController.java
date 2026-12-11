@@ -1,6 +1,8 @@
 package wenrun.webStation.http;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.servlet.http.HttpServletRequest;
+import wenrun.webStation.account.AccountLifecycleService;
 import wenrun.webStation.account.AuthRateLimiter;
 import wenrun.webStation.account.LoginService;
 import wenrun.webStation.account.SessionIdentity;
@@ -14,37 +16,44 @@ import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 @RestController
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 class AuthController {
-    private static final int MAX_LOGIN_BODY_BYTES = 4096;
     private final LoginService login;
+    private final AccountLifecycleService accounts;
     private final AuthRateLimiter limits;
     private final JsonMapper json;
 
-    AuthController(LoginService login, AuthRateLimiter limits, JsonMapper json) {
+    AuthController(LoginService login, AccountLifecycleService accounts, AuthRateLimiter limits, JsonMapper json) {
         this.login = login;
+        this.accounts = accounts;
         this.limits = limits;
         this.json = json;
     }
 
     @GetMapping("/api/auth/csrf")
-    CsrfResponse csrf(HttpServletRequest request) {
+    CsrfResponse csrf(HttpServletRequest request, @AuthenticationPrincipal SessionIdentity identity) {
         limits.checkCsrf(request.getRemoteAddr());
         var exposed = (CsrfToken) request.getAttribute(CsrfToken.class.getName());
-        return new CsrfResponse(exposed.getToken());
+        return new CsrfResponse(exposed.getToken(), identity == null ? null : identity.viewer());
+    }
+
+    @PostMapping(value = "/api/auth/register", consumes = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<Void> register(HttpServletRequest request) throws IOException {
+        var body = JsonRequest.read(request, json, "username", "password", "confirmPassword");
+        accounts.register(JsonRequest.requiredText(body, "username"), JsonRequest.requiredText(body, "password"),
+                JsonRequest.requiredText(body, "confirmPassword"), request.getRemoteAddr());
+        return ResponseEntity.status(HttpStatus.CREATED).build();
     }
 
     @PostMapping(value = "/api/auth/login", consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<Void> login(HttpServletRequest request) throws IOException {
-        JsonNode body = parseCredentials(request);
+        var body = JsonRequest.read(request, json, "username", "password");
         // 未配置可信代理时只能使用 TCP 对端地址，不信任客户端转发头。
-        SessionIdentity identity = login.authenticate(body.get("username").stringValue(),
-                body.get("password").stringValue(), request.getRemoteAddr());
+        SessionIdentity identity = login.authenticate(JsonRequest.requiredText(body, "username"),
+                JsonRequest.requiredText(body, "password"), request.getRemoteAddr());
         SessionAccessFilter.startSession(request, identity);
         return ResponseEntity.noContent().build();
     }
@@ -60,26 +69,6 @@ class AuthController {
         return identity.viewer();
     }
 
-    private JsonNode parseCredentials(HttpServletRequest request) throws IOException {
-        // 限制读入字节数，包括没有 Content-Length 的请求。
-        byte[] bytes = request.getInputStream().readNBytes(MAX_LOGIN_BODY_BYTES + 1);
-        if (bytes.length > MAX_LOGIN_BODY_BYTES) {
-            throw new RequestFailure(HttpStatus.PAYLOAD_TOO_LARGE, "REQUEST_TOO_LARGE", "登录请求过大。");
-        }
-        JsonNode root;
-        try {
-            root = json.readTree(bytes);
-        } catch (JacksonException malformed) {
-            throw invalidRequest();
-        }
-        if (root == null || !root.isObject() || root.size() != 2
-                || !root.path("username").isString() || !root.path("password").isString()) throw invalidRequest();
-        return root;
-    }
-
-    private RequestFailure invalidRequest() {
-        return new RequestFailure(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "登录请求格式不正确。");
-    }
-
-    record CsrfResponse(String token) {}
+    // 前端保存私有编辑时，用同一会话签发的令牌与展示身份防止跨标签换号串写。
+    record CsrfResponse(String token, @JsonInclude(JsonInclude.Include.NON_NULL) SessionIdentity.Viewer viewer) {}
 }

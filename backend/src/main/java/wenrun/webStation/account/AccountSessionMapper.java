@@ -14,4 +14,8 @@ public interface AccountSessionMapper {
             WHERE u.id = #{userId} AND u.status = 'ACTIVE' AND u.session_epoch = #{epoch}
             """)
     SessionIdentity findActiveIdentity(@Param("userId") String userId, @Param("epoch") long epoch);
+
+    // 在修改个人资料的事务中与账号停用、改密等写入串行化。
+    @Select("SELECT id FROM users WHERE id = #{userId} AND status = 'ACTIVE' AND session_epoch = #{epoch} FOR UPDATE")
+    String lockActiveAccount(@Param("userId") String userId, @Param("epoch") long epoch);
 }

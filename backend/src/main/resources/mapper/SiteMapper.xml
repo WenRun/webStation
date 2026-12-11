@@ -4,6 +4,13 @@
     <select id="selectPublicSiteName" resultType="string">
         SELECT display_name FROM site_appearance WHERE id = 1
     </select>
+    <select id="selectRegistrationOpen" resultType="boolean">
+        SELECT registration_open FROM site_settings WHERE id = 1
+    </select>
+    <!-- 共享锁让注册事务与关闭注册的写操作串行化，不阻塞其他注册的读取。 -->
+    <select id="lockRegistrationOpen" resultType="boolean">
+        SELECT registration_open FROM site_settings WHERE id = 1 FOR SHARE
+    </select>
     <!-- 加锁读保持到初始化事务提交，确保首个管理员只创建一次。 -->
     <select id="lockSettings" resultType="int">
         SELECT id FROM site_settings WHERE id = 1 FOR UPDATE

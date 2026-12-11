@@ -32,8 +32,7 @@ public class LoginService {
             throw badCredentials();
         }
         limits.checkLogin(address, key);
-        int length = password.codePointCount(0, password.length());
-        if (length < 15 || length > 128) throw badCredentials();
+        if (!AccountCredentials.hasValidPasswordLength(password)) throw badCredentials();
 
         UserRow user = users.selectOne(Wrappers.<UserRow>lambdaQuery().eq(UserRow::getUsernameKey, key));
         // 未知账号也做一次哈希校验，停用与错误凭据统一拒绝。

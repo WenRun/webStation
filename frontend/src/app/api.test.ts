@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, loadHome, loadPublicSite, loadSession, login, logout } from './api'
+import { ApiError, changePassword, loadHome, loadProfile, loadPublicSite, loadSession, login, logout, register, saveProfile } from './api'
 
 const json = (body: unknown) => new Response(JSON.stringify(body), {
   headers: { 'content-type': 'application/json' },
@@ -47,6 +47,59 @@ describe('session requests', () => {
       .mockResolvedValueOnce(new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } }))
     vi.stubGlobal('fetch', fetchMock)
     await expect(login('StationOwner', 'a disposable test password')).rejects.toBeInstanceOf(ApiError)
+  })
+})
+
+describe('registration and private account settings', () => {
+  it('sends only username and both password fields when registering', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(json({ token: 'signup-token' }))
+      .mockResolvedValueOnce(new Response(null, { status: 201 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const password = '  test account password  '
+    await register('Fixture', password, password)
+
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/auth/register', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ username: 'Fixture', password, confirmPassword: password }),
+      headers: expect.objectContaining({ 'X-CSRF-TOKEN': 'signup-token' }),
+    }))
+  })
+
+  it('reads the current profile without carrying any client-selected account ID', async () => {
+    const profile = { username: 'Fixture', email: null, phone: null, avatarUrl: null }
+    const fetchMock = vi.fn().mockResolvedValueOnce(json(profile))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await loadProfile()).toEqual(profile)
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/me/profile', expect.objectContaining({ cache: 'no-store' }))
+  })
+
+  it('sends contact clears in a PATCH paired to the current authenticated viewer', async () => {
+    const profile = { username: 'Fixture', email: null, phone: '', avatarUrl: null }
+    const fetchMock = vi.fn().mockResolvedValueOnce(json({ token: 'profile-token', viewer: { username: 'Fixture' } }))
+      .mockResolvedValueOnce(json(profile))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await saveProfile('Fixture', null, '')).toEqual(profile)
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/me/profile', expect.objectContaining({
+      method: 'PATCH', body: JSON.stringify({ email: null, phone: '' }),
+      headers: expect.objectContaining({ 'X-CSRF-TOKEN': 'profile-token' }),
+    }))
+  })
+
+  it('does not send stale private input after switching accounts in another tab', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(json({ token: 'other-token', viewer: { username: 'Other' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(changePassword('Fixture', 'old fixture password', 'new fixture password', 'new fixture password'))
+      .rejects.toMatchObject({ status: 401, code: 'SESSION_CHANGED' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('uses only the API error code to distinguish a closed registration', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(json({ token: 'signup-token' }))
+      .mockResolvedValueOnce(new Response('{"code":"REGISTRATION_CLOSED"}', {
+        status: 403, headers: { 'content-type': 'application/json' },
+      }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(register('Fixture', 'fixture test password', 'fixture test password'))
+      .rejects.toMatchObject({ status: 403, code: 'REGISTRATION_CLOSED' })
   })
 })
 

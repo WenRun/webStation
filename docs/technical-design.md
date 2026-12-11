@@ -2,13 +2,13 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | 1.7 · 登录与会话入口 |
+| 文档版本 | 1.8 · 自助注册、改密与本人资料 |
 | 更新日期 | 2026-12-11 |
 | 需求基线 | [PRD v0.18 · 账号头像与导航菜单](requirements.md) |
 | 交互参照 | [导航首页](prototypes/index.html) · [账号设置](prototypes/account.html) · [布局配置](prototypes/layout.html) · [管理员组件库](prototypes/components.html) |
-| 文档边界 | 本文定义实现方案、开发顺序和验收方法。当前实现范围为 P1.1 及 P1.2 的 PLAT-01；其余接口与数据表为规划，容量数字是待验证的初始预算。 |
+| 文档边界 | 本文定义实现方案、开发顺序和验收方法。当前实现范围为 P1.1、PLAT-01 和 PLAT-02；其余接口与数据表为规划，容量数字是待验证的初始预算。 |
 
-**当前代码**：在 P1.1 应用骨架上接通了已有账号登录、退出、服务端会话和授权边界；`GET /api/home` 区分访客与当前用户，个人入口 `/workspace` 通过会话接口校验身份。卡片和网格尚未开放，注册和改密仍待实现；`registrationAvailable` 暂为 `false`，不变更正式版默认开放注册的需求。数据库仍使用 V1/V2。启动方式见 [README](../README.md)，镜像部署及隔离库测试见 [部署说明](../deploy/README.md)。
+**当前代码**：已接通登录、退出和会话授权，以及账号自助注册、改密与私有联系方式；`GET /api/home` 区分访客和当前用户，`/workspace/account` 只显示本人资料。`registrationAvailable` 从站点注册开关取得，管理界面留给 PLAT-03；头像、卡片和网格尚未开放。数据库要求 Flyway **V3**。启动方式见 [README](../README.md)，镜像部署及隔离库测试见 [部署说明](../deploy/README.md)。
 
 ## 1. 技术选型与开发边界
 
@@ -239,11 +239,12 @@ API 同源，默认 JSON；登录会话由 Cookie 提供，写接口带 CSRF 令
 | --- | --- |
 | `GET /api/home` | 所有人。已登录返回自己的已保存视图，否则返回公开视图；`?view=public` 强制公开视图，不接收工作区选择参数。 |
 | `GET /api/site/public` | 所有人。用于登录、注册、帮助和隐私页的站点默认标识及注册开关；首页不依赖它。 |
-| `GET /api/auth/csrf` | 获取当前会话的 CSRF token（`{ "token": "…" }`），仅提交表单需要时请求。 |
+| `GET /api/auth/csrf` | 获取当前会话的 CSRF token（`{ "token": "…" }`）；已登录时仅附本人 `viewer.username`，供前端阻止跨标签换号后提交旧表单。仅提交表单需要时请求。 |
 | `POST /api/auth/login`、`POST /api/auth/logout` | 登录使用 `username`、`password` 的 JSON，请求带 CSRF；成功返回 `204` 并新建、销毁会话。退出后前端切回匿名首页。 |
 | `GET /api/me/session` | 校验当前会话，返回最小的本人展示信息（`username`），只在进入后台等私有入口使用；不加在首页首屏请求中。 |
-| `POST /api/auth/register` | 自助注册，由 PLAT-02 接入。 |
-| `GET/PATCH /api/me/profile`、`POST /api/me/password` | 本人资料与改密。资料返回本人的联系方式与可空 `avatarUrl`；更新头像时用本人的待绑定 `avatarAssetId`，省略则保持原样，显式 `null` 清空。 |
+| `POST /api/auth/register` | 自助注册：只接收 `username`、`password`、`confirmPassword`；受站点开关和限流保护，创建普通账号和个人工作区，成功返回 `201`、不自动登录。 |
+| `GET/PATCH /api/me/profile` | 当前只读写本人的 `email`、`phone`，省略字段不变，`null` 或空白文本清空。返回用户名和可空 `avatarUrl`；`avatarAssetId` 的写入在 PLAT-08 接入。 |
+| `POST /api/me/password` | `currentPassword`、`newPassword`、`confirmPassword`；核验当前密码后同步更新密码哈希和会话代数，`204` 为本设备换发会话，其他设备旧会话失效。 |
 | `GET /api/me/plugins` | 登录用户获取已上架模板与生效默认值。已下架实例仍可凭自身数据取得编辑需要的类型字段/约束，不从新增目录判断能否展示。 |
 | `GET/POST /api/me/cards`、`PATCH/DELETE /api/me/cards/{id}` | 个人卡片检索、新增未放置、更新、删除；`isPublic` 仅指定展示工作区的发布管理员可写。写请求携带 `baseRevision`（DELETE 用查询参数）。 |
 | `GET/PUT /api/me/layout` | 获取已保存布局和其卡片，或按 `baseRevision` 整体保存；成功返回新修订号和新卡 ID 映射。 |
@@ -340,7 +341,7 @@ API 同源，默认 JSON；登录会话由 Cookie 提供，写接口带 CSRF 令
 - Spring Security 使用服务端会话，生产 Cookie 为 `HttpOnly`、`Secure`、`SameSite=Lax`，不扩展到整个父域；仅绑定 `127.0.0.1` 的 `dev` 允许本地 HTTP。登录成功销毁旧会话并签发新 ID，JDBC 只保存认证所需的账号 ID 与会话代数，不向前端持久化 Token。所有非安全方法请求（含登录、注册和退出）校验 CSRF，Vue 按需取令牌并通过 `X-CSRF-TOKEN` 发送；登录和退出后丢弃旧令牌。
 - 会话记录登录时的 `session_epoch`。鉴权检查账号启停及代数，不把旧权限长时间缓存在 JVM 或 Redis。停用、恢复或撤销会话推进代数，旧会话不能在恢复时复活；改密验证当前密码并推进代数，当前会话重新签发、其他设备失效。到期记录定期清理。拒绝停用最后一个有效管理员。
 - SPA 退出、切换账号或检测到失效时，清除卡片、草稿、资料、表单和图片预览状态，取消或忽略旧账号仍在途的响应；同源标签页可通过 `BroadcastChannel` 通知退出。浏览器后退恢复或重新打开私有视图时重新校验，不依赖 `no-store` 自动清除内存。会话撤销保证后续请求无权访问，不能召回先前已交付给客户端的内容。
-- 注册/登录入口先限流，再执行密码哈希；同时考虑可信来源 IP 与规范化账号并限制哈希并发。首版在单实例使用有界、可过期的限流状态，不依赖 Redis，也不因 Redis 故障取消限制。账号错误与禁用登录提示保持一致，不把可信代理之外的转发头当真实来源。
+- 注册/登录及改密入口先限流，再执行密码哈希；注册按连接来源和全站使用窗口，登录按来源和规范化账号，改密按账号。三者共享密码哈希并发上限。首版在单实例使用有界、可过期的限流状态，不依赖 Redis；仅使用实际连接来源，不信任未配置代理的转发头。账号错误与禁用登录提示保持一致。
 
 ### 9.2 授权与发布流水线
 

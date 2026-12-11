@@ -104,6 +104,8 @@ class WebStationMysqlIT {
         jdbc.update("INSERT INTO workspaces (id, owner_user_id, revision) VALUES (?, ?, 7)", workspaceId, userId);
         String retainedSessionId = createSessionWithAttribute(sessions, "retained");
 
+        assertThat(Flyway.configure().dataSource(dataSource).target("2").load().migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(get("/readyz").statusCode()).isEqualTo(503);
         assertThat(DatabaseMigration.migrate(dataSource).migrationsExecuted).isEqualTo(1);
         assertThat(DatabaseMigration.migrate(dataSource).migrationsExecuted).isZero();
         assertThat(jdbc.queryForObject("SELECT username FROM users WHERE id = ?", String.class, userId))
@@ -128,7 +130,7 @@ class WebStationMysqlIT {
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.TABLES
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'flyway_schema_history' AND TABLE_COMMENT <> ''
-                """, Long.class)).isEqualTo(6L);
+                """, Long.class)).isEqualTo(7L);
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.COLUMNS
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'flyway_schema_history' AND COLUMN_COMMENT = ''
@@ -136,7 +138,7 @@ class WebStationMysqlIT {
         assertThat(jdbc.queryForList("""
                 SELECT COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'flyway_schema_history' AND CONSTRAINT_NAME = 'PRIMARY'
-                """, String.class)).containsExactly("id", "id", "id", "id", "id", "id");
+                """, String.class)).containsExactly("id", "id", "id", "id", "id", "id", "id");
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()
                 """, Long.class)).isZero();
@@ -177,13 +179,13 @@ class WebStationMysqlIT {
                 .doesNotContain("password", "username", "workspaceId", "lanOrigins");
         assertThat(response.headers().firstValue("cache-control")).contains("no-store");
         assertThat(response.headers().firstValue("set-cookie")).isEmpty();
-        assertThat(get("/api/site/public").body()).contains("\"registrationAvailable\":false");
+        assertThat(get("/api/site/public").body()).contains("\"registrationAvailable\":true");
         assertThat(get("/api/home?workspaceId=not-public").statusCode()).isEqualTo(400);
     }
 
     @Test
     void servesOnlyKnownSpaRoutesAndFingerprintedResources() throws Exception {
-        for (String path : new String[] { "/", "/help", "/privacy", "/login", "/workspace" }) {
+        for (String path : new String[] { "/", "/help", "/privacy", "/login", "/register", "/workspace", "/workspace/account" }) {
             var response = get(path);
             assertThat(response.statusCode()).isEqualTo(200);
             assertThat(response.headers().firstValue("cache-control")).contains("no-cache");
@@ -343,6 +345,178 @@ class WebStationMysqlIT {
     }
 
     @Test
+    void registersOrdinaryAccountsAndCreatesAnIndependentWorkspaceForEach() throws Exception {
+        String password = "  account fixture password  ";
+        var a = register("  SignupAlpha  ", password, csrf(null));
+        var b = register("SignupBeta", password, csrf(null));
+        assertThat(a.statusCode()).isEqualTo(201);
+        assertThat(b.statusCode()).isEqualTo(201);
+        assertThat(sessionCookie(a)).isNull();
+        var jdbc = new JdbcTemplate(dataSource);
+        var account = jdbc.queryForMap("SELECT id, username, role FROM users WHERE username_key = 'signupalpha'");
+        assertThat(account.get("username")).isEqualTo("SignupAlpha");
+        assertThat(account.get("role")).isEqualTo("MEMBER");
+        var ids = jdbc.queryForList("""
+                SELECT w.id FROM workspaces w JOIN users u ON u.id=w.owner_user_id
+                WHERE u.username_key IN ('signupalpha','signupbeta')
+                """, String.class);
+        assertThat(ids).hasSize(2).doesNotHaveDuplicates();
+        String aCookie = loggedInCookie("SIGNUPALPHA", password);
+        String bCookie = loggedInCookie("signupbeta", password);
+        assertThat(viewer(aCookie)).isEqualTo("SignupAlpha");
+        assertThat(viewer(bCookie)).isEqualTo("SignupBeta");
+        assertThat(api("GET", "/api/admin/users", aCookie, null, null).statusCode()).isEqualTo(403);
+        var profile = json.readTree(api("GET", "/api/me/profile", aCookie, null, null).body());
+        assertThat(profile.path("email").isNull()).isTrue();
+        assertThat(profile.path("phone").isNull()).isTrue();
+    }
+
+    @Test
+    void closedRegistrationBlocksNewAccountsButDoesNotBlockLogin() throws Exception {
+        String password = "a disposable test password";
+        createMember("ExistingBeforePause", "ACTIVE", password);
+        var jdbc = new JdbcTemplate(dataSource);
+        jdbc.update("UPDATE site_settings SET registration_open = FALSE WHERE id = 1");
+        try {
+            assertThat(json.readTree(get("/api/site/public").body()).path("registrationAvailable").asBoolean()).isFalse();
+            var response = register("PausedSignup", password, csrf(null));
+            assertThat(response.statusCode()).isEqualTo(403);
+            assertThat(response.body()).contains("REGISTRATION_CLOSED");
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE username_key='pausedsignup'", Long.class)).isZero();
+            assertThat(viewer(loggedInCookie("ExistingBeforePause", password))).isEqualTo("ExistingBeforePause");
+        } finally {
+            jdbc.update("UPDATE site_settings SET registration_open = TRUE WHERE id = 1");
+        }
+    }
+
+    @Test
+    void concurrentCaseVariantsCanCreateOnlyOneSignupAndWorkspace() throws Exception {
+        var first = csrf(null);
+        var second = csrf(null);
+        String password = "a disposable test password";
+        var start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var a = executor.submit(() -> { start.await(); return register("SignupRace", password, first).statusCode(); });
+            var b = executor.submit(() -> { start.await(); return register("signuPrAcE", password, second).statusCode(); });
+            start.countDown();
+            assertThat(java.util.List.of(a.get(10, TimeUnit.SECONDS), b.get(10, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(201, 409);
+        }
+        var jdbc = new JdbcTemplate(dataSource);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE username_key='signuprace'", Long.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM workspaces w JOIN users u ON u.id=w.owner_user_id WHERE u.username_key='signuprace'
+                """, Long.class)).isEqualTo(1);
+    }
+
+    @Test
+    void rollsBackSignupWhenWorkspaceInsertionFails() throws Exception {
+        var jdbc = new JdbcTemplate(dataSource);
+        // 在隔离库临时注入失败，确认真实注册入口不会留下半开通账号。
+        jdbc.execute("""
+                CREATE TRIGGER reject_workspace_fixture BEFORE INSERT ON workspaces FOR EACH ROW
+                SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fixture workspace unavailable'
+                """);
+        try {
+            var response = register("RollbackSignup", "a disposable test password", csrf(null));
+            assertThat(response.statusCode()).isEqualTo(503);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE username_key='rollbacksignup'", Long.class)).isZero();
+        } finally {
+            jdbc.execute("DROP TRIGGER reject_workspace_fixture");
+        }
+    }
+
+    @Test
+    void registrationChecksCsrfAndRejectsUnexpectedFieldsAndBadPasswords() throws Exception {
+        var csrf = csrf(null);
+        String password = "a disposable test password";
+        String valid = json.writeValueAsString(Map.of("username", "NoCsrfSignup", "password", password, "confirmPassword", password));
+        assertThat(api("POST", "/api/auth/register", csrf.cookie(), null, valid).statusCode()).isEqualTo(403);
+        var elevated = api("POST", "/api/auth/register", csrf.cookie(), csrf.token(),
+                json.writeValueAsString(Map.of("username", "RoleSignup", "password", password, "confirmPassword", password, "role", "ADMIN")));
+        assertThat(elevated.statusCode()).isEqualTo(400);
+        var mismatch = api("POST", "/api/auth/register", csrf.cookie(), csrf.token(),
+                json.writeValueAsString(Map.of("username", "MismatchSignup", "password", password, "confirmPassword", "different password")));
+        assertThat(mismatch.statusCode()).isEqualTo(400);
+        assertThat(mismatch.body()).contains("PASSWORD_MISMATCH");
+        var shortPassword = register("ShortSignup", "short", csrf);
+        assertThat(shortPassword.statusCode()).isEqualTo(400);
+        assertThat(shortPassword.body()).contains("INVALID_PASSWORD");
+    }
+
+    @Test
+    void profilesArePrivateAndAllowPartialUpdatesAndClearingContacts() throws Exception {
+        String password = "a disposable test password";
+        var a = createMember("ProfileAlpha", "ACTIVE", password);
+        var b = createMember("ProfileBeta", "ACTIVE", password);
+        String aCookie = loggedInCookie(a.username(), password);
+        String bCookie = loggedInCookie(b.username(), password);
+        var token = csrf(aCookie);
+        String email = "alpha@example.test";
+        String number = "+86 138-0013-8000";
+        assertThat(api("GET", "/api/me/profile", null, null, null).statusCode()).isEqualTo(401);
+        assertThat(api("PATCH", "/api/me/profile", bCookie, null, "{\"email\":\"beta@example.test\"}").statusCode()).isEqualTo(403);
+        var saved = api("PATCH", "/api/me/profile", aCookie, token.token(),
+                json.writeValueAsString(Map.of("email", " " + email + " ", "phone", number)));
+        assertThat(saved.statusCode()).isEqualTo(200);
+        assertThat(saved.headers().firstValue("Cache-Control")).contains("no-store");
+        assertThat(saved.body()).contains(email, number).doesNotContain(a.id(), "password");
+        assertThat(api("GET", "/api/me/profile", aCookie, null, null).body()).contains(email, number);
+        var attemptedReadAsA = api("GET", "/api/me/profile?userId=" + a.id(), bCookie, null, null);
+        assertThat(attemptedReadAsA.statusCode()).isEqualTo(200);
+        assertThat(attemptedReadAsA.body()).contains(b.username()).doesNotContain(email, number, a.username());
+        var tokenB = csrf(bCookie);
+        assertThat(api("PATCH", "/api/me/profile", bCookie, tokenB.token(),
+                json.writeValueAsString(Map.of("userId", a.id(), "email", "other@example.test"))).statusCode()).isEqualTo(400);
+        assertThat(api("PATCH", "/api/me/profile", aCookie, token.token(), "{\"email\":\"invalid\"}").statusCode()).isEqualTo(400);
+        assertThat(api("GET", "/api/home", aCookie, null, null).body()).doesNotContain(email, number);
+        assertThat(get("/api/site/public").body()).doesNotContain(email, number);
+        assertThat(api("GET", "/api/me/profile", aCookie, null, null).body()).contains(email);
+
+        var partial = api("PATCH", "/api/me/profile", aCookie, token.token(), "{\"email\":null}");
+        assertThat(partial.statusCode()).isEqualTo(200);
+        assertThat(json.readTree(partial.body()).path("email").isNull()).isTrue();
+        assertThat(partial.body()).contains(number);
+        var cleared = api("PATCH", "/api/me/profile", aCookie, token.token(), "{\"phone\":\"   \"}");
+        assertThat(cleared.statusCode()).isEqualTo(200);
+        var current = json.readTree(api("GET", "/api/me/profile", aCookie, null, null).body());
+        assertThat(current.path("phone").isNull()).isTrue();
+        assertThat(current.path("email").isNull()).isTrue();
+    }
+
+    @Test
+    void passwordChangeRequiresCurrentPasswordAndRenewsOnlyTheCurrentSession() throws Exception {
+        String oldPassword = "  a disposable old password  ";
+        String newPassword = "  a disposable new password  ";
+        var account = createMember("PasswordFixture", "ACTIVE", oldPassword);
+        String current = loggedInCookie(account.username(), oldPassword);
+        String other = loggedInCookie(account.username(), oldPassword);
+        var currentCsrf = csrf(current);
+        var otherCsrf = csrf(other);
+        assertThat(json.readTree(api("GET", "/api/auth/csrf", current, null, null).body()).path("viewer").path("username").stringValue())
+                .isEqualTo(account.username());
+        var wrong = api("POST", "/api/me/password", current, currentCsrf.token(), passwordChange("a wrong old password", newPassword));
+        assertThat(wrong.statusCode()).isEqualTo(400);
+        assertThat(wrong.body()).contains("INVALID_CURRENT_PASSWORD");
+        assertThat(viewer(other)).isEqualTo(account.username());
+        var changed = api("POST", "/api/me/password", current, currentCsrf.token(), passwordChange(oldPassword, newPassword));
+        assertThat(changed.statusCode()).isEqualTo(204);
+        String renewed = sessionCookie(changed);
+        assertThat(renewed).isNotNull().isNotEqualTo(current);
+        assertThat(viewer(renewed)).isEqualTo(account.username());
+        assertThat(api("GET", "/api/me/session", current, null, null).statusCode()).isEqualTo(401);
+        var oldWrite = api("PATCH", "/api/me/profile", other, otherCsrf.token(), "{\"email\":\"former@example.test\"}");
+        assertThat(oldWrite.statusCode()).isIn(401, 403);
+        assertThat(api("GET", "/api/me/session", other, null, null).statusCode()).isEqualTo(401);
+        var prelogin = csrf(null);
+        assertThat(api("POST", "/api/auth/login", prelogin.cookie(), prelogin.token(), credentials(account.username(), oldPassword)).statusCode())
+                .isEqualTo(401);
+        assertThat(viewer(loggedInCookie(account.username(), newPassword))).isEqualTo(account.username());
+        assertThat(new JdbcTemplate(dataSource).queryForObject("SELECT session_epoch FROM users WHERE id = ?", Long.class, account.id()))
+                .isEqualTo(1L);
+    }
+
+    @Test
     void packagesMapperMigrationAndVueAssetsTogether() throws IOException {
         try (var jar = new ZipFile("target/webstation.jar")) {
             assertThat(jar.getEntry("BOOT-INF/classes/wenrun/webStation/WebStationApplication.class")).isNotNull();
@@ -352,8 +526,18 @@ class WebStationMysqlIT {
             assertThat(jar.getEntry("BOOT-INF/classes/mapper/SiteMapper.xml")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V1__platform_baseline.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V2__standardize_table_definitions.sql")).isNotNull();
+            assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V3__add_user_profiles.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/static/index.html")).isNotNull();
         }
+    }
+
+    private HttpResponse<String> register(String username, String password, CsrfFixture token) throws Exception {
+        return api("POST", "/api/auth/register", token.cookie(), token.token(),
+                json.writeValueAsString(Map.of("username", username, "password", password, "confirmPassword", password)));
+    }
+
+    private String passwordChange(String currentPassword, String newPassword) {
+        return json.writeValueAsString(Map.of("currentPassword", currentPassword, "newPassword", newPassword, "confirmPassword", newPassword));
     }
 
     private static <S extends Session> String createSessionWithAttribute(SessionRepository<S> repository, String value) {

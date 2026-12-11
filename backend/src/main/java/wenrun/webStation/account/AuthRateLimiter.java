@@ -16,6 +16,9 @@ public class AuthRateLimiter {
     private static final Duration WINDOW = Duration.ofMinutes(1);
     private final FixedWindow loginAddresses;
     private final FixedWindow loginAccounts;
+    private final FixedWindow registrationAddresses;
+    private final FixedWindow registrationTotal;
+    private final FixedWindow passwordChangeAccounts;
     private final FixedWindow csrfAddresses;
     private final FixedWindow csrfTotal;
     private final Semaphore passwordChecks;
@@ -28,6 +31,9 @@ public class AuthRateLimiter {
                     int csrfAddressLimit, int csrfTotalLimit, int parallelHashes) {
         loginAddresses = new FixedWindow(clock, keyLimit, addressLimit);
         loginAccounts = new FixedWindow(clock, keyLimit, accountLimit);
+        registrationAddresses = new FixedWindow(clock, keyLimit, 10);
+        registrationTotal = new FixedWindow(clock, 1, 60);
+        passwordChangeAccounts = new FixedWindow(clock, keyLimit, accountLimit);
         csrfAddresses = new FixedWindow(clock, keyLimit, csrfAddressLimit);
         csrfTotal = new FixedWindow(clock, 1, csrfTotalLimit);
         passwordChecks = new Semaphore(parallelHashes);
@@ -42,6 +48,15 @@ public class AuthRateLimiter {
         // 限制匿名领令牌所建立的短期会话，避免只给登录密码检查设上限。
         csrfAddresses.take(address);
         csrfTotal.take("all");
+    }
+
+    void checkRegistration(String address) {
+        registrationAddresses.take(address);
+        registrationTotal.take("all");
+    }
+
+    void checkPasswordChange(String userId) {
+        passwordChangeAccounts.take(userId);
     }
 
     void startPasswordCheck() {

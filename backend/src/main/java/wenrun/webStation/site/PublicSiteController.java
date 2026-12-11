@@ -33,8 +33,7 @@ class PublicSiteController {
 
     @GetMapping("/api/site/public")
     PublicSite metadata() {
-        // PLAT-02 接入注册后再读取正式的站点注册开关。
-        return new PublicSite(siteName(), false);
+        return new PublicSite(siteName(), site.registrationOpen());
     }
 
     private String siteName() {
