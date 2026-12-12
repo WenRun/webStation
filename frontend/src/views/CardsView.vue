@@ -69,7 +69,7 @@ function clearAction() {
 
 watch(state, current => { if (!current) clearAction() }, { flush: 'sync' })
 onUnmounted(clearAction)
-watchEffect(() => { document.title = '数据管理 · webStation' })
+watchEffect(() => { document.title = `数据管理 · ${state.value?.list.viewer?.siteName ?? 'webStation'}` })
 
 function lostSession(failure: unknown) {
   if (!(failure instanceof ApiError) || failure.status !== 401) return false

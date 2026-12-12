@@ -2,6 +2,7 @@ package wenrun.webStation.http;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
+import java.util.List;
 import java.util.Locale;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.http.HttpStatus;
@@ -34,15 +35,27 @@ class MediaController {
         return ResponseEntity.status(HttpStatus.CREATED).body(result);
     }
 
-    /** 私有图片送回已重编码的 PNG，按当前会话和绑定状态重新鉴权，不走静态目录。 */
-    @GetMapping("/api/assets/{id}")
-    ResponseEntity<byte[]> privateImage(@AuthenticationPrincipal SessionIdentity identity, @PathVariable String id) {
-        return ResponseEntity.ok().contentType(MediaType.IMAGE_PNG).body(media.readPrivate(identity, id));
+    /** 在一个受限请求中校验整批背景；任一张不合规时不创建暂存。 */
+    @PostMapping(value = "/api/me/uploads/backgrounds", consumes = MediaType.APPLICATION_OCTET_STREAM_VALUE)
+    ResponseEntity<List<MediaAssetService.Upload>> backgrounds(@AuthenticationPrincipal SessionIdentity identity,
+                                                               HttpServletRequest request) throws IOException {
+        return ResponseEntity.status(HttpStatus.CREATED).body(media.uploadBackgrounds(identity, request.getContentLengthLong(), request.getInputStream()));
     }
 
-    /** 访客只能读取当前仍被有效公开卡片引用的图片，不能读取头像或未绑定资源。 */
+    /** 读取同工作区有效暂存或当前仍关联的图片；背景可选移动端大小。 */
+    @GetMapping("/api/assets/{id}")
+    ResponseEntity<byte[]> privateImage(@AuthenticationPrincipal SessionIdentity identity, @PathVariable String id,
+                                        @RequestParam(required = false) String variant) {
+        return image(media.readPrivate(identity, id, variant));
+    }
+
+    /** 仅返回默认外观或有效公开卡片仍引用的图片，绝不返回个人外观或头像。 */
     @GetMapping("/api/public/assets/{id}")
-    ResponseEntity<byte[]> publicImage(@PathVariable String id) {
-        return ResponseEntity.ok().contentType(MediaType.IMAGE_PNG).body(media.readPublic(id));
+    ResponseEntity<byte[]> publicImage(@PathVariable String id, @RequestParam(required = false) String variant) {
+        return image(media.readPublic(id, variant));
+    }
+
+    private static ResponseEntity<byte[]> image(MediaAssetService.Content image) {
+        return ResponseEntity.ok().contentType(MediaType.parseMediaType(image.contentType())).body(image.bytes());
     }
 }

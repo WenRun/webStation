@@ -8,6 +8,7 @@ import StationHeader from '../station/StationHeader.vue'
 const router = useRouter()
 const page = new AbortController()
 const name = ref('webStation')
+const logo = ref<string | null>()
 const availability = ref<'loading' | 'open' | 'closed' | 'failed'>('loading')
 const username = ref('')
 const password = ref('')
@@ -22,6 +23,7 @@ async function loadAvailability() {
     const site = await loadPublicSite(page.signal)
     if (!page.signal.aborted) {
       name.value = site.name
+      logo.value = site.logoUrl
       availability.value = site.registrationAvailable ? 'open' : 'closed'
     }
   } catch {
@@ -64,7 +66,7 @@ async function submit() {
 
 <template>
   <div class="page-width">
-    <StationHeader :name="name" />
+    <StationHeader :name="name" :logo-url="logo" />
     <main id="main-content" class="document-page login-page" tabindex="-1">
       <h1>自助注册</h1>
       <p v-if="availability === 'loading'" role="status">正在检查注册状态…</p>

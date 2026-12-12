@@ -1,13 +1,19 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue'
-import type { SessionViewer } from '../app/api'
+import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue'
+import type { AppearanceVisibility, SessionViewer } from '../app/api'
 import StationAvatar from './StationAvatar.vue'
+import { safeAssetUrl } from './assetUrls'
 import { networkLabels, type NetworkPreference, type NetworkStatus } from './network'
 
-const props = defineProps<{ name: string; navigation?: boolean; viewer?: SessionViewer; signingOut?: boolean; network?: NetworkStatus; canPublish?: boolean }>()
+const props = defineProps<{ name: string; logoUrl?: string | null; visibility?: AppearanceVisibility; navigation?: boolean; viewer?: SessionViewer; signingOut?: boolean; network?: NetworkStatus; canPublish?: boolean }>()
 const emit = defineEmits<{ logout: []; 'select-network': [mode: NetworkPreference] }>()
 type Disclosure = 'network' | 'account'
 const open = ref<Disclosure>()
+// 导航显隐只在传入显式开关时生效；登录、后台和帮助仍显示自己的完整品牌。
+const brandName = computed(() => props.visibility ? props.name : props.viewer?.siteName ?? props.name)
+const currentLogo = computed(() => safeAssetUrl(props.visibility ? props.logoUrl : props.viewer?.siteLogoUrl ?? props.logoUrl))
+const failedLogo = ref('')
+watch(currentLogo, () => { failedLogo.value = '' })
 const networkArea = ref<HTMLElement>()
 const accountArea = ref<HTMLElement>()
 const networkTrigger = ref<HTMLButtonElement>()
@@ -59,9 +65,10 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
 
 <template>
   <header class="station-header">
-    <RouterLink class="station-brand" to="/">
-      <img src="/favicon.svg" alt="" width="32" height="32" />
-      <span>{{ name }}</span>
+    <RouterLink v-if="visibility?.logo !== false || visibility?.name !== false" class="station-brand" to="/" :aria-label="brandName">
+      <img v-if="visibility?.logo !== false" :key="currentLogo" :src="currentLogo && failedLogo !== currentLogo ? currentLogo : '/favicon.svg'"
+        alt="" width="32" height="32" @error="failedLogo = currentLogo ?? ''" />
+      <span v-if="visibility?.name !== false">{{ brandName }}</span>
     </RouterLink>
     <div v-if="navigation" class="station-actions" @keydown.esc="escape">
       <div v-if="viewer && network" ref="networkArea" class="station-disclosure" @focusout="leaveMenu($event, 'network')">
@@ -90,6 +97,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
           <span class="station-account-name">{{ viewer.username }}</span>
           <RouterLink to="/workspace/layout" @click="close()">布局配置</RouterLink>
           <RouterLink to="/workspace/cards" @click="close()">数据管理</RouterLink>
+          <RouterLink to="/workspace/appearance" @click="close()">站点配置</RouterLink>
           <RouterLink to="/workspace/account" @click="close()">账号设置</RouterLink>
           <RouterLink to="/workspace" @click="close()">个人后台</RouterLink>
           <RouterLink v-if="canPublish" to="/?view=public" target="_blank" rel="noopener" @click="close(true)">查看访客页</RouterLink>
@@ -107,6 +115,8 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
 
 <style scoped>
 .station-header { position: relative; z-index: 4; }
+.station-actions { margin-inline-start: auto; }
+.station-brand img { object-fit: contain; }
 .station-disclosure { position: relative; }
 .station-trigger { display: inline-flex; justify-content: center; align-items: center; min-height: 40px; padding: 5px 10px;
   white-space: nowrap; border: 1px solid var(--border); border-radius: 9px; color: #30425e; background: #fff; }

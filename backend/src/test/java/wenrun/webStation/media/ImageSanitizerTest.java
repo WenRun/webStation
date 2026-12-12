@@ -26,9 +26,9 @@ class ImageSanitizerTest {
         assertThat(webp.width()).isEqualTo(32);
         assertThat(webp.height()).isEqualTo(24);
         for (var output : new ImageSanitizer.Image[] { png, jpeg, webp }) {
-            assertThat(output.png()).startsWith((byte) 137, (byte) 80, (byte) 78, (byte) 71);
-            assertThat(output.png().length).isLessThanOrEqualTo(ImageSanitizer.MAX_PNG_BYTES);
-            assertThat(ImageIO.read(new ByteArrayInputStream(output.png())).getWidth()).isEqualTo(output.width());
+            assertThat(output.bytes()).startsWith((byte) 137, (byte) 80, (byte) 78, (byte) 71);
+            assertThat(output.bytes().length).isLessThanOrEqualTo(ImageSanitizer.MAX_PNG_BYTES);
+            assertThat(ImageIO.read(new ByteArrayInputStream(output.bytes())).getWidth()).isEqualTo(output.width());
         }
     }
 
@@ -37,7 +37,7 @@ class ImageSanitizerTest {
         byte[] input = insertPngChunk(ImageFixture.raster("png", 48, 32), "tEXt",
                 "note\0original-private-comment".getBytes(StandardCharsets.ISO_8859_1));
         var output = ImageSanitizer.normalize(input, "application/octet-stream");
-        assertThat(new String(output.png(), StandardCharsets.ISO_8859_1)).doesNotContain("original-private-comment", "tEXt");
+        assertThat(new String(output.bytes(), StandardCharsets.ISO_8859_1)).doesNotContain("original-private-comment", "tEXt");
         assertThat(output.width()).isEqualTo(48);
     }
 

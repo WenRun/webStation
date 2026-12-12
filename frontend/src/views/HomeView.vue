@@ -14,7 +14,7 @@ watch(home, (current) => { document.title = current?.appearance.name ?? 'webStat
 </script>
 
 <template>
-  <StationView :site-name="home?.appearance.name ?? 'webStation'" :pending="pending"
+  <StationView :site-name="home?.appearance.name ?? 'webStation'" :pending="pending" :appearance="home?.appearance"
     :viewer="home?.viewer" :layout="home?.layout" :cards="home?.cards" :signing-out="signingOut"
     :can-publish="home?.view === 'personal' && home.canPublish"
     :lan-origins="home?.view === 'personal' ? home.network.lanOrigins : undefined" navigation-enabled @logout="signOut">

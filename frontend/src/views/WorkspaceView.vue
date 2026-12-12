@@ -8,7 +8,7 @@ import StationHeader from '../station/StationHeader.vue'
 const router = useRouter()
 const { value: viewer, error, pending, refresh, clear } = useSessionRead(loadSession)
 
-watchEffect(() => { document.title = '个人后台 · webStation' })
+watchEffect(() => { document.title = `个人后台 · ${viewer.value?.siteName ?? 'webStation'}` })
 watch(error, (failure) => {
   if (failure instanceof ApiError && failure.status === 401) void router.replace('/login')
 })
@@ -32,6 +32,7 @@ const { signingOut, signOutFailed, signOut } = useSignOut(async () => {
         <p v-if="signOutFailed" role="alert">暂时无法确认退出，请重试。</p>
         <RouterLink class="outline-link" to="/workspace/layout">布局配置</RouterLink>
         <RouterLink class="outline-link" to="/workspace/cards">数据管理</RouterLink>
+        <RouterLink class="outline-link" to="/workspace/appearance">站点配置</RouterLink>
         <RouterLink class="outline-link" to="/workspace/account">账号设置</RouterLink>
         <RouterLink v-if="viewer.canManageSite" class="outline-link" to="/workspace/admin">站点管理</RouterLink>
         <RouterLink class="outline-link" to="/">返回首页</RouterLink>

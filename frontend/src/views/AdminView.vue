@@ -45,7 +45,7 @@ function dateLabel(value: string) {
   return Number.isNaN(date.getTime()) ? '—' : formatDate.format(date)
 }
 
-watchEffect(() => { document.title = '站点管理 · webStation' })
+watchEffect(() => { document.title = `站点管理 · ${state.value?.viewer?.siteName ?? 'webStation'}` })
 watch(state, (snapshot) => {
   mutation?.abort()
   mutation = undefined

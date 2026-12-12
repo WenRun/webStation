@@ -25,12 +25,19 @@ class MediaStore {
         media = this.root.resolve("media");
     }
 
-    void write(String id, byte[] bytes) throws IOException {
-        var path = file(id);
+    void write(String id, byte[] bytes) throws IOException { writeVariant(file(id, ".png"), bytes); }
+
+    void write(MediaAssetMapper.Asset asset, byte[] primary, byte[] mobile) throws IOException {
+        if (!asset.background()) { write(asset.id(), primary); return; }
+        writeVariant(file(asset.id(), ".jpg"), primary);
+        writeVariant(file(asset.id(), "-mobile.jpg"), mobile);
+    }
+
+    private void writeVariant(Path path, byte[] bytes) throws IOException {
         if (!Files.isDirectory(root)) throw new IOException("媒体数据卷不可用。");
         makeDirectory(media);
         makeDirectory(path.getParent());
-        // 写入同目录临时文件，再以原子重命名发布完整 PNG；不使用用户提供的文件名。
+        // 写入同目录临时文件，再以原子重命名发布完整图片；不使用用户提供的文件名。
         var temporary = Files.createTempFile(path.getParent(), "upload-", ".tmp");
         try {
             Files.write(temporary, bytes, StandardOpenOption.TRUNCATE_EXISTING);
@@ -41,29 +48,41 @@ class MediaStore {
     }
 
     boolean available(MediaAssetMapper.Asset asset) {
-        var path = file(asset.id());
-        if (!directoryReady(path.getParent())) return false;
+        return available(file(asset.id(), asset.background() ? ".jpg" : ".png"), asset.sizeBytes())
+                && (!asset.background() || available(file(asset.id(), "-mobile.jpg"), asset.mobileSizeBytes()));
+    }
+
+    private boolean available(Path path, Integer size) {
+        if (size == null || size < 1 || !directoryReady(path.getParent())) return false;
         try {
             var attributes = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-            return attributes.isRegularFile() && attributes.size() == asset.sizeBytes();
+            return attributes.isRegularFile() && attributes.size() == size;
         } catch (IOException unavailable) {
             return false;
         }
     }
 
-    byte[] read(MediaAssetMapper.Asset asset) {
-        if (!available(asset) || asset.sizeBytes() < 1 || asset.sizeBytes() > ImageSanitizer.MAX_PNG_BYTES) return null;
-        try (var input = Files.newInputStream(file(asset.id()), StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
-            byte[] bytes = input.readNBytes(asset.sizeBytes() + 1);
-            return bytes.length == asset.sizeBytes() ? bytes : null;
+    byte[] read(MediaAssetMapper.Asset asset) { return read(asset, false); }
+
+    byte[] read(MediaAssetMapper.Asset asset, boolean mobile) {
+        if (mobile && !asset.background()) return null;
+        Integer size = mobile ? asset.mobileSizeBytes() : asset.sizeBytes();
+        var path = file(asset.id(), mobile ? "-mobile.jpg" : asset.background() ? ".jpg" : ".png");
+        int cap = mobile ? ImageSanitizer.MOBILE_BYTES : asset.background() ? ImageSanitizer.DESKTOP_BYTES : ImageSanitizer.MAX_PNG_BYTES;
+        if (size == null || size > cap || !available(path, size)) return null;
+        try (var input = Files.newInputStream(path, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
+            byte[] bytes = input.readNBytes(size + 1);
+            return bytes.length == size ? bytes : null;
         } catch (IOException unavailable) {
             return null;
         }
     }
 
     void remove(String id) {
-        var path = file(id);
-        if (directoryReady(path.getParent())) delete(path);
+        for (String extension : new String[] { ".png", ".jpg", "-mobile.jpg" }) {
+            var path = file(id, extension);
+            if (directoryReady(path.getParent())) delete(path);
+        }
     }
 
     void reapOrphans(String bucket, Set<String> registered, Instant olderThan) throws IOException {
@@ -73,7 +92,8 @@ class MediaStore {
         try (var stream = Files.newDirectoryStream(directory)) {
             for (var path : stream) {
                 String name = path.getFileName().toString();
-                String id = name.endsWith(".png") ? name.substring(0, name.length() - 4) : null;
+                String id = name.endsWith("-mobile.jpg") ? name.substring(0, name.length() - 11)
+                        : name.endsWith(".png") || name.endsWith(".jpg") ? name.substring(0, name.length() - 4) : null;
                 boolean orphan = MediaPaths.validId(id) && id.startsWith(bucket) && !registered.contains(id);
                 if (!orphan && !name.matches("upload-[0-9]+\\.tmp")) continue;
                 var attributes = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
@@ -84,9 +104,9 @@ class MediaStore {
         }
     }
 
-    private Path file(String id) {
+    private Path file(String id, String suffix) {
         if (!MediaPaths.validId(id)) throw new IllegalArgumentException("无效的媒体标识。");
-        return media.resolve(id.substring(0, 1)).resolve(id + ".png");
+        return media.resolve(id.substring(0, 1)).resolve(id + suffix);
     }
 
     private boolean directoryReady(Path path) {

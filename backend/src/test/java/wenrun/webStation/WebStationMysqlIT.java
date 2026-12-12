@@ -136,7 +136,12 @@ class WebStationMysqlIT {
         assertThat(get("/readyz").statusCode()).isEqualTo(503);
         assertThat(Flyway.configure().dataSource(dataSource).target("6").load().migrate().migrationsExecuted).isEqualTo(1);
         assertThat(get("/readyz").statusCode()).isEqualTo(503);
+        assertThat(Flyway.configure().dataSource(dataSource).target("7").load().migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(get("/readyz").statusCode()).isEqualTo(503);
+        jdbc.update("UPDATE site_appearance SET display_name='迁移前站名' WHERE id=1");
         assertThat(DatabaseMigration.migrate(dataSource).migrationsExecuted).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT display_name FROM site_appearance WHERE id=1", String.class)).isEqualTo("迁移前站名");
+        jdbc.update("UPDATE site_appearance SET display_name='webStation' WHERE id=1");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM media_assets", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT avatar_asset_id FROM user_profiles WHERE user_id = ?", String.class, userId)).isNull();
         assertThat(jdbc.queryForObject("SELECT title FROM card_instances WHERE id = ?", String.class, existingCard.id()))
@@ -169,7 +174,7 @@ class WebStationMysqlIT {
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.TABLES
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'flyway_schema_history' AND TABLE_COMMENT <> ''
-                """, Long.class)).isEqualTo(11L);
+                """, Long.class)).isEqualTo(13L);
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.COLUMNS
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'flyway_schema_history' AND COLUMN_COMMENT = ''
@@ -177,7 +182,7 @@ class WebStationMysqlIT {
         assertThat(jdbc.queryForList("""
                 SELECT COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'flyway_schema_history' AND CONSTRAINT_NAME = 'PRIMARY'
-                """, String.class)).containsExactlyElementsOf(java.util.Collections.nCopies(11, "id"));
+                """, String.class)).containsExactlyElementsOf(java.util.Collections.nCopies(13, "id"));
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()
                 """, Long.class)).isZero();
@@ -1433,6 +1438,174 @@ class WebStationMysqlIT {
         try (var paths = Files.walk(STORAGE)) { return paths.filter(Files::isRegularFile).count(); }
     }
 
+    @Test
+    void separatesDefaultAndPersonalAppearanceAndRechecksAssetReferences() throws Exception {
+        var admin = layoutOwner("AppearanceDefaultProbe");
+        var a = layoutOwner("AppearanceOwnerProbe");
+        var b = layoutOwner("AppearanceOtherProbe");
+        var jdbc = new JdbcTemplate(dataSource);
+        var prior = jdbc.queryForMap("SELECT display_name, logo_asset_id, CAST(options AS CHAR) AS saved_options, revision FROM site_appearance WHERE id=1");
+        jdbc.update("UPDATE users SET role='ADMIN' WHERE id=?", admin.account().id());
+        try {
+            assertError(get("/api/me/appearance"), 401, "UNAUTHENTICATED");
+            assertError(api("GET", "/api/admin/appearance", a.cookie(), null, null), 403, "FORBIDDEN");
+            var logo = stageImage(admin, "logo", "image/png", ImageFixture.raster("png", 64, 64));
+            String logoId = logo.path("id").stringValue();
+            var backgrounds = stageBackgrounds(admin, List.of(ImageFixture.raster("jpeg", 1800, 900), ImageFixture.webp(), ImageFixture.raster("png", 96, 64)));
+            assertThat(backgrounds).hasSize(3);
+            String first = backgrounds.getFirst(), second = backgrounds.get(1);
+            assertError(get("/api/public/assets/" + first), 404, "MEDIA_NOT_FOUND");
+            var desktop = jpeg("/api/assets/" + first, admin.cookie());
+            var mobile = jpeg("/api/assets/" + first + "?variant=mobile", admin.cookie());
+            assertThat(ImageIO.read(new ByteArrayInputStream(desktop)).getWidth()).isEqualTo(1600);
+            assertThat(ImageIO.read(new ByteArrayInputStream(mobile)).getWidth()).isEqualTo(720);
+            assertThat(desktop.length).isLessThanOrEqualTo(384 * 1024);
+            assertThat(mobile.length).isLessThanOrEqualTo(192 * 1024);
+
+            var defaults = json.createObjectNode().put("name", "公共默认").put("logoAssetId", logoId).put("mode", "fixed").put("fixedAssetId", second);
+            defaults.putObject("icp").put("label", "站点 ICP").put("url", "https://example.test/icp");
+            defaults.putObject("police").put("label", "站点公安").put("url", "https://example.test/police");
+            defaults.set("imageIds", json.valueToTree(backgrounds));
+            long revision = appearance(admin).path("revision").asLong();
+            var saved = successData(saveAppearance(admin, true, revision, defaults));
+            assertThat(saved.path("scope").stringValue()).isEqualTo("site");
+            assertError(saveAppearance(admin, false, 0, defaults), 403, "APPEARANCE_FORBIDDEN");
+            assertError(saveAppearance(b, true, revision, defaults), 403, "FORBIDDEN");
+            assertError(saveAppearance(admin, true, revision, defaults), 409, "APPEARANCE_CONFLICT");
+            var publicView = guest(null).path("appearance");
+            assertThat(publicView.path("logoUrl").stringValue()).isEqualTo("/api/public/assets/" + logoId);
+            assertThat(publicView.path("background").path("fixedAssetId").stringValue()).isEqualTo(second);
+            assertThat(home(b).path("appearance")).isEqualTo(publicView);
+            assertThat(jpeg("/api/public/assets/" + first, null)).isEqualTo(desktop);
+            assertThat(image("/api/public/assets/" + logoId, null)).isNotEmpty();
+            assertThat(successData(get("/api/site/public")).path("name").stringValue()).isEqualTo("公共默认");
+
+            var personal = json.createObjectNode().put("name", "仅甲外观");
+            personal.putArray("imageIds");
+            personal.putObject("icp").put("label", "个人 ICP");
+            personal.putObject("visibility").put("name", false).put("logo", false).put("filings", false);
+            long layoutRevision = layout(a).path("revision").asLong();
+            successData(saveAppearance(a, false, 0, personal));
+            var own = home(a).path("appearance");
+            assertThat(own.path("name").stringValue()).isEqualTo("仅甲外观");
+            assertThat(own.path("logoUrl")).isEqualTo(publicView.path("logoUrl"));
+            assertThat(own.path("filings").get(0).path("label").stringValue()).isEqualTo("个人 ICP");
+            assertThat(own.path("filings").get(0).path("url").isNull()).isTrue();
+            assertThat(own.path("filings").get(1)).isEqualTo(publicView.path("filings").get(1));
+            assertThat(own.path("visibility")).isEqualTo(json.readTree("{\"name\":false,\"logo\":false,\"filings\":false}"));
+            assertThat(home(a).path("viewer").path("siteName").stringValue()).isEqualTo("仅甲外观");
+            assertThat(layout(a).path("appearance")).isEqualTo(own);
+            assertThat(layout(a).path("revision").asLong()).isEqualTo(layoutRevision);
+            assertThat(guest(a.cookie()).path("appearance")).isEqualTo(publicView);
+            assertThat(home(b).path("appearance")).isEqualTo(publicView);
+
+            var ownLogo = stageImage(a, "logo", "image/webp", ImageFixture.webp()).path("id").stringValue();
+            var ownGallery = stageBackgrounds(a, List.of(ImageFixture.webp(), ImageFixture.raster("png", 32, 32)));
+            personal.put("logoAssetId", ownLogo).put("mode", "fixed").put("fixedAssetId", ownGallery.getLast());
+            personal.set("imageIds", json.valueToTree(ownGallery));
+            assertError(saveAppearance(b, false, 0, personal), 404, "MEDIA_NOT_FOUND");
+            successData(saveAppearance(a, false, 1, personal));
+            assertThat(jpeg("/api/assets/" + ownGallery.getLast() + "?variant=mobile", a.cookie())).isNotEmpty();
+            assertError(get("/api/public/assets/" + ownGallery.getLast()), 404, "MEDIA_NOT_FOUND");
+            assertError(api("GET", "/api/assets/" + ownLogo, b.cookie(), null, null), 404, "MEDIA_NOT_FOUND");
+            assertThat(guest(a.cookie()).path("appearance")).isEqualTo(publicView);
+            personal.set("imageIds", json.valueToTree(List.of(ownGallery.getFirst())));
+            successData(saveAppearance(a, false, 2, personal));
+            assertThat(home(a).path("appearance").path("background").path("fixedAssetId").stringValue()).isEqualTo(ownGallery.getFirst());
+            assertError(api("GET", "/api/assets/" + ownGallery.getLast(), a.cookie(), null, null), 404, "MEDIA_NOT_FOUND");
+
+            defaults.put("mode", "rotation").put("intervalSeconds", 5);
+            defaults.putObject("police").put("label", "新默认公安").put("url", "https://example.test/new");
+            defaults.remove("logoAssetId");
+            successData(saveAppearance(admin, true, revision + 1, defaults));
+            assertError(get("/api/public/assets/" + logoId), 404, "MEDIA_NOT_FOUND");
+            assertThat(home(a).path("appearance").path("filings").get(1).path("label").stringValue()).isEqualTo("新默认公安");
+            successData(saveAppearance(a, false, 3, json.createObjectNode().set("imageIds", json.createArrayNode())));
+            assertThat(home(a).path("appearance")).isEqualTo(guest(null).path("appearance"));
+            assertThat(home(a).path("appearance").path("background").path("mode").stringValue()).isEqualTo("rotation");
+            assertError(api("GET", "/api/assets/" + ownLogo, a.cookie(), null, null), 404, "MEDIA_NOT_FOUND");
+            assertThat(layout(a).path("revision").asLong()).isEqualTo(layoutRevision);
+        } finally {
+            jdbc.update("DELETE FROM appearance_gallery WHERE scope_key='site'");
+            jdbc.update("UPDATE site_appearance SET display_name=?,logo_asset_id=?,options=?,revision=? WHERE id=1",
+                    prior.get("display_name"), prior.get("logo_asset_id"), prior.get("saved_options"), prior.get("revision"));
+            jdbc.update("UPDATE users SET role='MEMBER' WHERE id=?", admin.account().id());
+        }
+    }
+
+    @Test
+    void rejectsPartialBatchesAndRollsBackMediaBindingIfGalleryWritesFail() throws Exception {
+        var owner = layoutOwner("AppearanceBatchProbe");
+        var jdbc = new JdbcTemplate(dataSource);
+        byte[] png = ImageFixture.raster("png", 96, 64);
+        long before = managedFiles();
+        var broken = postBackgrounds(owner, List.of(png, new byte[] {1, 2, 3}));
+        assertError(broken, 415, "INVALID_IMAGE_FORMAT");
+        assertThat(managedFiles()).isEqualTo(before);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM media_assets WHERE workspace_id=?", Long.class, owner.account().workspaceId())).isZero();
+        var images = stageBackgrounds(owner, List.of(png, ImageFixture.webp()));
+        var draft = json.createObjectNode().put("name", "测试图库").put("mode", "random");
+        draft.set("imageIds", json.valueToTree(images));
+        var unsafe = draft.deepCopy();
+        unsafe.putObject("icp").put("label", "号码").put("url", "javascript:void(0)");
+        assertError(saveAppearance(owner, false, 0, unsafe), 422, "INVALID_APPEARANCE");
+        assertError(saveAppearance(owner, false, 0, draft.deepCopy().put("workspaceId", "forbidden")), 400, "INVALID_REQUEST");
+        jdbc.execute("""
+                CREATE TRIGGER reject_gallery_fixture BEFORE INSERT ON appearance_gallery FOR EACH ROW
+                BEGIN
+                    IF NEW.scope_key = '%s' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'test gallery write failure'; END IF;
+                END
+                """.formatted(owner.account().workspaceId()));
+        try {
+            assertError(saveAppearance(owner, false, 0, draft), 503, "DATABASE_UNAVAILABLE");
+            assertThat(appearance(owner).path("revision").asLong()).isZero();
+            assertThat(appearance(owner).path("config").path("imageIds").size()).isZero();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM media_assets WHERE workspace_id=? AND state='STAGED'", Long.class,
+                    owner.account().workspaceId())).isEqualTo(2L);
+        } finally { jdbc.execute("DROP TRIGGER reject_gallery_fixture"); }
+        successData(saveAppearance(owner, false, 0, draft));
+        assertThat(home(owner).path("appearance").path("background").path("mode").stringValue()).isEqualTo("random");
+    }
+
+    private JsonNode appearance(CardOwner owner) throws Exception {
+        return successData(api("GET", "/api/me/appearance", owner.cookie(), null, null));
+    }
+
+    private HttpResponse<String> saveAppearance(CardOwner owner, boolean site, long revision, JsonNode config) throws Exception {
+        return api("PUT", "/api/" + (site ? "admin" : "me") + "/appearance", owner.cookie(), owner.token(),
+                json.writeValueAsString(Map.of("baseRevision", revision, "config", config)));
+    }
+
+    private HttpResponse<String> postBackgrounds(CardOwner owner, List<byte[]> files) throws Exception {
+        var raw = new java.io.ByteArrayOutputStream();
+        try (var data = new java.io.DataOutputStream(raw)) {
+            data.writeByte(files.size());
+            for (var file : files) { data.writeInt(file.length); data.write(file); }
+        }
+        var request = HttpRequest.newBuilder(uri("/api/me/uploads/backgrounds")).timeout(Duration.ofSeconds(8))
+                .header("Content-Type", "application/octet-stream").header("Cookie", owner.cookie())
+                .header("X-CSRF-TOKEN", owner.token()).POST(HttpRequest.BodyPublishers.ofByteArray(raw.toByteArray()));
+        return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private List<String> stageBackgrounds(CardOwner owner, List<byte[]> files) throws Exception {
+        var response = postBackgrounds(owner, files);
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(201);
+        var ids = new ArrayList<String>();
+        for (var image : successData(response)) ids.add(image.path("id").stringValue());
+        return ids;
+    }
+
+    private byte[] jpeg(String path, String cookie) throws Exception {
+        var request = HttpRequest.newBuilder(uri(path)).timeout(Duration.ofSeconds(8));
+        if (cookie != null) request.header("Cookie", cookie);
+        var response = client.send(request.GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("Content-Type")).contains("image/jpeg");
+        assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
+        return response.body();
+    }
+
     private CardOwner layoutOwner(String username) throws Exception {
         var account = createMember(username, "ACTIVE", "a disposable test password");
         var identity = identities.findActiveIdentity(account.id(), 0);
@@ -1495,6 +1668,7 @@ class WebStationMysqlIT {
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V5__add_card_instances.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V6__add_layout_items.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V7__add_protected_media.sql")).isNotNull();
+            assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V8__add_appearance_settings.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/mapper/MediaAssetMapper.xml")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/static/index.html")).isNotNull();
         }
@@ -1670,7 +1844,7 @@ class WebStationMysqlIT {
         var response = api("GET", "/api/me/session", cookie, null, null);
         assertThat(response.statusCode()).isEqualTo(200);
         var body = successData(response);
-        assertThat(body.size()).isEqualTo(2);
+        assertThat(body.path("siteName").isString()).isTrue();
         assertThat(body.path("canManageSite").isBoolean()).isTrue();
         return body.get("username").stringValue();
     }

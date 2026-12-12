@@ -104,7 +104,7 @@ watch(loaded, value => {
 watch(error, failure => { if (failure instanceof ApiError && failure.status === 401) expireSession() })
 watch(selectedPosition, resetCoordinates)
 watch(libraryQuery, () => { libraryLimit.value = 16 })
-watch(preview, active => { document.title = `${active ? '首页草稿预览' : '布局配置'} · webStation` }, { immediate: true })
+watch([preview, () => base.value?.siteName], ([active, name]) => { document.title = `${active ? '首页草稿预览' : '布局配置'} · ${name ?? 'webStation'}` }, { immediate: true })
 
 const { signingOut, signOutFailed, signOut } = useSignOut(async () => {
   clearPrivate()
@@ -371,7 +371,7 @@ function acceptLatest(merge: boolean) {
   <div v-show="!verifying && !identityRetry">
     <template v-if="preview && base && draft">
       <div class="preview-shell" :data-width="previewWidth">
-        <StationView :site-name="base.siteName" :viewer="base.viewer" :pending="false" :layout="currentGrid" :cards="draft.cards"
+        <StationView :site-name="base.siteName" :viewer="base.viewer" :appearance="base.appearance" :pending="false" :layout="currentGrid" :cards="draft.cards"
           :lan-origins="base.lanOrigins" :can-publish="base.canPublish" :signing-out="locked" @logout="requestLogout" />
       </div>
       <nav class="preview-tools" aria-label="首页草稿预览控制">

@@ -8,6 +8,7 @@ import StationHeader from '../station/StationHeader.vue'
 const router = useRouter()
 const route = useRoute()
 const name = ref('webStation')
+const logo = ref<string | null>()
 const registrationAvailable = ref(false)
 const username = ref('')
 const password = ref('')
@@ -21,6 +22,7 @@ onMounted(async () => {
     const site = await loadPublicSite(page.signal)
     if (!page.signal.aborted) {
       name.value = site.name
+      logo.value = site.logoUrl
       registrationAvailable.value = site.registrationAvailable
     }
   } catch {
@@ -56,7 +58,7 @@ async function submit() {
 
 <template>
   <div class="page-width">
-    <StationHeader :name="name" />
+    <StationHeader :name="name" :logo-url="logo" />
     <main id="main-content" class="document-page login-page" tabindex="-1">
       <h1>登录</h1>
       <p v-if="route.query.registered === '1'" role="status">注册成功，请使用新账号登录。</p>

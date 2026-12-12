@@ -55,7 +55,7 @@ public class AccountProfileService {
                     .set(edit.hasPhone(), UserProfileRow::getPhone, nextPhone)
                     .set(edit.hasAvatar(), UserProfileRow::getAvatarAssetId, nextAvatar));
         }
-        return new Profile(identity.username(), nextEmail, nextPhone, MediaPaths.privateUrl(nextAvatar));
+        return new Profile(identity.username(), nextEmail, nextPhone, MediaPaths.privateUrl(nextAvatar), identity.siteName(), identity.siteLogoUrl());
     }
 
     private UserProfileRow findProfile(String userId) {
@@ -64,7 +64,7 @@ public class AccountProfileService {
 
     private static Profile toProfile(SessionIdentity identity, UserProfileRow row) {
         return new Profile(identity.username(), row == null ? null : row.getEmail(), row == null ? null : row.getPhone(),
-                row == null ? null : MediaPaths.privateUrl(row.getAvatarAssetId()));
+                row == null ? null : MediaPaths.privateUrl(row.getAvatarAssetId()), identity.siteName(), identity.siteLogoUrl());
     }
 
     static String normalizeEmail(String input) {
@@ -97,5 +97,5 @@ public class AccountProfileService {
     }
 
     public record Edit(boolean hasEmail, String email, boolean hasPhone, String phone, boolean hasAvatar, String avatarAssetId) {}
-    public record Profile(String username, String email, String phone, String avatarUrl) {}
+    public record Profile(String username, String email, String phone, String avatarUrl, String siteName, String siteLogoUrl) {}
 }

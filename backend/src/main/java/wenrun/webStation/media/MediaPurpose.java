@@ -6,7 +6,9 @@ import wenrun.webStation.http.RequestFailure;
 /** 不接受客户端指定缩略图规格、存储路径或访问权限。 */
 enum MediaPurpose {
     AVATAR("avatar", 512 * 1024),
-    CARD_ICON("card_icon", 256 * 1024);
+    CARD_ICON("card_icon", 256 * 1024),
+    LOGO("logo", 512 * 1024),
+    BACKGROUND("background", 2 * 1024 * 1024);
 
     final String code;
     final int maxInputBytes;

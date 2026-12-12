@@ -36,7 +36,7 @@ function cancelOperation() {
   busy.value = undefined
 }
 
-watchEffect(() => { document.title = '账号设置 · webStation' })
+watchEffect(() => { document.title = `账号设置 · ${profile.value?.siteName ?? 'webStation'}` })
 watch(profile, (loaded) => {
   // 会话重查或换号时清空旧表单，并让未完成的请求不再更新页面。
   cancelOperation()

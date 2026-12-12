@@ -25,7 +25,22 @@ final class ImageSanitizer {
 
     private ImageSanitizer() {}
 
+    static final int DESKTOP_BYTES = 384 * 1024;
+    static final int MOBILE_BYTES = 192 * 1024;
+
     static Image normalize(byte[] source, String declaredMime) {
+        BufferedImage decoded = readSource(source, declaredMime, THUMBNAIL_SIDE);
+        try { return thumbnail(decoded); } finally { decoded.flush(); }
+    }
+
+    static Background normalizeBackground(byte[] source, String declaredMime) {
+        BufferedImage decoded = readSource(source, declaredMime, 1600);
+        try {
+            return new Background(jpeg(decoded, 1600, DESKTOP_BYTES), jpeg(decoded, 720, MOBILE_BYTES));
+        } finally { decoded.flush(); }
+    }
+
+    private static BufferedImage readSource(byte[] source, String declaredMime, int preferredSide) {
         Format format = detect(source);
         if (!"application/octet-stream".equals(declaredMime) && !format.mime.equals(declaredMime)) {
             throw new RequestFailure(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "IMAGE_TYPE_MISMATCH", "图片内容与声明的格式不一致。");
@@ -35,12 +50,7 @@ final class ImageSanitizer {
         if (format == Format.JPEG && ((source[source.length - 2] & 255) != 255 || (source[source.length - 1] & 255) != 217)) {
             throw invalidImage();
         }
-        BufferedImage decoded = decode(source, format);
-        try {
-            return thumbnail(decoded);
-        } finally {
-            decoded.flush();
-        }
+        return decode(source, format, preferredSide);
     }
 
     private static Format detect(byte[] bytes) {
@@ -50,7 +60,7 @@ final class ImageSanitizer {
         throw new RequestFailure(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "INVALID_IMAGE_FORMAT", "仅支持静态 PNG、JPEG 或 WebP 图片。");
     }
 
-    private static BufferedImage decode(byte[] bytes, Format format) {
+    private static BufferedImage decode(byte[] bytes, Format format, int preferredSide) {
         var readers = ImageIO.getImageReadersByFormatName(format.reader);
         if (!readers.hasNext()) throw new IllegalStateException("缺少配置的图片解码器。");
         var reader = readers.next();
@@ -63,7 +73,7 @@ final class ImageSanitizer {
             requireDimensions(w, h);
             if (format == Format.JPEG && reader.getNumImages(true) != 1) throw animated();
             var options = reader.getDefaultReadParam();
-            int sample = Math.max(1, Math.max(w, h) / THUMBNAIL_SIDE);
+            int sample = Math.max(1, Math.max(w, h) / preferredSide);
             options.setSourceSubsampling(sample, sample, 0, 0);
             var decoded = reader.read(0, options);
             if (decoded == null || warning.get()) {
@@ -106,6 +116,41 @@ final class ImageSanitizer {
             writer.dispose();
             raster.flush();
         }
+    }
+
+    private static Image jpeg(BufferedImage source, int edge, int maxBytes) {
+        // 大图不使用原文件。两种有上限的版本独立降质，仍过大则逐级缩边。
+        for (int side = Math.min(edge, Math.max(source.getWidth(), source.getHeight())); side >= 1; side = side * 3 / 4) {
+            double scale = (double) side / Math.max(source.getWidth(), source.getHeight());
+            int width = Math.max(1, (int) Math.round(source.getWidth() * scale));
+            int height = Math.max(1, (int) Math.round(source.getHeight() * scale));
+            var raster = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+            var graphics = raster.createGraphics();
+            try {
+                graphics.setColor(java.awt.Color.WHITE);
+                graphics.fillRect(0, 0, width, height);
+                graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+                graphics.drawImage(source, 0, 0, width, height, null);
+            } finally { graphics.dispose(); }
+            try {
+                for (float quality : new float[] { .85f, .70f, .55f }) {
+                    var bytes = new ByteArrayOutputStream();
+                    var writer = ImageIO.getImageWritersByFormatName("JPEG").next();
+                    try (var output = new MemoryCacheImageOutputStream(bytes)) {
+                        writer.setOutput(output);
+                        var options = writer.getDefaultWriteParam();
+                        options.setCompressionMode(javax.imageio.ImageWriteParam.MODE_EXPLICIT);
+                        options.setCompressionQuality(quality);
+                        writer.write(null, new IIOImage(raster, null, null), options);
+                        output.flush();
+                        if (bytes.size() <= maxBytes) return new Image(bytes.toByteArray(), width, height);
+                    } catch (IOException failed) {
+                        throw new IllegalStateException("无法生成背景版本。", failed);
+                    } finally { writer.dispose(); }
+                }
+            } finally { raster.flush(); }
+        }
+        throw invalidImage();
     }
 
     private static void validatePng(byte[] bytes) {
@@ -193,7 +238,8 @@ final class ImageSanitizer {
         return new RequestFailure(HttpStatus.UNPROCESSABLE_CONTENT, "ANIMATED_IMAGE", "不支持多帧或动画图片。");
     }
 
-    record Image(byte[] png, int width, int height) {}
+    record Image(byte[] bytes, int width, int height) {}
+    record Background(Image desktop, Image mobile) {}
 
     private enum Format {
         PNG("image/png", "png"), JPEG("image/jpeg", "JPEG"), WEBP("image/webp", "WebP");

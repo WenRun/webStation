@@ -1,27 +1,31 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="wenrun.webStation.media.MediaAssetMapper">
-    <sql id="fields">a.id, a.workspace_id AS workspaceId, a.purpose, a.size_bytes AS sizeBytes, a.width, a.height</sql>
-    <sql id="usageFields">COUNT(*), COALESCE(SUM(size_bytes), 0), COALESCE(SUM(state = 'STAGED'), 0)</sql>
+    <sql id="fields">a.id, a.workspace_id AS workspaceId, a.purpose, a.size_bytes AS sizeBytes, a.width, a.height, a.mobile_size_bytes AS mobileSizeBytes</sql>
+    <sql id="usageFields">COUNT(*), COALESCE(SUM(size_bytes + COALESCE(mobile_size_bytes, 0)), 0)</sql>
     <select id="measureWorkspace" resultType="wenrun.webStation.media.MediaAssetMapper$Usage">
-        SELECT <include refid="usageFields"/> FROM media_assets WHERE workspace_id = #{workspaceId}
+        SELECT <include refid="usageFields"/>,
+               COALESCE(SUM(state = 'STAGED' AND purpose = #{purpose}), 0),
+               COALESCE(SUM(purpose = #{purpose}), 0),
+               COALESCE(SUM(CASE WHEN purpose = #{purpose} THEN size_bytes + COALESCE(mobile_size_bytes, 0) ELSE 0 END), 0)
+        FROM media_assets WHERE workspace_id = #{workspaceId}
     </select>
     <select id="measureManagedStorage" resultType="wenrun.webStation.media.MediaAssetMapper$Usage">
-        SELECT <include refid="usageFields"/> FROM media_assets
+        SELECT <include refid="usageFields"/>, 0, 0, 0 FROM media_assets
     </select>
     <insert id="insertStage">
-        INSERT INTO media_assets (id, workspace_id, purpose, state, size_bytes, width, height, expires_at)
-        VALUES (#{asset.id}, #{asset.workspaceId}, #{asset.purpose}, 'STAGED', #{asset.sizeBytes}, #{asset.width}, #{asset.height},
+        INSERT INTO media_assets (id, workspace_id, purpose, state, size_bytes, width, height, mobile_size_bytes, expires_at)
+        VALUES (#{asset.id}, #{asset.workspaceId}, #{asset.purpose}, 'STAGED', #{asset.sizeBytes}, #{asset.width}, #{asset.height}, #{asset.mobileSizeBytes},
                 DATE_ADD(CURRENT_TIMESTAMP(6), INTERVAL 15 MINUTE))
     </insert>
-    <select id="lockAvatarStage" resultType="wenrun.webStation.media.MediaAssetMapper$Asset">
+    <select id="lockStage" resultType="wenrun.webStation.media.MediaAssetMapper$Asset">
         SELECT <include refid="fields"/> FROM media_assets a
-        WHERE a.id = #{id} AND a.workspace_id = #{workspaceId} AND a.purpose = 'avatar'
+        WHERE a.id = #{id} AND a.workspace_id = #{workspaceId} AND a.purpose = #{purpose}
           AND a.state = 'STAGED' AND a.expires_at &gt; CURRENT_TIMESTAMP(6) FOR UPDATE
     </select>
-    <update id="bindAvatar">
+    <update id="bindStage">
         UPDATE media_assets SET state = 'BOUND', expires_at = NULL
-        WHERE id = #{id} AND workspace_id = #{workspaceId} AND purpose = 'avatar' AND state = 'STAGED'
+        WHERE id = #{id} AND workspace_id = #{workspaceId} AND purpose = #{purpose} AND state = 'STAGED'
     </update>
     <update id="retireAvatar">
         UPDATE media_assets SET state = 'RETIRED', expires_at = CURRENT_TIMESTAMP(6)
@@ -33,7 +37,9 @@
             (a.state = 'STAGED' AND a.expires_at &gt; CURRENT_TIMESTAMP(6)) OR
             (a.state = 'BOUND' AND (
                 (a.purpose = 'avatar' AND EXISTS (SELECT 1 FROM user_profiles p WHERE p.user_id = #{userId} AND p.avatar_asset_id = a.id)) OR
-                (a.purpose = 'card_icon' AND EXISTS (SELECT 1 FROM card_instances c WHERE c.workspace_id = a.workspace_id AND c.icon_asset_id = a.id))
+                (a.purpose = 'card_icon' AND EXISTS (SELECT 1 FROM card_instances c WHERE c.workspace_id = a.workspace_id AND c.icon_asset_id = a.id)) OR
+                (a.purpose = 'logo' AND EXISTS (SELECT 1 FROM workspace_appearance p WHERE p.workspace_id = a.workspace_id AND p.logo_asset_id = a.id)) OR
+                (a.purpose = 'background' AND EXISTS (SELECT 1 FROM appearance_gallery g WHERE g.scope_key = a.workspace_id AND g.asset_id = a.id))
             ))
         )
     </select>
@@ -41,20 +47,28 @@
     <select id="readPublic" resultType="wenrun.webStation.media.MediaAssetMapper$Asset">
         SELECT <include refid="fields"/>
         FROM media_assets a
-        JOIN card_instances c ON c.icon_asset_id = a.id AND c.workspace_id = a.workspace_id
-        JOIN layout_items p ON p.card_id = c.id AND p.workspace_id = c.workspace_id
-        JOIN site_settings s ON s.publishing_workspace_id = c.workspace_id AND s.id = 1
-        JOIN workspaces w ON w.id = c.workspace_id
-        JOIN users u ON u.id = w.owner_user_id AND u.role = 'ADMIN' AND u.status = 'ACTIVE'
-        WHERE a.id = #{id} AND a.state = 'BOUND' AND a.purpose = 'card_icon' AND c.is_public = TRUE
-          AND c.type = 'link' AND c.config_version = 1 AND p.w &gt;= 4
-        LIMIT 1
+        WHERE a.id = #{id} AND a.state = 'BOUND' AND (
+            (a.purpose = 'logo' AND EXISTS (SELECT 1 FROM site_appearance s WHERE s.id = 1 AND s.logo_asset_id = a.id)) OR
+            (a.purpose = 'background' AND EXISTS (SELECT 1 FROM appearance_gallery g WHERE g.scope_key = 'site' AND g.asset_id = a.id)) OR
+            (a.purpose = 'card_icon' AND EXISTS (
+                SELECT 1 FROM card_instances c
+                JOIN layout_items p ON p.card_id = c.id AND p.workspace_id = c.workspace_id
+                JOIN site_settings s ON s.publishing_workspace_id = c.workspace_id AND s.id = 1
+                JOIN workspaces w ON w.id = c.workspace_id
+                JOIN users u ON u.id = w.owner_user_id AND u.role = 'ADMIN' AND u.status = 'ACTIVE'
+                WHERE c.icon_asset_id = a.id AND c.workspace_id = a.workspace_id AND c.is_public = TRUE
+                  AND c.type = 'link' AND c.config_version = 1 AND p.w &gt;= 4
+            ))
+        )
     </select>
     <sql id="garbage">
         ((a.state IN ('STAGED', 'RETIRED') AND a.expires_at &lt;= CURRENT_TIMESTAMP(6)) OR
          (a.state = 'BOUND' AND a.created_at &lt;= DATE_SUB(CURRENT_TIMESTAMP(6), INTERVAL 15 MINUTE)))
         AND NOT EXISTS (SELECT 1 FROM user_profiles p WHERE p.avatar_asset_id = a.id)
         AND NOT EXISTS (SELECT 1 FROM card_instances c WHERE c.icon_asset_id = a.id)
+        AND NOT EXISTS (SELECT 1 FROM site_appearance s WHERE s.logo_asset_id = a.id)
+        AND NOT EXISTS (SELECT 1 FROM workspace_appearance p WHERE p.logo_asset_id = a.id)
+        AND NOT EXISTS (SELECT 1 FROM appearance_gallery g WHERE g.asset_id = a.id)
     </sql>
     <select id="garbageCandidates" resultType="string">
         SELECT a.id FROM media_assets a WHERE <include refid="garbage"/> ORDER BY a.created_at, a.id LIMIT 32

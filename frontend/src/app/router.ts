@@ -15,6 +15,7 @@ export const router = createRouter({
     { path: '/workspace', component: () => import('../views/WorkspaceView.vue') },
     { path: '/workspace/layout', component: () => import('../views/LayoutView.vue') },
     { path: '/workspace/cards', component: () => import('../views/CardsView.vue') },
+    { path: '/workspace/appearance', component: () => import('../views/AppearanceView.vue') },
     { path: '/workspace/account', component: () => import('../views/AccountView.vue') },
     { path: '/workspace/admin', component: () => import('../views/AdminView.vue') },
     { path: '/:pathMatch(.*)*', component: publicPage, props: { page: 'not-found' } },

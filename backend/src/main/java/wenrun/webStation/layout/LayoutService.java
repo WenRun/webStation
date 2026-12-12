@@ -15,6 +15,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import wenrun.webStation.account.SessionIdentity;
+import wenrun.webStation.appearance.AppearanceModels;
+import wenrun.webStation.appearance.AppearanceService;
 import wenrun.webStation.card.CardMapper;
 import wenrun.webStation.card.CardRow;
 import wenrun.webStation.card.CardRules;
@@ -32,21 +34,24 @@ public class LayoutService {
     private final CardRules rules;
     private final WorkspaceAccess workspaces;
     private final PublicSiteService site;
+    private final AppearanceService appearance;
 
     public LayoutService(LayoutMapper layouts, CardMapper cards, CardRules rules, WorkspaceAccess workspaces,
-                         PublicSiteService site) {
+                         PublicSiteService site, AppearanceService appearance) {
         this.layouts = layouts;
         this.cards = cards;
         this.rules = rules;
         this.workspaces = workspaces;
         this.site = site;
+        this.appearance = appearance;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Snapshot read(SessionIdentity identity) {
         // 编辑器需同时取到已放置和未放置的本人卡片；所有资料与修订号来自同一快照，受工作区配额约束。
         long revision = workspaces.revision(identity);
-        return new Snapshot(identity.viewer(), workspaces.canPublish(identity), site.requireName(), site.lanOrigins(), revision, GridRules.MAX_ROWS,
+        var resolved = appearance.effective(identity);
+        return new Snapshot(identity.viewer(), workspaces.canPublish(identity), resolved.name(), site.lanOrigins(), revision, GridRules.MAX_ROWS, resolved,
                 new Grid(GridRules.COLUMNS, layouts.findSavedPositions(identity.workspaceId())),
                 cards.findWorkspaceCards(identity.workspaceId()).stream().map(CardRow::toCard).toList());
     }
@@ -157,6 +162,6 @@ public class LayoutService {
     public record Saved(long revision, Map<String, String> newCardIds) {}
     public record Grid(int columns, List<GridPosition> items) {}
     public record Snapshot(SessionIdentity.Viewer viewer, boolean canPublish, String siteName, List<String> lanOrigins, long revision, int maxRows,
-                           Grid layout, List<CardService.Card> cards) {}
+                           AppearanceModels.View appearance, Grid layout, List<CardService.Card> cards) {}
     public record Navigation(Grid layout, List<CardService.Card> cards) {}
 }

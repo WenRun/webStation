@@ -1,11 +1,14 @@
 export interface PublicSite {
   name: string
   registrationAvailable: boolean
+  logoUrl?: string | null
 }
 
 export interface SessionViewer {
   username: string
   avatarUrl?: string | null
+  siteName?: string | null
+  siteLogoUrl?: string | null
 }
 
 export interface SessionDetails extends SessionViewer {
@@ -105,6 +108,7 @@ export interface PersonalLayout {
   viewer: SessionViewer
   canPublish: boolean
   siteName: string
+  appearance?: StationAppearance
   lanOrigins: string[]
   revision: number
   maxRows: number
@@ -124,13 +128,44 @@ export interface LayoutSaved {
   newCardIds: Record<string, string>
 }
 
+export type BackgroundMode = 'random' | 'rotation' | 'fixed'
+export interface Filing { label: string; url: string | null }
+export interface AppearanceVisibility { name: boolean | null; logo: boolean | null; filings: boolean | null }
+export interface StationBackground {
+  mode: BackgroundMode | 'builtin'
+  images: { id: string; url: string; mobileUrl: string }[]
+  intervalSeconds: number
+  fixedAssetId: string | null
+}
+export interface StationAppearance {
+  name: string
+  logoUrl: string | null
+  visibility: AppearanceVisibility
+  filings: Filing[]
+  background: StationBackground
+}
+export interface AppearanceConfig {
+  name: string | null
+  logoAssetId: string | null
+  icp: Filing | null
+  police: Filing | null
+  visibility: AppearanceVisibility
+  mode: BackgroundMode
+  intervalSeconds: number
+  fixedAssetId: string | null
+  imageIds: string[]
+}
+export interface AppearanceEditor {
+  scope: 'site' | 'personal'
+  revision: number
+  config: AppearanceConfig
+  defaults: StationAppearance
+  effective: StationAppearance
+  viewer: SessionViewer
+}
+
 interface HomePayload {
-  appearance: {
-    name: string
-    logoUrl: string | null
-    filings: { label: string; url: string | null }[]
-    background: { mode: 'builtin'; images: [] }
-  }
+  appearance: StationAppearance
   layout: StationLayout
   cards: StationCardData[]
 }
@@ -197,6 +232,7 @@ export const loadHome = (signal?: AbortSignal, publicOnly = false) =>
   load<HomeView>(publicOnly ? '/api/home?view=public' : '/api/home', signal)
 export const loadPublicSite = (signal?: AbortSignal) => load<PublicSite>('/api/site/public', signal)
 export const loadSession = (signal?: AbortSignal) => load<SessionDetails>('/api/me/session', signal)
+export const loadAppearance = (signal?: AbortSignal) => load<AppearanceEditor>('/api/me/appearance', signal)
 export const loadProfile = (signal?: AbortSignal) => load<AccountProfile>('/api/me/profile', signal)
 export const loadAdminSite = (signal?: AbortSignal) => load<SiteManagement>('/api/admin/site', signal)
 export const loadManagedAccounts = (q: string, page: number, signal?: AbortSignal) =>
@@ -242,6 +278,17 @@ export const saveProfile = (username: string, changes: ProfileChanges, signal?: 
 
 export const uploadAvatar = (username: string, file: Blob, signal?: AbortSignal) =>
   writeWithCsrf('/api/me/uploads?purpose=avatar', 'POST', file, signal, username).then(jsonBody<UploadedImage>)
+
+export const uploadLogo = (username: string, file: Blob, signal?: AbortSignal) =>
+  writeWithCsrf('/api/me/uploads?purpose=logo', 'POST', file, signal, username).then(jsonBody<UploadedImage>)
+
+export const uploadBackgrounds = (username: string, file: Blob, signal?: AbortSignal) =>
+  writeWithCsrf('/api/me/uploads/backgrounds', 'POST', file, signal, username).then(jsonBody<UploadedImage[]>)
+
+export const saveAppearance = (username: string, scope: AppearanceEditor['scope'], baseRevision: number,
+                               config: AppearanceConfig, signal?: AbortSignal) =>
+  writeWithCsrf(`/api/${scope === 'site' ? 'admin' : 'me'}/appearance`, 'PUT', { baseRevision, config }, signal, username)
+    .then(jsonBody<AppearanceEditor>)
 
 export const changePassword = (username: string, currentPassword: string, newPassword: string, confirmPassword: string, signal?: AbortSignal) =>
   writeWithCsrf('/api/me/password', 'POST', { currentPassword, newPassword, confirmPassword }, signal, username)

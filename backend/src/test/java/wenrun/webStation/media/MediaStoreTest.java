@@ -34,7 +34,7 @@ class MediaStoreTest {
         assertThat(orphan).doesNotExist();
         assertThat(tmp).exists();
         assertThat(unrelated).exists();
-        assertThat(store.read(new MediaAssetMapper.Asset(LIVE, "test", "avatar", bytes.length, 1, 1))).isEqualTo(bytes);
+        assertThat(store.read(new MediaAssetMapper.Asset(LIVE, "test", "avatar", bytes.length, 1, 1, null))).isEqualTo(bytes);
     }
 
     @Test
@@ -42,11 +42,11 @@ class MediaStoreTest {
         var store = new MediaStore(root.toString());
         byte[] bytes = {3, 4, 5};
         store.write(LIVE, bytes);
-        assertThat(store.read(new MediaAssetMapper.Asset(LIVE, "test", "avatar", 4, 1, 1))).isNull();
+        assertThat(store.read(new MediaAssetMapper.Asset(LIVE, "test", "avatar", 4, 1, 1, null))).isNull();
         Path live = root.resolve("media/a").resolve(LIVE + ".png");
         Path ordinary = Files.write(root.resolve("not-managed.txt"), bytes);
         Files.delete(live);
         Files.createSymbolicLink(live, ordinary);
-        assertThat(store.read(new MediaAssetMapper.Asset(LIVE, "test", "avatar", 3, 1, 1))).isNull();
+        assertThat(store.read(new MediaAssetMapper.Asset(LIVE, "test", "avatar", 3, 1, 1, null))).isNull();
     }
 }

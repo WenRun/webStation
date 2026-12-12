@@ -2,13 +2,13 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | 1.15 · 受保护图片与本人头像 |
+| 文档版本 | 1.16 · 站点外观、个人继承与图库 |
 | 更新日期 | 2026-12-11 |
 | 需求基线 | [PRD v0.18 · 账号头像与导航菜单](requirements.md) |
 | 交互参照 | [导航首页](prototypes/index.html) · [账号设置](prototypes/account.html) · [布局配置](prototypes/layout.html) · [管理员组件库](prototypes/components.html) |
-| 文档边界 | 本文定义实现方案、开发顺序和验收方法。当前实现范围为 P1.1 与 PLAT-01 至 PLAT-08；除明确标注已经接通的能力外，其余接口与数据表为规划，容量数字不是上线 SLA。 |
+| 文档边界 | 本文定义实现方案、开发顺序和验收方法。当前实现范围为 P1.1 与 PLAT-01 至 PLAT-09；除明确标注已经接通的能力外，其余接口与数据表为规划，容量数字不是上线 SLA。 |
 
-**当前代码**：已接通登录退出、会话授权、自助注册、改密和私有联系方式，以及 `/workspace/admin` 的注册开关、账号管理、会话撤销、内网入口与审计。`/workspace/cards` 支持内置 `link` 模板和本人卡片管理；`/workspace/layout` 支持草稿、预览与按修订号保存。登录后 `/api/home` 返回本人已保存且已放置的卡片及内网入口清单，前端完成择址、跳转和顶栏交互。访客网格从指定展示工作区投影已保存且已公开的卡片。已接通本人头像和本地媒体授权；站点 Logo / 图库、用户设置卡片图标和模板管理仍在后续阶段。数据库要求 Flyway **V7**。启动方式见 [README](../README.md)，镜像部署及隔离库测试见 [部署说明](../deploy/README.md)。
+**当前代码**：已接通登录退出、会话授权、自助注册、改密和私有联系方式，以及 `/workspace/admin` 的注册开关、账号管理、会话撤销、内网入口与审计。`/workspace/cards` 支持内置 `link` 模板和本人卡片管理；`/workspace/layout` 支持草稿、预览与按修订号保存。登录后 `/api/home` 返回本人已保存且已放置的卡片及内网入口清单，前端完成择址、跳转和顶栏交互。访客网格从指定展示工作区投影已保存且已公开的卡片。已接通本人头像、本地媒体授权、站点默认外观与个人覆盖。卡片图标编辑和模板管理仍在后续阶段。数据库要求 Flyway **V8**。启动方式见 [README](../README.md)，镜像部署及隔离库测试见 [部署说明](../deploy/README.md)。
 
 ## 1. 技术选型与开发边界
 
@@ -198,7 +198,7 @@ PLAT-04 的最小 `link` 仅接受 `lanUrl`、`wanUrl`；两项至少其一有�
 
 项目维护的表必须写中文表注释和字段 `COMMENT`，统一用单列 `id` 作主键，不定义数据库外键。保留支持查询和去重的普通索引、唯一索引和 `CHECK` 约束；记录是否存在、跨工作区归属和关联数据清理由服务在同一事务内保证。Flyway 自管的 `flyway_schema_history` 不适用此约定。
 
-V2 在保留 V1 校验和的前提下升级账号、工作区、站点和会话表；V3 到 V6 分别新增本人资料、审计、卡片实例和布局位置；V7 新增媒体登记及头像、图标引用。旧开发库须先执行迁移到 V7，再启动更新后的应用。操作说明见 [Flyway 指南](flyway.md)。
+V2 在保留 V1 校验和的前提下升级账号、工作区、站点和会话表；V3 到 V6 分别新增本人资料、审计、卡片实例和布局位置；V7 新增媒体登记及头像、图标引用，V8 扩展外观与背景媒体版本。旧开发库须先执行迁移到 V8，再启动更新后的应用。操作说明见 [Flyway 指南](flyway.md)。
 
 | 表 | 主要字段和约束 |
 | --- | --- |
@@ -208,8 +208,9 @@ V2 在保留 V1 校验和的前提下升级账号、工作区、站点和会话�
 | `layout_items`（V6 已实现） | `id` 主键，`(workspace_id, card_id)` 唯一；`x/y/w/h` 整数；写入时在工作区事务内校验卡片存在且属于同一工作区，按 `(workspace_id, y, x, card_id)` 索引读取。发布后也不另存一份个人坐标。 |
 | `plugin_catalog` | `id` 主键，`type` 唯一；保存 `listed`、名称/说明/默认样式/宽高覆盖值、修改时间。插件代码版本和最小尺寸由注册表提供，不由库表覆盖。 |
 | `site_settings` | 单记录：注册开关、内网入口、唯一 `publishing_workspace_id`。数据库只存管理员指定展示工作区的引用，不接受访客输入为数据源。 |
-| `site_appearance` / `workspace_appearance` | 站点默认与个人覆盖分开。记录名称、Logo 引用、备案元组、三项显示开关、背景模式/间隔/固定图引用；个人未设置字段可空。图库条目单列图片 ID 和排序。 |
-| `media_assets`（V7） | 单列 UUID `id`，工作区、用途、暂存状态、PNG 尺寸与体积、登记时间、过期时间；存储键由 UUID 派生。`user_profiles.avatar_asset_id`、`card_instances.icon_asset_id` 表示当前绑定，无外键。站点 Logo、图库关联在 PLAT-09 接入。 |
+| `site_appearance` / `workspace_appearance`（V8） | 默认与个人覆盖分开，各自有外观修订号。名称和 Logo 引用使用列；备案元组、显示开关、背景模式/间隔/固定图引用使用 `options JSON`。个人未设置字段可空。 |
+| `appearance_gallery`（V8） | 以 `site` 或当前工作区为作用域，保存资源 ID 和从零开始的顺序；每套最多 8 张。 |
+| `media_assets`（V7） | 单列 UUID `id`，工作区、用途、暂存状态、重编码主图尺寸与体积、背景移动版本体积、登记时间和过期时间；存储键由 UUID 派生。`user_profiles.avatar_asset_id`、`card_instances.icon_asset_id` 表示当前绑定，无外键。默认和个人外观的 Logo/图库引用也参与 V8 读取授权及回收。 |
 | `import_jobs` | 预检单 ID、操作者/工作区、导入类型、基础修订号、暂存位置、过期时间、提交状态及结果摘要；既能确认同一份文件，又能安全重试确认。 |
 | `admin_audit` | 操作者、动作、受影响资源 ID、时间、结果和请求追踪号；不存配置原文、会话或联系方式。 |
 | `SPRING_SESSION*` | 两表均用自增 `id`；保留框架的 `PRIMARY_ID`、`SESSION_ID` 及 `(SESSION_PRIMARY_ID, ATTRIBUTE_NAME)` 唯一约束。删除会话和过期清理通过应用 SQL 同步清除属性，不依赖外键级联；写属性时确认会话仍存在。会话不作为需要还原的业务数据。 |
@@ -260,13 +261,15 @@ API 同源，默认 JSON；登录会话由 Cookie 提供，写接口带 CSRF 令
 | `POST /api/me/cards`、`PATCH/DELETE /api/me/cards/{id}` | 新增未放置卡片、更新、删除。写请求携带 `baseRevision`（DELETE 用查询参数）。默认私有；只有展示管理员可以显式提交布尔 `isPublic`，权限不足为 `403 PUBLISHING_FORBIDDEN`。撤回不移除卡片或位置。 |
 | `GET /api/me/layout` | 本人编辑快照：`viewer`、`canPublish`、`siteName`、`lanOrigins`（只读预览用）、`revision`、`maxRows`、`layout: { columns, items }` 和 `cards`。编辑器需要可放置资料，所以含本人未放置卡片；受工作区配额约束，不并入首页请求。 |
 | `PUT /api/me/layout` | 按 `baseRevision` 整体保存候选位置、新卡、资料变更及有权限的公开许可；成功返回 `{ revision, newCardIds }`。未知所有者字段被拒，别人的卡片 ID 与不存在的卡片一样返回 `404`。 |
-| `GET/PUT /api/me/appearance` | 本人读取生效设定；普通账号写个人覆盖，管理员的默认值写入管理员站点接口。 |
-| `POST /api/me/uploads?purpose=avatar` | 登录和 CSRF 检查后读取限量原始请求体（`application/octet-stream` 或与内容匹配的 PNG、JPEG、WebP MIME）；无 multipart 或外部 URL。`201` 返回 `{ id, url, width, height }`，暂存用途另支持 `card_icon`。 |
-| `GET /api/assets/{id}`、`GET /api/public/assets/{id}` | 返回 `image/png`（二进制，不套 JSON 包装）并禁用缓存。私有资源校验本人和当前关联；公开仅允许当前有效公开卡片引用的图标。头像在公开端点始终不可读。 |
+| `GET /api/me/appearance` | 读取编辑快照：`scope`、`revision`、`config`、`defaults`、`effective`、`viewer`。范围由会话角色确定。 |
+| `PUT /api/me/appearance`、`GET/PUT /api/admin/appearance` | 普通账号保存本人覆盖，管理员另走默认接口。PUT 以 `baseRevision` 和完整 `config` 原子保存设置、图库和媒体绑定；不接受指定账号或范围，冲突 `409 APPEARANCE_CONFLICT`。 |
+| `POST /api/me/uploads?purpose=avatar` | 登录和 CSRF 检查后读取限量原始请求体（`application/octet-stream` 或与内容匹配的 PNG、JPEG、WebP MIME）；无 multipart 或外部 URL。`201` 返回 `{ id, url, width, height }`，单张暂存用途另支持 `card_icon`、`logo`、`background`。 |
+| `POST /api/me/uploads/backgrounds` | 原始二进制帧：1 字节图片数，随后每张 4 字节无符号网络序长度和原始字节。1–8 张，每张不超过 2 MiB；全部验证成功后一次登记并返回预览数组，任何失败整批回滚。 |
+| `GET /api/assets/{id}`、`GET /api/public/assets/{id}` | 返回受控 PNG 或背景 JPEG（不套 JSON 包装、禁用缓存）。背景可加 `?variant=mobile`；公开仅允许当前默认 Logo/图库引用和有效公开卡片的图标。头像始终不可公开。 |
 | `GET /api/me/exports/workspace` | 导出本人导航配置；下载响应 `no-store`，不通过持久公开地址下载。 |
 | `POST /api/me/imports/preview`、`POST /api/me/imports/{id}/commit` | 受限文件上传、校验预检、二次确认提交；令牌绑定操作者和工作区。 |
 | `GET /api/card-runtime/weather` | 首屏后按有限数量卡片 ID 批量取天气。按当前视图重新判定权限；显式公开视图只接受当前公开天气卡 ID，不接收账号或供应方地址。 |
-| `GET/PATCH /api/admin/site` | 当前仅管理员可读写 `registrationOpen` 和 `lanOrigins`。部分更新，两项可在同一事务内保存。内网入口处理为协议、主机和端口，拒绝路径、查询参数、片段或凭据；站点外观另在 PLAT-09 接入。 |
+| `GET/PATCH /api/admin/site` | 当前仅管理员可读写 `registrationOpen` 和 `lanOrigins`。部分更新，两项可在同一事务内保存。内网入口处理为协议、主机和端口，拒绝路径、查询参数、片段或凭据；默认外观独立使用 `/api/admin/appearance`。 |
 | `GET /api/admin/plugins`、`PATCH /api/admin/plugins/{type}`、`PUT /api/admin/plugins/{type}/listing` | 列出所有内置插件；修改允许的默认值；上下架和审计，不允许改代码标识或版本。 |
 | `GET /api/admin/users`、`PUT /api/admin/users/{id}/status`、`POST /api/admin/users/{id}/revoke-sessions`、`GET /api/admin/audit` | 仅管理员。账号以 `q` 包含匹配用户名；列表使用 `page`/`size`，返回 `items`、`page`、`size`、`hasMore`。状态写入 `ACTIVE`/`DISABLED`，启停与撤销使用会话代数使旧会话失效。账号列表不含头像、联系方式及工作区内容；审计只含操作者、动作、对象、结果、时间和追踪号。 |
 
@@ -332,9 +335,9 @@ API 同源，默认 JSON；登录会话由 Cookie 提供，写接口带 CSRF 令
 
 头像只接受 PNG、JPEG、WebP，上传体积最多 512 KiB；验证真实格式与解码像素限制，生成去除元数据的缩略图。用途为 `avatar` 的媒体不能绑定至站点外观或卡片，也不能经公开资源端点读取。头像保存事务只绑定当前用户自己的资源，更换或清空后旧头像不可再通过账号资源地址读取，孤立文件按上述规则回收。头像响应为私有、不可共享缓存，不出现在导航配置导出中。
 
-**PLAT-08 落地范围**：使用 JDK ImageIO 和随 JAR 固定版本的 WebP 解码器；不从上传文件导入元数据或原始名称。两级文件校验先识别真实容器、拒绝多帧并预检尺寸，再限并发解码，重编码为最长边 160 像素、最多 128 KiB 的 PNG。暂存生命周期为 `STAGED → BOUND → RETIRED`；未绑定预览 15 分钟过期。资源入库在站点锁、账号锁内计量；头像绑定与资料更新同事务，解码不持数据库锁。撤回先禁止下一次授权读取，再异步清理文件。
+**媒体落地范围**：使用 JDK ImageIO 和随 JAR 固定版本的 WebP 解码器；不从上传文件导入元数据或原始名称。两级文件校验先识别真实容器、拒绝多帧并预检尺寸，再限并发解码，头像、图标和 Logo 重编码为最长边 160 像素、最多 128 KiB 的 PNG。暂存生命周期为 `STAGED → BOUND → RETIRED`；未绑定预览 15 分钟过期。资源入库在站点锁、账号锁内计量；头像绑定与资料更新同事务，解码不持数据库锁。撤回先禁止下一次授权读取，再异步清理文件。
 
-已登记的媒体只保存在数据卷的 `media/` 分片目录，未保留原件。任务每分钟重验并回收至多 32 条无引用登记，轮扫一个文件分片并清除超过一小时的孤立文件；不清理无关文件。明确回滚时删除本次新文件，提交结果未知时由回收任务核对。公开图片验证同一指定工作区、有效管理员、当前公开且已放置卡片及合法绑定。当前用户界面只接头像，卡片图标编辑以及 Logo、图库属于后续任务。
+已登记的媒体只保存在数据卷的 `media/` 分片目录，未保留原件。任务每分钟重验并回收至多 32 条无引用登记，轮扫一个文件分片并清除超过一小时的孤立文件；不清理无关文件。明确回滚时删除本次新文件，提交结果未知时由回收任务核对。公开图片验证同一指定工作区、有效管理员、当前公开且已放置卡片及合法绑定。图标编辑仍在后续卡片任务。V8 接入 Logo 和背景：背景生成最长边 1600/720 像素的桌面/移动 JPEG，字节上限分别为 384/192 KiB；客户端只为当前背景择一下载。
 
 ### 8.2 个人配置文件
 
@@ -414,7 +417,7 @@ API 同源，默认 JSON；登录会话由 Cookie 提供，写接口带 CSRF 令
 | --- | --- |
 | 工作区 | 1,000 张卡片（含未放置）；最大行数 2,400；单账户卡片规范化 JSON 合计 2 MiB。按工作区检查卡片数与 UTF-8 字节数；布局另校验整数、边界、插件最小尺寸与重叠。超限拒绝而非静默截断。 |
 | 字段 | 卡名 64 字、可选链接备注 200 字、单个链接 2,048 字符、便签 1,000 字、天气城市 64 字；前后端以同一字符计数口径校验。 |
-| 图片资源 | 本期输入：头像单张 512 KiB、卡片图标暂存单张 256 KiB；静态 PNG/JPEG/WebP、每边至多 4096 像素、总像素至多 4,194,304；最多 2 个并行处理。每工作区最多 4 份待绑定、合计 16 份及 1 MiB，站点总登记最多 4096 份及 64 MiB（包括待清理记录）。图库 8 张、单张 2 MiB 与 Logo 单张 512 KiB 是下一阶段预算。 |
+| 图片资源 | 头像/Logo 单张 512 KiB，卡片图标 256 KiB，背景单张 2 MiB、每套 8 张。均为静态 PNG/JPEG/WebP，每边至多 4096 像素、总像素至多 4,194,304，最多 2 个并行处理。每工作区总计 40 份及 12 MiB，背景最多 8 份待绑定；头像、Logo 或图标按用途各最多 4 份待绑定、16 份及 1 MiB。全站总计 4096 份及 64 MiB；均计入待清理记录和背景双版本。 |
 | 导入 | 个人 JSON 文件 16 MiB、已校验预检单保留约 15 分钟；书签数量和一次追加量独立限制。测试最大合法导出可成功导入，校正 Base64 膨胀和请求体上限。 |
 
 设账户独立限额及全站暂存磁盘上限，保证单人达到配额不会用满其他账户的可写空间。多实例、跨站点共享缓存、分布式会话或对象存储不作为首版的前提；有并发或容量证据再扩展。所有指标是起点，不是上线 SLA。
