@@ -13,6 +13,7 @@
 *.log
 *.tmp
 node_modules/
+__pycache__/
 
 # 本地构建、运行数据与实际部署配置
 /frontend/dist/

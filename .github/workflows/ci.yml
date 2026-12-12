@@ -52,5 +52,61 @@ jobs:
           WEBSTATION_TEST_MYSQL_USERNAME: webstation_ci
           WEBSTATION_TEST_MYSQL_PASSWORD: ci-app-disposable-only
         run: ./mvnw -B -ntp -Pmysql-it verify
-      - name: Build single-service image
-        run: docker build --tag webstation:ci .
+      - name: Check site backup guards
+        run: python3 -B -m unittest discover -s deploy/tests
+
+  image-smoke:
+    # 分别在原生 Linux runner 冒烟，不用一次成功构建代替另一架构的运行检查。
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci-image-root-disposable
+          MYSQL_DATABASE: webstation_test_image
+          MYSQL_USER: webstation_ci
+          MYSQL_PASSWORD: ci-image-app-disposable
+        options: >-
+          --health-cmd "mysqladmin ping --host=127.0.0.1 --silent"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/webstation_test_image?sslMode=DISABLED&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: webstation_ci
+      SPRING_DATASOURCE_PASSWORD: ci-image-app-disposable
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run single-service image
+        env:
+          MYSQL_NETWORK: ${{ job.services.mysql.network }}
+          IMAGE_ARCH: ${{ matrix.arch }}
+        run: |
+          image="webstation:ci-${IMAGE_ARCH}"
+          docker build --platform "linux/${IMAGE_ARCH}" --tag "$image" .
+          env_args=(-e SPRING_DATASOURCE_URL -e SPRING_DATASOURCE_USERNAME -e SPRING_DATASOURCE_PASSWORD)
+          docker run --rm --network "$MYSQL_NETWORK" "${env_args[@]}" "$image" migrate
+          docker run -d --rm --name webstation-ci --network "$MYSQL_NETWORK" "${env_args[@]}" \
+            -v /data -p 127.0.0.1::8080 "$image"
+          trap 'docker stop webstation-ci >/dev/null' EXIT
+          origin="http://$(docker port webstation-ci 8080/tcp)"
+          curl -fsS --retry 30 --retry-all-errors --retry-delay 1 "$origin/readyz"
+          curl -fsS "$origin/api/home" | jq -e '.data.cards == []'
+          script=$(curl -fsS "$origin/" | grep -oE '/assets/[^" ]+\.js' | head -1)
+          curl -fsS "$origin$script" -o /dev/null
+          test "$(docker exec webstation-ci id -u)" = 10001
+          for attempt in {1..15}; do
+            if [ "$(docker inspect --format '{{.State.Health.Status}}' webstation-ci)" = healthy ]; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1

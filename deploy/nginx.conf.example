@@ -1,0 +1,61 @@
+# 放在现有 Nginx 的 http 块（如 conf.d/webstation.conf）；替换域名和证书路径。
+# 示例中反代和 webStation 的回环端口在同一宿主机；容器反代请改成隔离网络中的私有地址。
+map $uri $webstation_route {
+    default            other;
+    /api/home          home;
+    /api/auth/csrf     csrf;
+    /api/auth/login    login;
+    /api/auth/register register;
+}
+log_format webstation '$time_iso8601 $webstation_route $status '
+                      '$request_time $upstream_response_time $body_bytes_sent';
+
+server {
+    listen 80;
+    server_name station.example.com;
+    # 只记录固定路由类别、状态、时长和字节数，不记录地址、Cookie、查询串或请求体。
+    access_log /var/log/nginx/webstation-access.log webstation;
+    return 308 https://station.example.com$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name station.example.com;
+    ssl_certificate     /etc/nginx/certs/station.example.com.fullchain.pem;
+    ssl_certificate_key /etc/nginx/certs/station.example.com.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    access_log /var/log/nginx/webstation-access.log webstation;
+    # Nginx 错误日志可能包含 URL；限制访问并配置轮转与保留期限。
+
+    # 16 MiB 的 JSON 与背景图批量协议的帧头都能到达应用，由应用执行自己的授权和限量。
+    client_max_body_size 17m;
+    client_body_timeout 15s;
+    gzip on; # 默认含 text/html；仅额外压缩 JS/CSS，不在这里压缩 API/图片。
+    gzip_types text/css text/javascript application/javascript;
+    gzip_vary on;
+    gzip_min_length 256;
+
+    # 从宿主机回环端口或编排器探测，无需公开给互联网。
+    location = /livez { return 404; }
+    location = /readyz { return 404; }
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Host "";
+        proxy_set_header X-Forwarded-Port "";
+        proxy_set_header X-Real-IP "";
+        proxy_set_header Forwarded "";
+        # 生产应用默认不采信转发头；不启用共享缓存，包括可撤回的公开资源。
+        proxy_cache off;
+        proxy_intercept_errors off;
+        proxy_request_buffering off;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 60s;
+    }
+}

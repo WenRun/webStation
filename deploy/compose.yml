@@ -1,6 +1,6 @@
 services:
   webstation:
-    image: ${WEBSTATION_IMAGE:-webstation:0.1.0-p11}
+    image: ${WEBSTATION_IMAGE:-webstation:0.1.0-p12}
     build:
       context: ..
       dockerfile: Dockerfile
@@ -10,11 +10,14 @@ services:
       SPRING_DATASOURCE_URL: ${SPRING_DATASOURCE_URL:?请配置 webStation 独立 MySQL 库}
       SPRING_DATASOURCE_USERNAME: ${SPRING_DATASOURCE_USERNAME:?请配置常驻账号}
       SPRING_DATASOURCE_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:?请配置常驻账号密码}
+      # 按目标主机的实测内存调整，不设置时沿用 JVM 默认配置。
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:-}
     ports:
       # 默认仅在宿主机回环地址开放，后续由受信任的 HTTPS 反代接入。
       - "${WEBSTATION_BIND_ADDRESS:-127.0.0.1}:${WEBSTATION_HOST_PORT:-8080}:8080"
     volumes:
-      - webstation-data:/data
+      # 默认命名卷，也可使用已经存在的绝对宿主路径，便于停机备份与换卷恢复。
+      - "${WEBSTATION_DATA_SOURCE:-webstation-data}:/data"
     restart: unless-stopped
 
 volumes:
