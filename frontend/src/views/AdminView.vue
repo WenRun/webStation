@@ -37,6 +37,7 @@ const readUnauthorized = computed(() => error.value instanceof ApiError && error
 const auditActions: Record<string, string> = {
   REGISTRATION_UPDATE: '更新开放注册', LAN_ORIGINS_UPDATE: '更新内网入口',
   ACCOUNT_STATUS_UPDATE: '修改账号状态', SESSIONS_REVOKE: '撤销会话',
+  PLUGIN_DEFAULTS_UPDATE: '修改组件默认值', PLUGIN_DELIST: '下架组件', PLUGIN_RELIST: '重新上架组件',
 }
 const formatDate = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -144,6 +145,7 @@ function changePage(kind: 'users' | 'audit', direction: number) {
         <button class="outline-link" type="button" @click="refresh">重试</button>
       </template>
       <template v-else-if="state">
+        <p><RouterLink class="outline-link" to="/workspace/admin/plugins">组件库</RouterLink></p>
         <p v-if="notice?.username === state.viewer.username" role="status">{{ notice.text }}</p>
         <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
         <p v-if="signOutFailed" role="alert">暂时无法确认退出，请重试。</p>
@@ -204,7 +206,7 @@ function changePage(kind: 'users' | 'audit', direction: number) {
               <tbody>
                 <tr v-for="entry in state.audit.items" :key="entry.id">
                   <td>{{ dateLabel(entry.createdAt) }}</td><td>{{ entry.actorUsername }}</td>
-                  <td>{{ auditActions[entry.action] ?? entry.action }}</td><td>{{ entry.targetUsername ?? '—' }}</td>
+                  <td>{{ auditActions[entry.action] ?? entry.action }}</td><td>{{ entry.targetUsername ?? entry.targetPluginType ?? '—' }}</td>
                   <td>{{ entry.outcome === 'SUCCESS' ? '成功' : `失败（${entry.resultCode}）` }}</td>
                 </tr>
               </tbody>

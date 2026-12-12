@@ -4,6 +4,7 @@ import wenrun.webStation.account.AccountSessionMapper;
 import wenrun.webStation.account.SessionIdentity;
 import wenrun.webStation.admin.AdminMapper.AuditEntry;
 import wenrun.webStation.admin.AdminMapper.UserSummary;
+import wenrun.webStation.card.PluginCatalogService;
 import wenrun.webStation.http.RequestFailure;
 import wenrun.webStation.site.SiteMapper;
 import java.util.ArrayList;
@@ -30,15 +31,17 @@ public class AdminService {
     private final SiteMapper site;
     private final AccountSessionMapper accounts;
     private final JsonMapper json;
+    private final PluginCatalogService catalog;
     private final TransactionTemplate transaction;
     private final TransactionTemplate failureAuditTransaction;
 
     public AdminService(AdminMapper admin, SiteMapper site, AccountSessionMapper accounts, JsonMapper json,
-                        PlatformTransactionManager manager) {
+                        PlatformTransactionManager manager, PluginCatalogService catalog) {
         this.admin = admin;
         this.site = site;
         this.accounts = accounts;
         this.json = json;
+        this.catalog = catalog;
         transaction = new TransactionTemplate(manager);
         failureAuditTransaction = new TransactionTemplate(manager);
         failureAuditTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -76,6 +79,28 @@ public class AdminService {
                 if (originsChanged) audit(actor, requestId, origins, "SUCCESS", "OK");
             }
             return new SiteSettings(open, nextOrigins);
+        });
+    }
+
+    public List<PluginCatalogService.Entry> plugins() { return catalog.adminList(); }
+
+    public PluginCatalogService.Entry savePluginDefaults(SessionIdentity actor, String requestId, String type, long revision,
+                                                          PluginCatalogService.Patch patch) {
+        var action = new Action("PLUGIN_DEFAULTS_UPDATE", null, catalog.auditType(type));
+        return change(actor, requestId, List.of(action), () -> {
+            var saved = catalog.changeDefaults(type, revision, patch);
+            audit(actor, requestId, action, "SUCCESS", "OK");
+            return saved;
+        });
+    }
+
+    public PluginCatalogService.Entry savePluginListing(SessionIdentity actor, String requestId, String type, long revision,
+                                                         boolean listed, boolean confirmed) {
+        var action = new Action(listed ? "PLUGIN_RELIST" : "PLUGIN_DELIST", null, catalog.auditType(type));
+        return change(actor, requestId, List.of(action), () -> {
+            var saved = catalog.changeListing(type, revision, listed, confirmed);
+            if (saved.revision() != revision) audit(actor, requestId, action, "SUCCESS", "OK");
+            return saved;
         });
     }
 
@@ -149,7 +174,7 @@ public class AdminService {
 
     private void audit(SessionIdentity actor, String requestId, Action action, String outcome, String code) {
         admin.addAudit(UUID.randomUUID().toString(), actor.userId(), actor.username(), action.code(), action.userId(),
-                outcome, code, requestId);
+                outcome, code, requestId, action.pluginType());
     }
 
     private UserSummary target(Action action) {
@@ -183,7 +208,9 @@ public class AdminService {
         return new Page<>(List.copyOf(rows.subList(0, Math.min(size, rows.size()))), page, size, rows.size() > size);
     }
 
-    private record Action(String code, String userId) {}
+    private record Action(String code, String userId, String pluginType) {
+        Action(String code, String userId) { this(code, userId, null); }
+    }
     public record SiteSettings(boolean registrationOpen, List<String> lanOrigins) {}
     public record Page<T>(List<T> items, int page, int size, boolean hasMore) {}
 }

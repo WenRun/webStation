@@ -139,7 +139,10 @@ class WebStationMysqlIT {
         assertThat(Flyway.configure().dataSource(dataSource).target("7").load().migrate().migrationsExecuted).isEqualTo(1);
         assertThat(get("/readyz").statusCode()).isEqualTo(503);
         jdbc.update("UPDATE site_appearance SET display_name='迁移前站名' WHERE id=1");
+        assertThat(Flyway.configure().dataSource(dataSource).target("8").load().migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(get("/readyz").statusCode()).isEqualTo(503);
         assertThat(DatabaseMigration.migrate(dataSource).migrationsExecuted).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM plugin_catalog WHERE type='link' AND listed=TRUE", Long.class)).isOne();
         assertThat(jdbc.queryForObject("SELECT display_name FROM site_appearance WHERE id=1", String.class)).isEqualTo("迁移前站名");
         jdbc.update("UPDATE site_appearance SET display_name='webStation' WHERE id=1");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM media_assets", Long.class)).isZero();
@@ -174,7 +177,7 @@ class WebStationMysqlIT {
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.TABLES
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'flyway_schema_history' AND TABLE_COMMENT <> ''
-                """, Long.class)).isEqualTo(13L);
+                """, Long.class)).isEqualTo(14L);
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.COLUMNS
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'flyway_schema_history' AND COLUMN_COMMENT = ''
@@ -182,7 +185,7 @@ class WebStationMysqlIT {
         assertThat(jdbc.queryForList("""
                 SELECT COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'flyway_schema_history' AND CONSTRAINT_NAME = 'PRIMARY'
-                """, String.class)).containsExactlyElementsOf(java.util.Collections.nCopies(13, "id"));
+                """, String.class)).containsExactlyElementsOf(java.util.Collections.nCopies(14, "id"));
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()
                 """, Long.class)).isZero();
@@ -1606,6 +1609,181 @@ class WebStationMysqlIT {
         return response.body();
     }
 
+    @Test
+    void changesOnlyCompiledTemplateDefaultsAndAuditsTheOperationWithoutLeakingInput() throws Exception {
+        var admin = layoutOwner("CatalogDefaultsAdmin");
+        var owner = layoutOwner("CatalogDefaultsOwner");
+        var jdbc = new JdbcTemplate(dataSource);
+        jdbc.update("UPDATE users SET role='ADMIN' WHERE id=?", admin.account().id());
+        try {
+            assertError(get("/api/admin/plugins"), 401, "UNAUTHENTICATED");
+            assertError(api("GET", "/api/admin/plugins", owner.cookie(), null, null), 403, "FORBIDDEN");
+            assertError(patchTemplate(owner, "link", Map.of("baseRevision", 0, "name", "越权名称")), 403, "FORBIDDEN");
+            assertError(listPlugin(owner, 0, false, true), 403, "FORBIDDEN");
+            var previous = adminPlugin(admin);
+            long revision = previous.path("revision").asLong();
+            assertThat(previous.path("template").path("type").stringValue()).isEqualTo("link");
+            assertThat(previous.path("template").path("configVersion").asInt()).isOne();
+            assertThat(previous.path("template").path("releaseVersion").stringValue()).isEqualTo("1.0.0");
+            assertThat(previous.path("listed").asBoolean()).isTrue();
+            assertError(patchTemplate(admin, "link", Map.of("baseRevision", revision, "type", "not-configurable")), 400, "INVALID_REQUEST");
+            assertError(patchTemplate(admin, "not-installed-fixture", Map.of("baseRevision", 0, "name", "未编译类型")), 400, "UNSUPPORTED_CARD_TYPE");
+            assertError(patchTemplate(admin, "link", Map.of("baseRevision", revision, "defaultWidth", 3)), 422, "INVALID_PLUGIN_DEFAULTS");
+            assertError(patchTemplate(admin, "link", Map.of("baseRevision", revision, "defaultHeight", 2401)), 422, "INVALID_PLUGIN_DEFAULTS");
+            assertError(patchTemplate(admin, "link", Map.of("baseRevision", revision, "defaultStyle", "invalid-fixture-style")), 422, "INVALID_PLUGIN_DEFAULTS");
+            assertThat(adminPlugin(admin)).isEqualTo(previous);
+
+            String old = cardId(createLink(owner, 0, "已有卡片", null, Map.of("wanUrl", "https://example.test/old")));
+            successData(putLayout(owner, 1, List.of(position(old, 0, 0, 6, 1)), List.of(), List.of()));
+            var saved = successData(patchTemplate(admin, "link", Map.of("baseRevision", revision, "name", "家庭入口",
+                    "description", "内部说明审计测试标记", "defaultStyle", "soft", "defaultWidth", 9, "defaultHeight", 2)));
+            assertThat(saved.path("revision").asLong()).isEqualTo(revision + 1);
+            var memberTemplate = successData(api("GET", "/api/me/plugins", owner.cookie(), null, null)).get(0);
+            assertThat(memberTemplate).isEqualTo(saved.path("template"));
+            assertThat(memberTemplate.path("defaultSize")).isEqualTo(json.readTree("{\"w\":9,\"h\":2}"));
+            assertThat(home(owner).path("layout").path("items").get(0)).isEqualTo(json.valueToTree(position(old, 0, 0, 6, 1)));
+            assertThat(home(owner).path("cards").get(0).path("style").stringValue()).isEqualTo("light");
+            assertThat(layout(owner).path("revision").asLong()).isEqualTo(2);
+            var added = createLink(owner, 2, "使用当前模板", null, Map.of("wanUrl", "https://example.test/new"));
+            assertThat(added.path("style").stringValue()).isEqualTo("soft");
+            assertThat(added.path("title").stringValue()).isEqualTo("使用当前模板");
+            assertError(patchTemplate(admin, "link", Map.of("baseRevision", revision, "name", "旧表单名称")), 409, "PLUGIN_CATALOG_CONFLICT");
+            var clearedField = new java.util.HashMap<String, Object>();
+            clearedField.put("baseRevision", revision + 1);
+            clearedField.put("defaultHeight", null);
+            var cleared = successData(patchTemplate(admin, "link", clearedField));
+            assertThat(cleared.path("template").path("defaultSize")).isEqualTo(json.readTree("{\"w\":9,\"h\":1}"));
+            assertThat(DatabaseMigration.migrate(dataSource).migrationsExecuted).isZero();
+            assertThat(adminPlugin(admin)).isEqualTo(cleared);
+            String audit = api("GET", "/api/admin/audit?size=100", admin.cookie(), null, null).body();
+            assertThat(audit).contains("PLUGIN_DEFAULTS_UPDATE", "\"targetPluginType\":\"link\"", "INVALID_PLUGIN_DEFAULTS", "PLUGIN_CATALOG_CONFLICT")
+                    .doesNotContain("内部说明审计测试标记", "越权名称", "not-installed-fixture", "invalid-fixture-style");
+        } finally {
+            resetCatalog(jdbc);
+            jdbc.update("UPDATE users SET role='MEMBER' WHERE id=?", admin.account().id());
+        }
+    }
+
+    @Test
+    void delistingStopsAllNewInstancesButPreservesExistingPrivateAndPublishedCards() throws Exception {
+        var publisher = layoutOwner("CatalogPublishAdmin");
+        var owner = layoutOwner("CatalogExistingOwner");
+        var jdbc = new JdbcTemplate(dataSource);
+        String previousScope = publishingWorkspace(jdbc);
+        try {
+            assignPublishingFixture(jdbc, publisher);
+            long rev = adminPlugin(publisher).path("revision").asLong();
+            var configured = successData(patchTemplate(publisher, "link", Map.of("baseRevision", rev, "defaultStyle", "dark", "defaultWidth", 8)));
+            rev = configured.path("revision").asLong();
+            var layout = successData(putLayout(publisher, 0, List.of(temporaryPosition("public", 0, 0, 8, 1)),
+                    List.of(Map.of("clientId", "public", "type", "link", "title", "原有公开卡片", "config", Map.of("wanUrl", "https://example.test/"),
+                            "isPublic", true)), List.of()));
+            String pub = layout.path("newCardIds").path("public").stringValue();
+            String own = cardId(createLink(owner, 0, "原有私人卡片", "light", Map.of("wanUrl", "https://example.test/private")));
+            successData(putLayout(owner, 1, List.of(position(own, 0, 0, 6, 1)), List.of(), List.of()));
+            var previousPublic = guest(null);
+            assertThat(previousPublic.toString()).contains(pub, "原有公开卡片");
+            assertError(listPlugin(publisher, rev, false, false), 400, "PLUGIN_CONFIRM_REQUIRED");
+            assertThat(adminPlugin(publisher).path("listed").asBoolean()).isTrue();
+            var removed = successData(listPlugin(publisher, rev, false, true));
+            assertThat(removed.path("listed").asBoolean()).isFalse();
+            rev = removed.path("revision").asLong();
+            for (var user : List.of(publisher, owner)) {
+                assertThat(successData(api("GET", "/api/me/plugins", user.cookie(), null, null)).size()).isZero();
+                assertError(postLink(user, 1, "旧新增表单", Map.of("wanUrl", "https://example.test/") ), 409, "PLUGIN_NOT_LISTED");
+            }
+            var previousOwnerLayout = layout(owner);
+            assertError(putLayout(owner, 2, List.of(position(own, 6, 0, 6, 1), temporaryPosition("new", 12, 0, 6, 1)),
+                    List.of(newLink("new", "未保存的新卡")), List.of(Map.of("cardId", own, "title", "不得部分写入"))), 409, "PLUGIN_NOT_LISTED");
+            assertThat(layout(owner)).isEqualTo(previousOwnerLayout);
+            assertThat(previousOwnerLayout.path("installed").get(0).path("type").stringValue()).isEqualTo("link");
+            var listedOwnerCards = successData(api("GET", "/api/me/cards?type=link", owner.cookie(), null, null));
+            assertThat(listedOwnerCards.path("installed").get(0).path("defaultSize").path("w").asInt()).isEqualTo(6);
+            assertThat(listedOwnerCards.path("items").get(0).path("id").stringValue()).isEqualTo(own);
+            assertThat(guest(null)).isEqualTo(previousPublic);
+            successData(api("PATCH", "/api/me/cards/" + own, owner.cookie(), owner.token(), "{\"baseRevision\":2,\"title\":\"已有卡片仍可编辑\"}"));
+            successData(putLayout(owner, 3, List.of(), List.of(), List.of()));
+            successData(putLayout(owner, 4, List.of(position(own, 1, 1, 6, 1)), List.of(), List.of()));
+            assertThat(home(owner).toString()).contains(own, "已有卡片仍可编辑");
+            successData(putLayout(publisher, 1, List.of(position(pub, 2, 1, 8, 1)), List.of(), List.of()));
+            assertThat(guest(null)).isEqualTo(previousPublic);
+            var restored = successData(listPlugin(publisher, rev, true, false));
+            assertThat(restored.path("template")).isEqualTo(configured.path("template"));
+            assertThat(restored.path("listed").asBoolean()).isTrue();
+            var after = createLink(owner, 5, "恢复后可新建", null, Map.of("wanUrl", "https://example.test/new"));
+            assertThat(after.path("style").stringValue()).isEqualTo("dark");
+            var audit = api("GET", "/api/admin/audit?size=100", publisher.cookie(), null, null).body();
+            assertThat(audit).contains("PLUGIN_DELIST", "PLUGIN_RELIST", "PLUGIN_CONFIRM_REQUIRED", "\"targetPluginType\":\"link\"");
+        } finally {
+            resetCatalog(jdbc);
+            jdbc.update("UPDATE site_settings SET publishing_workspace_id=? WHERE id=1", previousScope);
+            jdbc.update("UPDATE users SET role='MEMBER' WHERE id=?", publisher.account().id());
+        }
+    }
+
+    @Test
+    void locksCatalogReadsThroughCreationAndRollsBackListingWhenAuditFails() throws Exception {
+        var admin = layoutOwner("CatalogLockAdmin");
+        var member = layoutOwner("CatalogLockMember");
+        var jdbc = new JdbcTemplate(dataSource);
+        jdbc.update("UPDATE users SET role='ADMIN' WHERE id=?", admin.account().id());
+        try {
+            long rev = adminPlugin(admin).path("revision").asLong();
+            jdbc.execute("""
+                    CREATE TRIGGER catalog_audit_fixture BEFORE INSERT ON admin_audit FOR EACH ROW
+                    BEGIN
+                        IF NEW.actor_user_id='%s' AND NEW.action='PLUGIN_DELIST' AND NEW.outcome='SUCCESS'
+                        THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='test audit failure'; END IF;
+                    END
+                    """.formatted(admin.account().id()));
+            try {
+                assertError(listPlugin(admin, rev, false, true), 503, "DATABASE_UNAVAILABLE");
+                assertThat(adminPlugin(admin).path("listed").asBoolean()).isTrue();
+                assertThat(adminPlugin(admin).path("revision").asLong()).isEqualTo(rev);
+            } finally { jdbc.execute("DROP TRIGGER catalog_audit_fixture"); }
+
+            // 持有目录排他锁时，真实新增请求须等锁释放后才能读取上架状态，不能用旧快照继续创建。
+            try (var worker = Executors.newSingleThreadExecutor()) {
+                var waiting = new TransactionTemplate(transactions).execute(status -> {
+                    jdbc.update("UPDATE plugin_catalog SET listed=FALSE WHERE type='link'");
+                    var attempt = worker.submit(() -> postLink(member, 0, "并发旧表单", Map.of("wanUrl", "https://example.test/")));
+                    org.assertj.core.api.Assertions.assertThatThrownBy(() -> attempt.get(450, TimeUnit.MILLISECONDS))
+                            .isInstanceOf(java.util.concurrent.TimeoutException.class);
+                    return attempt;
+                });
+                assertThat(waiting).isNotNull();
+                assertError(waiting.get(5, TimeUnit.SECONDS), 409, "PLUGIN_NOT_LISTED");
+            }
+            assertThat(layout(member).path("cards").size()).isZero();
+        } finally {
+            resetCatalog(jdbc);
+            jdbc.update("UPDATE users SET role='MEMBER' WHERE id=?", admin.account().id());
+        }
+    }
+
+    private JsonNode adminPlugin(CardOwner admin) throws Exception {
+        var items = successData(api("GET", "/api/admin/plugins", admin.cookie(), null, null));
+        assertThat(items.size()).isOne();
+        return items.get(0);
+    }
+
+    private HttpResponse<String> patchTemplate(CardOwner owner, String type, Map<String, Object> patch) throws Exception {
+        return api("PATCH", "/api/admin/plugins/" + type, owner.cookie(), owner.token(), json.writeValueAsString(patch));
+    }
+
+    private HttpResponse<String> listPlugin(CardOwner owner, long revision, boolean listed, boolean confirm) throws Exception {
+        return api("PUT", "/api/admin/plugins/link/listing", owner.cookie(), owner.token(),
+                json.writeValueAsString(Map.of("baseRevision", revision, "listed", listed, "confirm", confirm)));
+    }
+
+    private static void resetCatalog(JdbcTemplate jdbc) {
+        // 测试库只有一个已编译类型，复位其运营覆盖，不影响其他用例的默认夹具。
+        jdbc.update("""
+                UPDATE plugin_catalog SET listed=TRUE, name_override=NULL, description_override=NULL,
+                    default_style=NULL, default_width=NULL, default_height=NULL, revision=0 WHERE type='link'
+                """);
+    }
+
     private CardOwner layoutOwner(String username) throws Exception {
         var account = createMember(username, "ACTIVE", "a disposable test password");
         var identity = identities.findActiveIdentity(account.id(), 0);
@@ -1669,6 +1847,7 @@ class WebStationMysqlIT {
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V6__add_layout_items.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V7__add_protected_media.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V8__add_appearance_settings.sql")).isNotNull();
+            assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V9__add_plugin_catalog.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/mapper/MediaAssetMapper.xml")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/static/index.html")).isNotNull();
         }

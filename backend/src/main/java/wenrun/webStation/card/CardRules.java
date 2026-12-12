@@ -25,11 +25,11 @@ public class CardRules {
         return plugins.require(type).definition();
     }
 
-    public CardRow prepareNew(String workspaceId, CardService.Create input) {
+    public CardRow prepareNew(String workspaceId, CardService.Create input, String effectiveDefaultStyle) {
         CardPlugin plugin = plugins.require(input.type());
         CardDefinition definition = plugin.definition();
         var card = new CardService.Card(UUID.randomUUID().toString(), definition.type(), definition.configVersion(),
-                title(input.title()), input.style() == null ? definition.defaultStyle() : style(definition, input.style()),
+                title(input.title()), style(definition, input.style() == null ? effectiveDefaultStyle : input.style()),
                 Boolean.TRUE.equals(input.isPublic()), plugin.normalize(input.config()));
         return row(workspaceId, card);
     }

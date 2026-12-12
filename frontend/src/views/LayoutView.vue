@@ -9,6 +9,7 @@ import { announceSessionChange, useSessionRead, useSignOut } from '../app/sessio
 import CardPublication from '../cards/CardPublication.vue'
 import { publicationLabel } from '../cards/publication'
 import { cardEditor, cardView } from '../cards/registry'
+import { existingPlacementSize, knownTemplates } from '../cards/catalog'
 import { changed, compareDraft, draftFrom, saveBody, savedSnapshot, type LayoutDraft } from '../layout/draft'
 import { describeRect, firstSlot, placementProblem } from '../layout/geometry'
 import { useLayoutDrag } from '../layout/useLayoutDrag'
@@ -21,6 +22,7 @@ const router = useRouter()
 const base = shallowRef<PersonalLayout>()
 const draft = shallowRef<LayoutDraft>()
 const templates = shallowRef<CardTemplate[]>([])
+const seenDefinitions = shallowRef<CardTemplate[]>([])
 const latest = shallowRef<PersonalLayout>()
 const selectedId = ref('')
 const preview = ref(false)
@@ -61,10 +63,20 @@ const geometryDirty = computed(() => {
 const pendingLocalInput = computed(() => !!form.value || geometryDirty.value)
 const guard = computed(() => dirty.value || pendingLocalInput.value || busy.value)
 const editor = computed(() => form.value && cardEditor(form.value.definition.type))
+const definitions = computed(() => knownTemplates(templates.value, seenDefinitions.value, base.value?.installed ?? [], latest.value?.installed ?? []))
 const review = computed(() => base.value && draft.value && latest.value
-  ? compareDraft(base.value, draft.value, latest.value, templates.value) : undefined)
+  ? compareDraft(base.value, draft.value, latest.value, definitions.value) : undefined)
 
-function definition(type: string) { return templates.value.find(template => template.type === type) }
+function definition(type: string) { return definitions.value.find(template => template.type === type) }
+function existingSize(card: SavedCard, template: CardTemplate) {
+  return existingPlacementSize(base.value?.layout.items.find(item => item.cardId === card.id),
+    base.value?.installed?.find(item => item.type === card.type), template)
+}
+function useCatalog(listed: CardTemplate[]) {
+  // 新建入口跟随目录，但保存前的草稿仍认识原先的代码定义，可手动移除已下架的新卡。
+  seenDefinitions.value = knownTemplates(listed, seenDefinitions.value)
+  templates.value = listed
+}
 const available = computed(() => {
   const placed = new Set(currentGrid.value.items.map(item => item.cardId))
   const q = libraryQuery.value.trim().toLocaleLowerCase()
@@ -84,6 +96,7 @@ function clearPrivate() {
   drag.cancel()
   base.value = draft.value = latest.value = form.value = undefined
   templates.value = []
+  seenDefinitions.value = []
   selectedId.value = ''
   preview.value = formPublic.value = false
   busy.value = verifying.value = identityRetry.value = revisionConflict.value = false
@@ -98,7 +111,7 @@ const { value: loaded, pending, error, refresh, clear } = useSessionRead(async s
 
 watch(loaded, value => {
   if (!value) return
-  templates.value = value.library
+  useCatalog(value.library)
   adopt(value.snapshot, draftFrom(value.snapshot))
 })
 watch(error, failure => { if (failure instanceof ApiError && failure.status === 401) expireSession() })
@@ -137,6 +150,9 @@ async function verifyIdentity() {
     } else {
       // 同账号复查只同步已保存头像，不覆盖编辑中的布局草稿。
       if (base.value) base.value = { ...base.value, viewer: { ...base.value.viewer, avatarUrl: viewer.avatarUrl } }
+      const listed = await loadCardTemplates(controller.signal)
+      if (controller.signal.aborted) return
+      useCatalog(listed)
       identityRetry.value = false
     }
   } catch (error) {
@@ -174,8 +190,8 @@ function resetCoordinates() {
 
 function select(cardId: string) { if (!boardBlocked.value) selectedId.value = cardId }
 
-function slotFor(template: CardTemplate, proposed?: GridRect, except?: string) {
-  const rect = proposed ?? firstSlot(template.defaultSize, currentGrid.value.items, maxRows.value)
+function slotFor(template: CardTemplate, proposed?: GridRect, except?: string, size = template.defaultSize) {
+  const rect = proposed ?? firstSlot(size, currentGrid.value.items, maxRows.value)
   const issue = rect ? placementProblem(rect, template.minSize, currentGrid.value.items, except, maxRows.value) : '没有可用空位。'
   if (issue) { reportFailure(issue); return undefined }
   return rect
@@ -184,7 +200,7 @@ function slotFor(template: CardTemplate, proposed?: GridRect, except?: string) {
 function place(card: SavedCard, proposed?: GridRect) {
   const template = definition(card.type)
   if (!draft.value || boardBlocked.value || !template || draft.value.items.some(item => item.cardId === card.id)) return
-  const rect = slotFor(template, proposed)
+  const rect = slotFor(template, proposed, undefined, existingSize(card, template))
   if (!rect) return
   draft.value = { ...draft.value, items: [...draft.value.items, { ...rect, cardId: card.id }] }
   selectedId.value = card.id
@@ -192,7 +208,8 @@ function place(card: SavedCard, proposed?: GridRect) {
 }
 
 function openNew(template: CardTemplate, proposed?: GridRect) {
-  if (!draft.value || boardBlocked.value || !cardEditor(template.type)) return
+  if (!draft.value || boardBlocked.value || !cardEditor(template.type)
+      || !templates.value.some(entry => entry.type === template.type)) return
   if (draft.value.cards.length >= 1000) { reportFailure('已达 1000 张卡片上限。'); return }
   const rect = slotFor(template, proposed)
   if (rect) {
@@ -215,6 +232,10 @@ function openEdit() {
 function applyDetails(details: CardDraft) {
   const active = form.value, current = draft.value
   if (!active || !current || locked.value) return
+  if (!active.cardId && !templates.value.some(template => template.type === active.definition.type)) {
+    reportFailure('该组件已不在新增目录中，请取消新建表单。')
+    return
+  }
   if (active.cardId) {
     draft.value = { ...current, cards: current.cards.map(card => card.id === active.cardId
       ? { ...card, ...details, isPublic: base.value?.canPublish ? formPublic.value : card.isPublic } : card) }
@@ -267,8 +288,8 @@ function removeFromLayout() {
   reportStatus(persisted ? '已从草稿移出，资料仍可重新放置。' : '已移除未保存的新卡片。')
 }
 
-function dragFrom(event: PointerEvent, template: CardTemplate, drop: (rect: GridRect) => void) {
-  if (!boardBlocked.value) drag.start(event, { kind: 'add', rect: { x: 0, y: 0, ...template.defaultSize }, minimum: template.minSize, drop })
+function dragFrom(event: PointerEvent, template: CardTemplate, drop: (rect: GridRect) => void, size = template.defaultSize) {
+  if (!boardBlocked.value) drag.start(event, { kind: 'add', rect: { x: 0, y: 0, ...size }, minimum: template.minSize, drop })
 }
 
 function dragPlaced(event: PointerEvent, item: GridPosition, card: SavedCard, kind: 'move' | 'resize') {
@@ -303,7 +324,15 @@ async function run(job: (signal: AbortSignal) => Promise<void>) {
     if (controller.signal.aborted) return
     const problem = error instanceof ApiError ? error : undefined
     if (problem?.status === 401) { expireSession(); return }
-    if (problem?.code === 'PUBLISHING_FORBIDDEN') {
+    if (problem?.code === 'PLUGIN_NOT_LISTED') {
+      reportFailure('草稿包含已下架的新卡片。请移出这些新卡后再保存，已有卡片不受影响。')
+      try {
+        const listed = await loadCardTemplates(controller.signal)
+        if (!controller.signal.aborted) useCatalog(listed)
+      } catch {
+        if (!controller.signal.aborted) useCatalog([])
+      }
+    } else if (problem?.code === 'PUBLISHING_FORBIDDEN') {
       revisionConflict.value = true
       latest.value = undefined
       reportFailure('此工作区的发布权限已变更，本次未保存。请检查最新版本。')
@@ -413,6 +442,7 @@ function acceptLatest(merge: boolean) {
           <div class="layout-editor">
             <section class="panel library" aria-labelledby="library-heading">
               <h2 id="library-heading">组件库</h2>
+              <p v-if="!templates.length">暂无可添加的组件。</p>
               <ul class="library-list">
                 <li v-for="template in templates" :key="template.type">
                   <span v-if="cardEditor(template.type)" class="palette-grip" aria-hidden="true"
@@ -429,7 +459,7 @@ function acceptLatest(merge: boolean) {
               <ul v-else class="library-list">
                 <li v-for="card in available.slice(0, libraryLimit)" :key="card.id">
                   <span class="palette-grip" aria-hidden="true"
-                    @pointerdown="definition(card.type) && dragFrom($event, definition(card.type)!, rect => place(card, rect))">⠿</span>
+                    @pointerdown="definition(card.type) && dragFrom($event, definition(card.type)!, rect => place(card, rect), existingSize(card, definition(card.type)!))">⠿</span>
                   <span>{{ card.title }}</span>
                   <button class="outline-link mini" type="button" :aria-label="`放置 ${card.title}`"
                     :disabled="boardBlocked || !definition(card.type)" @click="place(card)">＋</button>

@@ -33,11 +33,22 @@ public class WorkspaceAccess {
     }
 
     public long lockForWrite(SessionIdentity identity, boolean changesPublication) {
+        lockWriterAccount(identity, changesPublication);
+        return lockOwnedWorkspace(identity);
+    }
+
+    /** 新建流程在账号锁后、工作区锁前取得组件目录共享锁；调用方必须在同一事务内完成。 */
+    public void lockWriterAccount(SessionIdentity identity, boolean changesPublication) {
         if (changesPublication) publication.lockPublishingWorkspace(identity);
-        // 锁顺序为展示来源（有公开改动时）→ 账号 → 工作区。事务内重验管理员身份与会话代数，不相信旧权限。
+        // 顺序为展示来源（有公开改动时）→ 账号 → 目录（有新增时）→ 工作区。
+        // 在事务内重验管理员身份与会话代数，不相信旧权限。
         String account = changesPublication ? accounts.lockActiveAdministrator(identity.userId(), identity.sessionEpoch())
                 : accounts.lockActiveAccount(identity.userId(), identity.sessionEpoch());
         if (account == null) throw staleSession();
+    }
+
+    /** 必须在同一事务先锁定操作账号，防止改变全站加锁顺序。 */
+    public long lockOwnedWorkspace(SessionIdentity identity) {
         Long revision = workspaces.lockOwnedRevision(identity.workspaceId(), identity.userId());
         if (revision == null) throw staleSession();
         return revision;

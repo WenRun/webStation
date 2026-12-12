@@ -17,10 +17,12 @@ import org.springframework.transaction.annotation.Transactional;
 import wenrun.webStation.account.SessionIdentity;
 import wenrun.webStation.appearance.AppearanceModels;
 import wenrun.webStation.appearance.AppearanceService;
+import wenrun.webStation.card.CardDefinition;
 import wenrun.webStation.card.CardMapper;
 import wenrun.webStation.card.CardRow;
 import wenrun.webStation.card.CardRules;
 import wenrun.webStation.card.CardService;
+import wenrun.webStation.card.PluginCatalogService;
 import wenrun.webStation.http.RequestFailure;
 import wenrun.webStation.site.PublicSiteService;
 import wenrun.webStation.workspace.WorkspaceAccess;
@@ -35,15 +37,17 @@ public class LayoutService {
     private final WorkspaceAccess workspaces;
     private final PublicSiteService site;
     private final AppearanceService appearance;
+    private final PluginCatalogService catalog;
 
     public LayoutService(LayoutMapper layouts, CardMapper cards, CardRules rules, WorkspaceAccess workspaces,
-                         PublicSiteService site, AppearanceService appearance) {
+                         PublicSiteService site, AppearanceService appearance, PluginCatalogService catalog) {
         this.layouts = layouts;
         this.cards = cards;
         this.rules = rules;
         this.workspaces = workspaces;
         this.site = site;
         this.appearance = appearance;
+        this.catalog = catalog;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -51,9 +55,10 @@ public class LayoutService {
         // 编辑器需同时取到已放置和未放置的本人卡片；所有资料与修订号来自同一快照，受工作区配额约束。
         long revision = workspaces.revision(identity);
         var resolved = appearance.effective(identity);
+        var ownCards = cards.findWorkspaceCards(identity.workspaceId()).stream().map(CardRow::toCard).toList();
         return new Snapshot(identity.viewer(), workspaces.canPublish(identity), resolved.name(), site.lanOrigins(), revision, GridRules.MAX_ROWS, resolved,
-                new Grid(GridRules.COLUMNS, layouts.findSavedPositions(identity.workspaceId())),
-                cards.findWorkspaceCards(identity.workspaceId()).stream().map(CardRow::toCard).toList());
+                new Grid(GridRules.COLUMNS, layouts.findSavedPositions(identity.workspaceId())), ownCards,
+                catalog.installedFor(ownCards.stream().map(CardService.Card::type).toList()));
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -69,14 +74,16 @@ public class LayoutService {
     public Saved save(SessionIdentity identity, Save input) {
         boolean changesPublication = input.newCards().stream().anyMatch(card -> card.input().isPublic() != null)
                 || input.cardUpdates().stream().anyMatch(card -> card.input().isPublic() != null);
-        long revision = workspaces.lockForWrite(identity, changesPublication);
-        workspaces.requireRevision(revision, input.baseRevision());
         if (input.items().size() > CardRules.MAX_CARDS || input.newCards().size() > CardRules.MAX_CARDS
                 || input.cardUpdates().size() > CardRules.MAX_CARDS) throw tooMany();
-        return apply(identity, input, revision);
+        workspaces.lockWriterAccount(identity, changesPublication);
+        var creation = catalog.lockForCreation(input.newCards().stream().map(card -> card.input().type()).toList());
+        long revision = workspaces.lockOwnedWorkspace(identity);
+        workspaces.requireRevision(revision, input.baseRevision());
+        return apply(identity, input, revision, creation);
     }
 
-    private Saved apply(SessionIdentity identity, Save input, long revision) {
+    private Saved apply(SessionIdentity identity, Save input, long revision, Map<String, CardDefinition> creation) {
         String workspaceId = identity.workspaceId();
         Set<String> existingIds = new HashSet<>();
         for (Item item : input.items()) if (item.cardId() != null) existingIds.add(item.cardId());
@@ -90,7 +97,7 @@ public class LayoutService {
         var created = new LinkedHashMap<String, CardRow>();
         for (NewCard create : input.newCards()) {
             if (!CLIENT_ID.matcher(create.clientId()).matches() || created.containsKey(create.clientId())) throw invalidReference();
-            created.put(create.clientId(), rules.prepareNew(workspaceId, create.input()));
+            created.put(create.clientId(), rules.prepareNew(workspaceId, create.input(), creation.get(create.input().type()).defaultStyle()));
         }
         List<LayoutMapper.PositionRow> positions = validatePositions(input.items(), existing, created);
 
@@ -162,6 +169,6 @@ public class LayoutService {
     public record Saved(long revision, Map<String, String> newCardIds) {}
     public record Grid(int columns, List<GridPosition> items) {}
     public record Snapshot(SessionIdentity.Viewer viewer, boolean canPublish, String siteName, List<String> lanOrigins, long revision, int maxRows,
-                           AppearanceModels.View appearance, Grid layout, List<CardService.Card> cards) {}
+                           AppearanceModels.View appearance, Grid layout, List<CardService.Card> cards, List<CardDefinition> installed) {}
     public record Navigation(Grid layout, List<CardService.Card> cards) {}
 }

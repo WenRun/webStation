@@ -2,13 +2,13 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | 1.16 · 站点外观、个人继承与图库 |
-| 更新日期 | 2026-12-11 |
+| 文档版本 | 1.17 · 组件目录、默认值与上下架 |
+| 更新日期 | 2026-12-12 |
 | 需求基线 | [PRD v0.18 · 账号头像与导航菜单](requirements.md) |
 | 交互参照 | [导航首页](prototypes/index.html) · [账号设置](prototypes/account.html) · [布局配置](prototypes/layout.html) · [管理员组件库](prototypes/components.html) |
-| 文档边界 | 本文定义实现方案、开发顺序和验收方法。当前实现范围为 P1.1 与 PLAT-01 至 PLAT-09；除明确标注已经接通的能力外，其余接口与数据表为规划，容量数字不是上线 SLA。 |
+| 文档边界 | 本文定义实现方案、开发顺序和验收方法。当前实现范围为 P1.1 与 PLAT-01 至 PLAT-10；除明确标注已经接通的能力外，其余接口与数据表为规划，容量数字不是上线 SLA。 |
 
-**当前代码**：已接通登录退出、会话授权、自助注册、改密和私有联系方式，以及 `/workspace/admin` 的注册开关、账号管理、会话撤销、内网入口与审计。`/workspace/cards` 支持内置 `link` 模板和本人卡片管理；`/workspace/layout` 支持草稿、预览与按修订号保存。登录后 `/api/home` 返回本人已保存且已放置的卡片及内网入口清单，前端完成择址、跳转和顶栏交互。访客网格从指定展示工作区投影已保存且已公开的卡片。已接通本人头像、本地媒体授权、站点默认外观与个人覆盖。卡片图标编辑和模板管理仍在后续阶段。数据库要求 Flyway **V8**。启动方式见 [README](../README.md)，镜像部署及隔离库测试见 [部署说明](../deploy/README.md)。
+**当前代码**：已接通登录退出、会话授权、自助注册、改密和私有联系方式，以及 `/workspace/admin` 的注册开关、账号管理、会话撤销、内网入口与审计。`/workspace/cards` 支持内置 `link` 模板和本人卡片管理；`/workspace/layout` 支持草稿、预览与按修订号保存。登录后 `/api/home` 返回本人已保存且已放置的卡片及内网入口清单，前端完成择址、跳转和顶栏交互。访客网格从指定展示工作区投影已保存且已公开的卡片。已接通本人头像、本地媒体授权、站点默认外观与个人覆盖。管理员可维护组件默认值与上下架，当前可维护类型为 `link`。卡片图标编辑和个人配置迁移仍在后续阶段。数据库要求 Flyway **V9**。启动方式见 [README](../README.md)，镜像部署及隔离库测试见 [部署说明](../deploy/README.md)。
 
 ## 1. 技术选型与开发边界
 
@@ -161,7 +161,7 @@ interface CardPlugin {
 
 各卡片类型从 `configVersion: 1` 起步，首版只校验本版本支持的配置，不提供历史格式转换接口；不支持的版本在导入预检时拒绝。保留版本号供正式上线后按实际变更演进。升级不能物理移除已有数据依赖的插件代码；管理员「下架」只变更目录状态。
 
-**PLAT-04 的接入方式**：后端新增实现 `CardPlugin` 的 Spring Bean，提供不可变模板元数据和规范化函数；`CardPluginRegistry` 拒绝重复 `type`。前端用相同 `type` 在 `frontend/src/cards/views.ts` 与 `frontend/src/cards/registry.ts` 分别注册展示和编辑的异步入口。模板的样式与尺寸默认值由 `GET /api/me/plugins` 提供，表单不自行设定一套默认值。当前只注册 `link`；首页按已放置的类型加载 View，不加载编辑入口。管理员覆盖和目录上下架留给 PLAT-10；公开投影已在 PLAT-07 接入。
+**PLAT-04 的接入方式**：后端新增实现 `CardPlugin` 的 Spring Bean，提供不可变模板元数据和规范化函数；`CardPluginRegistry` 拒绝重复 `type`。前端用相同 `type` 在 `frontend/src/cards/views.ts` 与 `frontend/src/cards/registry.ts` 分别注册展示和编辑的异步入口。模板的样式与尺寸默认值由 `GET /api/me/plugins` 提供，表单不自行设定一套默认值。当前只注册 `link`；首页按已放置的类型加载 View，不加载编辑入口。管理员覆盖和目录上下架已接通；公开投影已在 PLAT-07 接入。
 
 ### 5.2 管理员组件库和上下架语义
 
@@ -175,6 +175,7 @@ interface CardPlugin {
 
 - 目录由「代码定义 + MySQL 管理员覆盖值」合成。新版本只初始化缺失的目录项，不把管理员改过的模板名称、说明、默认样式、宽高或上下架状态覆盖回初始值。模板名称或默认尺寸改变不联动修改已有实例或布局。
 - 管理员下架前二次确认，更新目录并记录审计。**普通新增和书签导入**在事务内重新读取目录并与下架写入串行化，例如对相应 `plugin_catalog` 行取共享锁；不能只相信界面、旧的目录缓存或导入预览时的状态。编辑/重新放置已存在卡片和个人配置恢复不要求上架，只要求类型有已发布的代码并通过相应校验。
+- V9 通过显式 Flyway 迁移补种目录；后续每个交付新类型的版本补充其缺失目录行，不做运行时改表或重置覆盖。不再符合代码样式或尺寸约束的旧覆盖只在合成时回退。
 - 初始注册表只包含已交付的类型。启用「上架」不能让未随应用发布的类型出现，也不从外部下载任何代码。新增类型随下一版镜像发布；重新上下架不需要重新部署。
 
 ### 5.3 首批组件的独立职责
@@ -198,7 +199,7 @@ PLAT-04 的最小 `link` 仅接受 `lanUrl`、`wanUrl`；两项至少其一有�
 
 项目维护的表必须写中文表注释和字段 `COMMENT`，统一用单列 `id` 作主键，不定义数据库外键。保留支持查询和去重的普通索引、唯一索引和 `CHECK` 约束；记录是否存在、跨工作区归属和关联数据清理由服务在同一事务内保证。Flyway 自管的 `flyway_schema_history` 不适用此约定。
 
-V2 在保留 V1 校验和的前提下升级账号、工作区、站点和会话表；V3 到 V6 分别新增本人资料、审计、卡片实例和布局位置；V7 新增媒体登记及头像、图标引用，V8 扩展外观与背景媒体版本。旧开发库须先执行迁移到 V8，再启动更新后的应用。操作说明见 [Flyway 指南](flyway.md)。
+V2 在保留 V1 校验和的前提下升级账号、工作区、站点和会话表；V3 到 V6 分别新增本人资料、审计、卡片实例和布局位置；V7 新增媒体登记及头像、图标引用，V8 扩展外观与背景媒体版本，V9 新增组件目录及审计对象。旧开发库须先执行迁移到 V9，再启动更新后的应用。操作说明见 [Flyway 指南](flyway.md)。
 
 | 表 | 主要字段和约束 |
 | --- | --- |
@@ -206,7 +207,7 @@ V2 在保留 V1 校验和的前提下升级账号、工作区、站点和会话�
 | `workspaces` | `id`、`owner_user_id UNIQUE`、`revision`。普通注册时同事务创建；不通过请求参数指定归属。 |
 | `card_instances` | `id`、`workspace_id`、`type`、`config_version`、`title`、`style`、`is_public DEFAULT FALSE`、`config JSON`。使用全局唯一的 `id`，访问时同时约束 `workspace_id`；有配额计量与创建时间字段。 |
 | `layout_items`（V6 已实现） | `id` 主键，`(workspace_id, card_id)` 唯一；`x/y/w/h` 整数；写入时在工作区事务内校验卡片存在且属于同一工作区，按 `(workspace_id, y, x, card_id)` 索引读取。发布后也不另存一份个人坐标。 |
-| `plugin_catalog` | `id` 主键，`type` 唯一；保存 `listed`、名称/说明/默认样式/宽高覆盖值、修改时间。插件代码版本和最小尺寸由注册表提供，不由库表覆盖。 |
+| `plugin_catalog`（V9） | `id` 主键、`type` 唯一。保存 `listed`、名称/说明/默认样式/宽高覆盖值、目录修订号和修改时间。插件代码版本和最小尺寸由注册表提供，不由库表覆盖。 |
 | `site_settings` | 单记录：注册开关、内网入口、唯一 `publishing_workspace_id`。数据库只存管理员指定展示工作区的引用，不接受访客输入为数据源。 |
 | `site_appearance` / `workspace_appearance`（V8） | 默认与个人覆盖分开，各自有外观修订号。名称和 Logo 引用使用列；备案元组、显示开关、背景模式/间隔/固定图引用使用 `options JSON`。个人未设置字段可空。 |
 | `appearance_gallery`（V8） | 以 `site` 或当前工作区为作用域，保存资源 ID 和从零开始的顺序；每套最多 8 张。 |
@@ -255,7 +256,7 @@ API 同源，默认 JSON；登录会话由 Cookie 提供，写接口带 CSRF 令
 | `POST /api/auth/register` | 自助注册：只接收 `username`、`password`、`confirmPassword`；受站点开关和限流保护，创建普通账号和个人工作区，成功返回 `201`、不自动登录。 |
 | `GET/PATCH /api/me/profile` | 返回本人用户名、`email`、`phone` 和可空 `avatarUrl`。PATCH 省略字段不变，联系方式 `null` / 空白清空；`avatarAssetId` 绑定本人有效头像暂存，显式 `null` 移除。失败保留原绑定和联系方式。 |
 | `POST /api/me/password` | `currentPassword`、`newPassword`、`confirmPassword`；核验当前密码后同步更新密码哈希和会话代数，`204` 为本设备换发会话，其他设备旧会话失效。 |
-| `GET /api/me/plugins` | 登录用户读取内置模板与默认值；PLAT-04 仅返回 `link`。PLAT-10 再接入管理员覆盖和上下架；新增目录与已有实例编辑权限分开。 |
+| `GET /api/me/plugins` | 登录用户只收到已上架模板和生效默认值；本人卡片列表与布局另带 `installed`，仅含本人已有类型的代码定义，用于编辑、过滤和重新放置。 |
 | `GET /api/me/cards` | 本人的卡片摘要；使用 `q`（名称）、`type`（可选）、`page`（默认 1、固定每页 25）；返回 `viewer`、`canPublish`、`revision`、`items`、`page`、`size`、`hasMore`。本人摘要包含已保存状态 `placed`、`isPublic`，不返回地址；普通账号界面不显示公开状态。 |
 | `GET /api/me/cards/{id}` | 本人编辑时读取 `{ revision, card }`；`card` 包含 `id`、`type`、`configVersion`、`title`、`style`、`isPublic` 和规范化 `config`。 |
 | `POST /api/me/cards`、`PATCH/DELETE /api/me/cards/{id}` | 新增未放置卡片、更新、删除。写请求携带 `baseRevision`（DELETE 用查询参数）。默认私有；只有展示管理员可以显式提交布尔 `isPublic`，权限不足为 `403 PUBLISHING_FORBIDDEN`。撤回不移除卡片或位置。 |
@@ -270,10 +271,12 @@ API 同源，默认 JSON；登录会话由 Cookie 提供，写接口带 CSRF 令
 | `POST /api/me/imports/preview`、`POST /api/me/imports/{id}/commit` | 受限文件上传、校验预检、二次确认提交；令牌绑定操作者和工作区。 |
 | `GET /api/card-runtime/weather` | 首屏后按有限数量卡片 ID 批量取天气。按当前视图重新判定权限；显式公开视图只接受当前公开天气卡 ID，不接收账号或供应方地址。 |
 | `GET/PATCH /api/admin/site` | 当前仅管理员可读写 `registrationOpen` 和 `lanOrigins`。部分更新，两项可在同一事务内保存。内网入口处理为协议、主机和端口，拒绝路径、查询参数、片段或凭据；默认外观独立使用 `/api/admin/appearance`。 |
-| `GET /api/admin/plugins`、`PATCH /api/admin/plugins/{type}`、`PUT /api/admin/plugins/{type}/listing` | 列出所有内置插件；修改允许的默认值；上下架和审计，不允许改代码标识或版本。 |
+| `GET /api/admin/plugins` | 列出所有内置类型（含下架），项目为 `{ template, listed, revision }`。 |
+| `PATCH /api/admin/plugins/{type}` | 携带 `baseRevision`，可部分更新 `name`、`description`、`defaultStyle`、`defaultWidth`、`defaultHeight`。省略保持原值，`null` 清除相应覆盖。 |
+| `PUT /api/admin/plugins/{type}/listing` | 携带 `baseRevision` 和 `listed`；下架另需 `confirm: true`。变更与审计原子提交；目录修订冲突 `409 PLUGIN_CATALOG_CONFLICT`。 |
 | `GET /api/admin/users`、`PUT /api/admin/users/{id}/status`、`POST /api/admin/users/{id}/revoke-sessions`、`GET /api/admin/audit` | 仅管理员。账号以 `q` 包含匹配用户名；列表使用 `page`/`size`，返回 `items`、`page`、`size`、`hasMore`。状态写入 `ACTIVE`/`DISABLED`，启停与撤销使用会话代数使旧会话失效。账号列表不含头像、联系方式及工作区内容；审计只含操作者、动作、对象、结果、时间和追踪号。 |
 
-**PLAT-04 个人卡片写入约定**：新增时提交 `type`、`title`、`config` 和 `baseRevision`，可省略 `style` 以使用模板默认值。更新只接受 `title`、`style`、`config` 与 `baseRevision`，至少修改一项；省略保留，提交 `config` 时整体替换。新增返回 `201`，更新返回 `200`，二者的 `data` 均为 `{ revision, card }`；删除返回无正文的 `204`。未登录为 `401`，他人或不存在的卡片 ID 同为 `404`，旧修订号为 `409 REVISION_CONFLICT`。请求体上限仅在卡片写接口放宽至 64 KiB，以容纳两个最大地址及 JSON 转义。
+**PLAT-04 个人卡片写入约定**：新增时提交 `type`、`title`、`config` 和 `baseRevision`，可省略 `style` 以使用事务锁定的生效模板默认值。下架类型拒绝新增及含它的旧布局草稿，返回 `409 PLUGIN_NOT_LISTED`；不检查已有卡片的编辑或摆放。更新只接受 `title`、`style`、`config` 与 `baseRevision`，至少修改一项；省略保留，提交 `config` 时整体替换。新增返回 `201`，更新返回 `200`，二者的 `data` 均为 `{ revision, card }`；删除返回无正文的 `204`。未登录为 `401`，他人或不存在的卡片 ID 同为 `404`，旧修订号为 `409 REVISION_CONFLICT`。请求体上限仅在卡片写接口放宽至 64 KiB，以容纳两个最大地址及 JSON 转义。
 
 读列表和详情时，内容与修订号使用同一数据库快照。写入从会话取工作区，锁定仍有效的账号后再锁本人工作区；校验修订号、卡片归属和配额后，将实例变更与修订号递增一并提交。新建的资料默认未放置；只有布局提交后才进入 `GET /api/home`。数据页删除同时移除该卡已保存的位置，普通资料更新不变更位置。布局保存、关联位置删除及后续导入沿用同一工作区锁和修订号。
 

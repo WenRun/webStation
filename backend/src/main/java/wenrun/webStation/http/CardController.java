@@ -20,7 +20,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import wenrun.webStation.account.SessionIdentity;
 import wenrun.webStation.card.CardDefinition;
-import wenrun.webStation.card.CardPluginRegistry;
+import wenrun.webStation.card.PluginCatalogService;
 import wenrun.webStation.card.CardService;
 
 @RestController
@@ -30,20 +30,20 @@ class CardController {
     // 两个最长合法地址可能含 JSON 转义；仅放宽卡片写入，不改变登录等接口的 4 KiB 限制。
     private static final int MAX_CARD_REQUEST_BYTES = 64 * 1024;
     private final CardService cards;
-    private final CardPluginRegistry plugins;
+    private final PluginCatalogService plugins;
     private final JsonMapper json;
 
     /** 绑定内置模板目录、本人卡片服务和 JSON 请求解析。 */
-    CardController(CardService cards, CardPluginRegistry plugins, JsonMapper json) {
+    CardController(CardService cards, PluginCatalogService plugins, JsonMapper json) {
         this.cards = cards;
         this.plugins = plugins;
         this.json = json;
     }
 
-    /** 登录后读取平台统一的内置模板；不返回个人实例数据或管理配置。 */
+    /** 登录后只返回已上架模板与生效默认值，现有卡片的代码定义由本人数据快照提供。 */
     @GetMapping("/plugins")
     List<CardDefinition> plugins() {
-        return plugins.definitions();
+        return plugins.listed();
     }
 
     /** 用当前会话的工作区检索卡片摘要和修订号，列表不读取私有地址，并附当前工作区的发布能力。 */
@@ -59,7 +59,7 @@ class CardController {
         return cards.read(identity, id);
     }
 
-    /** 创建本人未放置卡片，默认私有；只有展示管理员可选择等放置后公开。 */
+    /** 用锁定的上架模板创建未放置卡片，默认私有；发布授权仍需在创建事务内校验。 */
     @PostMapping(value = "/cards", consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<CardService.CardSnapshot> create(@AuthenticationPrincipal SessionIdentity identity,
                                                     HttpServletRequest request) throws IOException {

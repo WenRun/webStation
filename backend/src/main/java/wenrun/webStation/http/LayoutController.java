@@ -34,7 +34,7 @@ class LayoutController {
         this.json = json;
     }
 
-    /** 读取本人布局编辑快照及预览所用的有效外观和内网入口，不接受其他用户标识。 */
+    /** 读取本人布局、外观与已有类型约束（含下架类型），预览时不接受其他用户标识。 */
     @GetMapping
     LayoutService.Snapshot snapshot(@AuthenticationPrincipal SessionIdentity identity) {
         return layouts.read(identity);

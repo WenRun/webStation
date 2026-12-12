@@ -38,16 +38,16 @@ public interface AdminMapper {
     void revokeSessions(@Param("id") String id);
 
     @Insert("""
-            INSERT INTO admin_audit (id, actor_user_id, actor_username, action, target_user_id, outcome, result_code, request_id)
-            VALUES (#{id}, #{actorId}, #{actorName}, #{action}, #{targetId}, #{outcome}, #{code}, #{requestId})
+            INSERT INTO admin_audit (id, actor_user_id, actor_username, action, target_user_id, outcome, result_code, request_id, target_plugin_type)
+            VALUES (#{id}, #{actorId}, #{actorName}, #{action}, #{targetId}, #{outcome}, #{code}, #{requestId}, #{pluginType})
             """)
     void addAudit(@Param("id") String id, @Param("actorId") String actorId, @Param("actorName") String actorName,
                   @Param("action") String action, @Param("targetId") String targetId, @Param("outcome") String outcome,
-                  @Param("code") String code, @Param("requestId") String requestId);
+                  @Param("code") String code, @Param("requestId") String requestId, @Param("pluginType") String pluginType);
 
     @Select("""
             SELECT a.id, a.actor_username AS actorUsername, a.action, u.username AS targetUsername,
-                   a.outcome, a.result_code AS resultCode, a.request_id AS requestId, a.created_at AS createdAt
+                   a.outcome, a.result_code AS resultCode, a.request_id AS requestId, a.created_at AS createdAt, a.target_plugin_type AS targetPluginType
             FROM admin_audit a LEFT JOIN users u ON u.id = a.target_user_id
             ORDER BY a.created_at DESC, a.id DESC LIMIT #{limit} OFFSET #{offset}
             """)
@@ -56,5 +56,5 @@ public interface AdminMapper {
     record SiteRow(boolean registrationOpen, String lanOrigins) {}
     record UserSummary(String id, String username, String role, String status, Instant createdAt) {}
     record AuditEntry(String id, String actorUsername, String action, String targetUsername, String outcome,
-                      String resultCode, String requestId, Instant createdAt) {}
+                      String resultCode, String requestId, Instant createdAt, String targetPluginType) {}
 }

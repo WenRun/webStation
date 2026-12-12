@@ -49,6 +49,7 @@ export interface AdminAuditItem {
   actorUsername: string
   action: string
   targetUsername: string | null
+  targetPluginType?: string | null
   outcome: 'SUCCESS' | 'FAILED'
   resultCode: string
   requestId: string
@@ -75,6 +76,12 @@ export interface CardTemplate {
   minSize: { w: number; h: number }
 }
 
+export interface PluginCatalogEntry { template: CardTemplate; listed: boolean; revision: number }
+export interface PluginDefaultsPatch {
+  name?: string | null; description?: string | null; defaultStyle?: string | null
+  defaultWidth?: number | null; defaultHeight?: number | null
+}
+
 export interface CardDraft {
   title: string
   style: string
@@ -91,7 +98,7 @@ export interface CardSummary {
   isPublic: boolean
 }
 
-export type CardPage = ResultPage<CardSummary> & { viewer: SessionViewer; canPublish: boolean; revision: number }
+export type CardPage = ResultPage<CardSummary> & { viewer: SessionViewer; canPublish: boolean; revision: number; installed?: CardTemplate[] }
 export type StationCardData = Omit<CardDraft, 'isPublic'> & { id: string; type: string }
 export type SavedCard = StationCardData & { configVersion: number; isPublic: boolean }
 
@@ -114,6 +121,7 @@ export interface PersonalLayout {
   maxRows: number
   layout: StationLayout
   cards: SavedCard[]
+  installed?: CardTemplate[]
 }
 
 export interface LayoutSave {
@@ -306,6 +314,15 @@ export const revokeManagedAccountSessions = (username: string, id: string, signa
     .then(response => expectStatus(response, 204))
 
 export const loadCardTemplates = (signal?: AbortSignal) => load<CardTemplate[]>('/api/me/plugins', signal)
+export const loadAdminPlugins = (signal?: AbortSignal) => load<PluginCatalogEntry[]>('/api/admin/plugins', signal)
+
+export const savePluginDefaults = (username: string, type: string, baseRevision: number, patch: PluginDefaultsPatch, signal?: AbortSignal) =>
+  writeWithCsrf(`/api/admin/plugins/${encodeURIComponent(type)}`, 'PATCH', { baseRevision, ...patch }, signal, username)
+    .then(jsonBody<PluginCatalogEntry>)
+
+export const savePluginListing = (username: string, type: string, baseRevision: number, listed: boolean, confirm: boolean, signal?: AbortSignal) =>
+  writeWithCsrf(`/api/admin/plugins/${encodeURIComponent(type)}/listing`, 'PUT', { baseRevision, listed, confirm }, signal, username)
+    .then(jsonBody<PluginCatalogEntry>)
 
 export const loadCards = (q: string, type: string, page: number, signal?: AbortSignal) =>
   load<CardPage>(`/api/me/cards?${new URLSearchParams({ q, type, page: String(page) })}`, signal)

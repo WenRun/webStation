@@ -4,9 +4,9 @@ import org.springframework.http.HttpStatus;
 import wenrun.webStation.card.CardDefinition;
 import wenrun.webStation.http.RequestFailure;
 
-final class GridRules {
-    static final int COLUMNS = 24;
-    static final int MAX_ROWS = 2_400;
+public final class GridRules {
+    public static final int COLUMNS = 24;
+    public static final int MAX_ROWS = 2_400;
     private final int[] occupied = new int[MAX_ROWS];
 
     void place(GridPosition position, CardDefinition.Size minimum) {

@@ -10,6 +10,7 @@ import CardPublication from '../cards/CardPublication.vue'
 import { publicationLabel } from '../cards/publication'
 import { CARD_TITLE_LIMIT, codePointLength } from '../cards/linkDraft'
 import { cardEditor, cardView } from '../cards/registry'
+import { knownTemplates } from '../cards/catalog'
 import StationHeader from '../station/StationHeader.vue'
 
 const router = useRouter()
@@ -91,8 +92,9 @@ const listBlocked = computed(() => blocked.value || !!editor.value || !!confirma
 const activeEditor = computed(() => editor.value && cardEditor(editor.value.definition.type))
 const preview = computed(() => editor.value && cardView(editor.value.definition.type))
 
+const definitions = computed(() => knownTemplates(state.value?.templates ?? [], state.value?.list.installed ?? []))
 function templateFor(type: string) {
-  return state.value?.templates.find(template => template.type === type)
+  return definitions.value.find(template => template.type === type)
 }
 function styleLabel(card: CardSummary) {
   return templateFor(card.type)?.styles.find(style => style.id === card.style)?.label ?? card.style
@@ -139,6 +141,7 @@ async function perform(run: (signal: AbortSignal) => Promise<void>) {
     const messages: Record<string, string> = {
       REVISION_CONFLICT: '资料已在别处更新，本次操作没有保存。请取消当前操作并刷新列表，再按最新资料重试。',
       CARD_NOT_FOUND: '卡片已删除或不可访问，请刷新列表。',
+      PLUGIN_NOT_LISTED: '此组件已下架，不能新建；请取消操作并刷新目录。',
       CARD_COUNT_LIMIT: '已达 1000 张卡片上限，请删除不需要的卡片后再新建。',
       CARD_DATA_LIMIT: '工作区卡片资料已达 2 MiB 限额，请缩减资料后重试。',
       INVALID_CARD_TITLE: '请输入有效的卡片名称，不超过 64 个字符。',
@@ -153,7 +156,7 @@ async function perform(run: (signal: AbortSignal) => Promise<void>) {
       void refresh()
       return
     }
-    needsRefresh.value = ['REVISION_CONFLICT', 'CARD_NOT_FOUND', 'PUBLISHING_FORBIDDEN'].includes(detail?.code ?? '')
+    needsRefresh.value = ['REVISION_CONFLICT', 'CARD_NOT_FOUND', 'PUBLISHING_FORBIDDEN', 'PLUGIN_NOT_LISTED'].includes(detail?.code ?? '')
     formError.value = (detail?.code && messages[detail.code]) || '暂时无法完成操作，请重试。'
   } finally {
     if (operation === request) {
@@ -248,6 +251,7 @@ function confirmDelete() {
         <p v-if="signOutFailed" role="alert">暂时无法确认退出，请重试。</p>
         <section aria-labelledby="template-heading">
           <h2 id="template-heading">内置模板</h2>
+          <p v-if="!state.templates.length">暂无可添加的组件，已有卡片仍可维护。</p>
           <ul class="card-templates">
             <li v-for="template in state.templates" :key="template.type">
               <strong>{{ template.name }}</strong> · {{ template.description }}
@@ -284,7 +288,7 @@ function confirmDelete() {
             <label for="card-type">类型</label>
             <select id="card-type" v-model="typeInput" :disabled="listBlocked">
               <option value="">全部</option>
-              <option v-for="template in state.templates" :key="template.type" :value="template.type">{{ template.name }}</option>
+              <option v-for="template in definitions" :key="template.type" :value="template.type">{{ template.name }}</option>
             </select>
             <button class="outline-link" type="submit" :disabled="listBlocked">搜索</button>
           </form>
