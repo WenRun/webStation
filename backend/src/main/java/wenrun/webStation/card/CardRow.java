@@ -19,6 +19,7 @@ public class CardRow {
     @TableField(typeHandler = CardConfigTypeHandler.class)
     private JsonNode config;
     private int dataBytes;
+    private String iconAssetId;
 
     public CardRow() {}
 
@@ -43,6 +44,10 @@ public class CardRow {
     public boolean getIsPublic() { return isPublic; }
     public JsonNode getConfig() { return config; }
     public int getDataBytes() { return dataBytes; }
+    public String getIconAssetId() { return iconAssetId; }
+
+    /** 恢复创建的同工作区图标；不从公开或本人卡片 DTO 暴露原存储引用。 */
+    public void bindRestoredIcon(String assetId) { this.iconAssetId = assetId; }
 
     public CardService.Card toCard() {
         return new CardService.Card(id, type, configVersion, title, style, isPublic, config);

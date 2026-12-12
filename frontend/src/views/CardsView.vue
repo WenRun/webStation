@@ -246,6 +246,7 @@ function confirmDelete() {
       <template v-else-if="state">
         <p>「已展示」表示已保存到个人首页。位置和尺寸请到布局配置调整。</p>
         <p class="card-actions"><RouterLink to="/workspace/layout">打开布局配置</RouterLink>
+          <RouterLink to="/workspace/backup">导入与导出</RouterLink>
           <RouterLink v-if="state.list.canPublish" to="/?view=public" target="_blank" rel="noopener">查看访客页</RouterLink></p>
         <p v-if="notice" role="status">{{ notice }}</p>
         <p v-if="signOutFailed" role="alert">暂时无法确认退出，请重试。</p>

@@ -17,10 +17,10 @@
     </select>
     <!-- 在已加锁的布局保存事务内批量创建，避免每个临时 ID 都触发一次 JDBC 往返。 -->
     <insert id="insertNewCards">
-        INSERT INTO card_instances (id, workspace_id, type, config_version, title, style, is_public, config, data_bytes) VALUES
+        INSERT INTO card_instances (id, workspace_id, type, config_version, title, style, is_public, config, data_bytes, icon_asset_id) VALUES
         <foreach collection="rows" item="r" separator=",">
             (#{r.id}, #{r.workspaceId}, #{r.type}, #{r.configVersion}, #{r.title}, #{r.style}, #{r.isPublic},
-             #{r.config,typeHandler=wenrun.webStation.card.CardConfigTypeHandler}, #{r.dataBytes})
+             #{r.config,typeHandler=wenrun.webStation.card.CardConfigTypeHandler}, #{r.dataBytes}, #{r.iconAssetId})
         </foreach>
     </insert>
     <update id="updateDetails">

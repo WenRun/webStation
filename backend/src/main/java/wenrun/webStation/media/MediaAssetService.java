@@ -4,7 +4,9 @@ import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -27,7 +29,9 @@ public class MediaAssetService {
     public static final int GALLERY_LIMIT = 8;
     private static final int WORKSPACE_BYTES = 12 * 1024 * 1024;
     private static final int WORKSPACE_FILES = 40;
-    private static final int SMALL_PURPOSE_BYTES = 1024 * 1024;
+    public static final int CARD_ICON_COUNT = 16;
+    public static final int CARD_ICON_BYTES = 1024 * 1024;
+    private static final int SMALL_PURPOSE_BYTES = CARD_ICON_BYTES;
     private static final int MANAGED_BYTES = 64 * 1024 * 1024;
     private static final int MANAGED_FILES = 4096;
     private final MediaAssetMapper assets;
@@ -115,26 +119,41 @@ public class MediaAssetService {
             workspaces.lockForWrite(identity);
             long bytes = images.stream().mapToLong(Prepared::size).sum();
             int count = images.size();
-            var usage = assets.measureWorkspace(identity.workspaceId(), purpose.code);
-            boolean background = purpose == MediaPurpose.BACKGROUND;
-            if (usage.staged() + count > (background ? GALLERY_LIMIT : 4) || usage.files() + count > WORKSPACE_FILES
-                    || usage.bytes() + bytes > WORKSPACE_BYTES
-                    || !background && (usage.purposeFiles() + count > 16 || usage.purposeBytes() + bytes > SMALL_PURPOSE_BYTES)) {
-                throw new RequestFailure(HttpStatus.CONFLICT, "MEDIA_ACCOUNT_LIMIT", "本账号的图片暂存或存量已达上限，请保存已选图片或等待清理。");
-            }
-            var managed = assets.measureManagedStorage();
-            if (managed.files() + count > MANAGED_FILES || managed.bytes() + bytes > MANAGED_BYTES) {
-                throw new RequestFailure(HttpStatus.CONFLICT, "MEDIA_STORAGE_LIMIT", "站点图片存量已达上限，请联系管理员。");
-            }
+            requireStorage(identity.workspaceId(), purpose, count, bytes, true);
             return images.stream().map(image -> stage(identity, purpose, image)).toList();
         });
     }
 
+    private void requireStorage(String workspaceId, MediaPurpose purpose, int count, long bytes, boolean staged) {
+        requireStorage(workspaceId, purpose, count, bytes, staged, new MediaAssetMapper.Credit(0, 0));
+    }
+
+    private void requireStorage(String workspaceId, MediaPurpose purpose, int count, long bytes, boolean staged,
+                                MediaAssetMapper.Credit credit) {
+        if (count == 0) return;
+        var usage = assets.measureWorkspace(workspaceId, purpose.code);
+        boolean background = purpose == MediaPurpose.BACKGROUND;
+        if ((staged && usage.staged() + count > (background ? GALLERY_LIMIT : 4))
+                || usage.files() - credit.files() + count > WORKSPACE_FILES || usage.bytes() - credit.bytes() + bytes > WORKSPACE_BYTES
+                || !background && (usage.purposeFiles() - credit.files() + count > CARD_ICON_COUNT || usage.purposeBytes() - credit.bytes() + bytes > SMALL_PURPOSE_BYTES)) {
+            throw new RequestFailure(HttpStatus.CONFLICT, "MEDIA_ACCOUNT_LIMIT", "本账号的图片暂存或存量已达上限，请保存已选图片或等待清理。");
+        }
+        var managed = assets.measureManagedStorage();
+        if (managed.files() - credit.files() + count > MANAGED_FILES || managed.bytes() - credit.bytes() + bytes > MANAGED_BYTES) {
+            throw new RequestFailure(HttpStatus.CONFLICT, "MEDIA_STORAGE_LIMIT", "站点图片存量已达上限，请联系管理员。");
+        }
+    }
+
     private Upload stage(SessionIdentity identity, MediaPurpose purpose, Prepared image) {
+        var asset = persist(identity.workspaceId(), purpose, image, false);
+        return new Upload(asset.id(), MediaPaths.privateUrl(asset.id()), asset.width(), asset.height());
+    }
+
+    private MediaAssetMapper.Asset persist(String workspaceId, MediaPurpose purpose, Prepared image, boolean restored) {
         String id = UUID.randomUUID().toString();
         var file = image.primary();
         byte[] mobile = image.mobile() == null ? null : image.mobile().bytes();
-        var asset = new MediaAssetMapper.Asset(id, identity.workspaceId(), purpose.code, file.bytes().length,
+        var asset = new MediaAssetMapper.Asset(id, workspaceId, purpose.code, file.bytes().length,
                 file.width(), file.height(), mobile == null ? null : mobile.length);
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
@@ -148,8 +167,69 @@ public class MediaAssetService {
         } catch (IOException failed) {
             throw storageUnavailable();
         }
-        if (assets.insertStage(asset) != 1) throw new IllegalStateException("无法登记已校验的媒体资源。");
-        return new Upload(id, MediaPaths.privateUrl(id), file.width(), file.height());
+        int inserted = restored ? assets.insertRestoredIcon(asset) : assets.insertStage(asset);
+        if (inserted != 1) throw new IllegalStateException("无法登记已校验的媒体资源。");
+        return asset;
+    }
+
+    /** 备份也要通过同一静态 PNG 解码、尺寸与并行限制，不信任文件声明。 */
+    public BackupIcon normalizeBackupIcon(byte[] png) {
+        if (png.length > MediaPurpose.CARD_ICON.maxInputBytes) throw oversized(MediaPurpose.CARD_ICON);
+        acquire();
+        try { return new BackupIcon(ImageSanitizer.normalize(png, "image/png")); }
+        finally { processors.release(); }
+    }
+
+    /** 在导出快照内只读取本人卡片当前绑定的图标，不读取暂存、头像或外观图片。 */
+    public Map<String, byte[]> exportCardIcons(String workspaceId, Set<String> ids) {
+        if (ids.isEmpty()) return Map.of();
+        if (ids.size() > CARD_ICON_COUNT) throw backupIconUnavailable();
+        var files = new LinkedHashMap<String, byte[]>();
+        long bytes = 0;
+        for (var asset : assets.boundCardIcons(workspaceId)) {
+            if (!ids.contains(asset.id())) continue;
+            var content = store.read(asset);
+            if (content == null || (bytes += content.length) > CARD_ICON_BYTES) throw backupIconUnavailable();
+            files.put(asset.id(), content);
+        }
+        if (!files.keySet().equals(ids)) throw backupIconUnavailable();
+        return files;
+    }
+
+    /** 预检估算替换后额度，不删除或绑定任何文件；最终恢复仍按实际释放量再次校验。 */
+    public void preflightRestoreIcons(String workspaceId, Map<String, BackupIcon> icons) {
+        if (icons.isEmpty()) return;
+        var credit = assets.workspaceIconCredit(workspaceId);
+        long bytes = icons.values().stream().mapToLong(icon -> icon.bytes().length).sum();
+        requireStorage(workspaceId, MediaPurpose.CARD_ICON, icons.size(), bytes, false, credit);
+    }
+
+    /** 仅在持有站点与工作区锁的恢复事务内调用，释放被替换卡片的图标额度，失败不改变旧文件。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Map<String, String> restoreCardIcons(String workspaceId, Set<String> replaced, Map<String, BackupIcon> icons) {
+        for (String id : replaced) {
+            if (assets.deleteUnreferencedCardIcon(id, workspaceId) == 1) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override public void afterCommit() { store.remove(id); }
+                });
+            }
+        }
+        long bytes = icons.values().stream().mapToLong(icon -> icon.bytes().length).sum();
+        requireStorage(workspaceId, MediaPurpose.CARD_ICON, icons.size(), bytes, false);
+        var ids = new LinkedHashMap<String, String>();
+        icons.forEach((ref, icon) -> ids.put(ref, persist(workspaceId, MediaPurpose.CARD_ICON,
+                new Prepared(icon.image, null), true).id()));
+        return ids;
+    }
+
+    private static RequestFailure backupIconUnavailable() {
+        return new RequestFailure(HttpStatus.CONFLICT, "BACKUP_ICON_UNAVAILABLE", "存在不可读取的卡片图标，无法完整导出，请检查图片后重试。");
+    }
+
+    public static final class BackupIcon {
+        private final ImageSanitizer.Image image;
+        private BackupIcon(ImageSanitizer.Image image) { this.image = image; }
+        public byte[] bytes() { return image.bytes(); }
     }
 
     /** 和资料更新共用同一事务及账号锁；任何失败都回滚旧头像关联。 */

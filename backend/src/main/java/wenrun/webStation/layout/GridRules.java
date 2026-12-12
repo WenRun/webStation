@@ -9,7 +9,7 @@ public final class GridRules {
     public static final int MAX_ROWS = 2_400;
     private final int[] occupied = new int[MAX_ROWS];
 
-    void place(GridPosition position, CardDefinition.Size minimum) {
+    public void place(GridPosition position, CardDefinition.Size minimum) {
         int x = position.x(), y = position.y(), w = position.w(), h = position.h();
         // 先判跨度，再用减法判断边界，避免整数溢出；半开区间允许恰好贴边。
         if (w <= 0 || h <= 0 || w > COLUMNS || h > MAX_ROWS || x < 0 || y < 0 || x > COLUMNS - w || y > MAX_ROWS - h) {

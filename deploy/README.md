@@ -1,6 +1,6 @@
 # webStation 开发期部署和验证
 
-本阶段只用于内部验证，支持账号会话、本人联系方式和头像、管理员站点管理、私有链接卡、个人 24 列布局、按入口择址、访客发布、站点及个人外观和组件目录维护。尚不提供第三方插件安装或生产旧数据迁移。Compose 不启动 MySQL 或 Redis；`prod` 会话 Cookie 要求浏览器通过 HTTPS 访问，不能用明文 HTTP 验证生产登录。先执行 Flyway 到 V9。反代不能缓存可撤回的 `/api/home`、私有 `/api/assets/**` 或 `/api/public/assets/**` 响应。
+本阶段只用于内部验证，支持账号会话、本人联系方式和头像、管理员站点管理、私有链接卡、个人 24 列布局、按入口择址、访客发布、站点及个人外观和组件目录维护及个人 JSON 备份恢复。尚不提供第三方插件安装或生产旧数据迁移。Compose 不启动 MySQL 或 Redis；`prod` 会话 Cookie 要求浏览器通过 HTTPS 访问，不能用明文 HTTP 验证生产登录。先执行 Flyway 到 V10。反代不能缓存可撤回的 `/api/home`、私有 `/api/assets/**` 或 `/api/public/assets/**` 响应。
 
 镜像和 Compose 默认启用生产配置 [application-prod.yml](../backend/src/main/resources/application-prod.yml)，与本地默认的 [application-dev.yml](../backend/src/main/resources/application-dev.yml) 分开。连接串、用户名、密码由部署环境提供，不在生产 YAML 中保存实际值；缺项时拒绝启动。裸 JAR 使用生产配置时，需要在运行 `migrate`、`admin init` 和 Web 服务前设置 `SPRING_PROFILES_ACTIVE=prod`。
 
@@ -39,7 +39,7 @@ curl --fail --silent http://127.0.0.1:8080/readyz
 curl --fail --silent http://127.0.0.1:8080/api/home
 ```
 
-`/livez` 不检查数据库；`/readyz` 检查应用要求的 Flyway 版本、数据库连通性和数据目录读写，失败返回 `503`。容器以 UID/GID `10001:10001` 运行；如果用宿主目录替换命名卷，要提供该用户可读写、支持同目录原子重命名的 `/data`。重编码的头像、Logo 和背景桌面/移动版位于其中的 `media/`，不能映射为静态网站目录。若反代限制请求体，批量背景入口的上限需覆盖 8 张各 2 MiB 的原件及 33 字节帧头。备份须同时保留关联的 MySQL 数据与文件。首页及帮助、隐私说明从同一 JAR 提供；Node 只用于镜像构建。Flyway 不会在常驻应用启动时运行。
+`/livez` 不检查数据库；`/readyz` 检查应用要求的 Flyway 版本、数据库连通性和数据目录读写，失败返回 `503`。容器以 UID/GID `10001:10001` 运行；如果用宿主目录替换命名卷，要提供该用户可读写、支持同目录原子重命名的 `/data`。重编码的头像、Logo 和背景桌面/移动版位于其中的 `media/`，不能映射为静态网站目录。若反代限制请求体，批量背景入口的上限需覆盖 8 张各 2 MiB 的原件及 33 字节帧头。备份须同时保留关联的 MySQL 数据与文件。个人导入只临时使用数据卷的 `imports/`，不可映射到静态网址；反代请求体需允许最多 16 MiB 的个人备份，整站备份不保留这类暂存和预检单。首页及帮助、隐私说明从同一 JAR 提供；Node 只用于镜像构建。Flyway 不会在常驻应用启动时运行。
 
 本机可构建宿主架构镜像；需要发布 `amd64`/`arm64` 时，在发布机用 Buildx 构建并分别冒烟验证。暂不提供自动升级或自动备份脚本；开始持有正式数据后再按技术文档演练备份恢复。接入公网之前必须完成后续阶段的认证、限流与运营配置，并加 HTTPS 反代。
 

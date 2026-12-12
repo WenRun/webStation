@@ -32,6 +32,7 @@ const { signingOut, signOutFailed, signOut } = useSignOut(async () => {
         <p v-if="signOutFailed" role="alert">暂时无法确认退出，请重试。</p>
         <RouterLink class="outline-link" to="/workspace/layout">布局配置</RouterLink>
         <RouterLink class="outline-link" to="/workspace/cards">数据管理</RouterLink>
+        <RouterLink class="outline-link" to="/workspace/backup">导入与导出</RouterLink>
         <RouterLink class="outline-link" to="/workspace/appearance">站点配置</RouterLink>
         <RouterLink class="outline-link" to="/workspace/account">账号设置</RouterLink>
         <RouterLink v-if="viewer.canManageSite" class="outline-link" to="/workspace/admin">站点管理</RouterLink>

@@ -14,7 +14,7 @@ class SpaController {
     private final Resource index = new ClassPathResource("static/index.html");
 
     /** 布局配置和数据管理等已知页面路径只返回 SPA 壳；个人资料权限由 API 校验，未知路径不回退。 */
-    @GetMapping(value = {"/", "/help", "/privacy", "/login", "/register", "/workspace", "/workspace/account", "/workspace/cards", "/workspace/layout", "/workspace/appearance", "/workspace/admin", "/workspace/admin/plugins"},
+    @GetMapping(value = {"/", "/help", "/privacy", "/login", "/register", "/workspace", "/workspace/account", "/workspace/cards", "/workspace/layout", "/workspace/appearance", "/workspace/backup", "/workspace/admin", "/workspace/admin/plugins"},
             produces = MediaType.TEXT_HTML_VALUE)
     ResponseEntity<Resource> page() {
         if (!index.exists()) {

@@ -3,6 +3,7 @@ import {
   ApiError, changeManagedAccountStatus, changePassword, createCard, deleteCard, loadAdminAudit, loadCard, loadCards,
   loadCardTemplates, loadHome, loadManagedAccounts, loadPersonalLayout, loadProfile, saveCard, savePersonalLayout,
   loadPublicSite, loadSession, login, logout, register, revokeManagedAccountSessions, saveAdminSite, saveProfile, uploadAvatar,
+  commitWorkspaceImport, downloadWorkspaceBackup, previewWorkspaceImport,
 } from './api'
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify({
@@ -10,6 +11,36 @@ const json = (data: unknown, status = 200) => new Response(JSON.stringify({
 }), {
   status,
   headers: { 'content-type': 'application/json' },
+})
+
+describe('workspace backups', () => {
+  it('downloads an unwrapped attachment only for the expected viewer', async () => {
+    const text = '{"format":"webstation-workspace"}'
+    const attachment = (username: string) => new Response(text, { headers: {
+      'content-type': 'application/json', 'content-disposition': 'attachment; filename="webstation-workspace.json"',
+      'x-webstation-backup-owner': username,
+    } })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(attachment('Fixture')).mockResolvedValueOnce(attachment('Other')))
+    expect(await (await downloadWorkspaceBackup('Fixture')).text()).toBe(text)
+    await expect(downloadWorkspaceBackup('Fixture')).rejects.toMatchObject({ code: 'SESSION_CHANGED' })
+  })
+
+  it('sends raw bytes for preview and an explicit confirmation for the bound job', async () => {
+    const file = new Blob(['{}'], { type: 'application/json' })
+    const csrf = () => json({ token: 'token', viewer: { username: 'Fixture' } })
+    const fetchMock = vi.fn().mockResolvedValueOnce(csrf()).mockResolvedValueOnce(json({ id: 'fixture-job' }, 201))
+      .mockResolvedValueOnce(csrf()).mockResolvedValueOnce(json({ id: 'fixture-job', revision: 2 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const preview = await previewWorkspaceImport('Fixture', file)
+    expect(preview.id).toBe('fixture-job')
+    expect(await commitWorkspaceImport('Fixture', preview.id)).toMatchObject({ revision: 2 })
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/me/imports/preview', expect.objectContaining({
+      method: 'POST', body: file, headers: expect.objectContaining({ 'Content-Type': 'application/octet-stream', 'X-CSRF-TOKEN': 'token' }),
+    }))
+    expect(fetchMock).toHaveBeenNthCalledWith(4, '/api/me/imports/fixture-job/commit', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ confirm: true }),
+    }))
+  })
 })
 
 describe('avatar requests', () => {

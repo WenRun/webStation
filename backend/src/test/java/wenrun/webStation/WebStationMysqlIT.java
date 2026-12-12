@@ -13,6 +13,7 @@ import wenrun.webStation.card.CardService;
 import wenrun.webStation.http.AuthenticatedSessionFixture;
 import wenrun.webStation.media.ImageFixture;
 import wenrun.webStation.media.MediaGarbageCollector;
+import wenrun.webStation.transfer.ImportStageCleanup;
 import wenrun.webStation.workspace.WorkspaceMapper;
 import wenrun.webStation.workspace.WorkspaceRow;
 import java.io.ByteArrayInputStream;
@@ -78,6 +79,7 @@ class WebStationMysqlIT {
     @Autowired AccountSessionMapper identities;
     @Autowired JsonMapper json;
     @Autowired MediaGarbageCollector mediaCleanup;
+    @Autowired ImportStageCleanup importCleanup;
 
     @DynamicPropertySource
     static void useExplicitTestDatabase(DynamicPropertyRegistry properties) {
@@ -141,8 +143,13 @@ class WebStationMysqlIT {
         jdbc.update("UPDATE site_appearance SET display_name='迁移前站名' WHERE id=1");
         assertThat(Flyway.configure().dataSource(dataSource).target("8").load().migrate().migrationsExecuted).isEqualTo(1);
         assertThat(get("/readyz").statusCode()).isEqualTo(503);
+        assertThat(Flyway.configure().dataSource(dataSource).target("9").load().migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(get("/readyz").statusCode()).isEqualTo(503);
+        jdbc.update("UPDATE plugin_catalog SET name_override='保留的运营名称',listed=FALSE WHERE type='link'");
         assertThat(DatabaseMigration.migrate(dataSource).migrationsExecuted).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM plugin_catalog WHERE type='link' AND listed=TRUE", Long.class)).isOne();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM plugin_catalog WHERE type='link' AND listed=FALSE AND name_override='保留的运营名称'", Long.class)).isOne();
+        resetCatalog(jdbc);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM import_jobs", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT display_name FROM site_appearance WHERE id=1", String.class)).isEqualTo("迁移前站名");
         jdbc.update("UPDATE site_appearance SET display_name='webStation' WHERE id=1");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM media_assets", Long.class)).isZero();
@@ -177,7 +184,7 @@ class WebStationMysqlIT {
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.TABLES
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'flyway_schema_history' AND TABLE_COMMENT <> ''
-                """, Long.class)).isEqualTo(14L);
+                """, Long.class)).isEqualTo(15L);
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.COLUMNS
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'flyway_schema_history' AND COLUMN_COMMENT = ''
@@ -185,7 +192,7 @@ class WebStationMysqlIT {
         assertThat(jdbc.queryForList("""
                 SELECT COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE
                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'flyway_schema_history' AND CONSTRAINT_NAME = 'PRIMARY'
-                """, String.class)).containsExactlyElementsOf(java.util.Collections.nCopies(14, "id"));
+                """, String.class)).containsExactlyElementsOf(java.util.Collections.nCopies(15, "id"));
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()
                 """, Long.class)).isZero();
@@ -1784,12 +1791,264 @@ class WebStationMysqlIT {
                 """);
     }
 
+    @Test
+    void transfersOnlyOwnSavedNavigationWithDeduplicatedIconsEvenWhenUnlisted() throws Exception {
+        var source = layoutOwner("BackupSourceProbe");
+        var target = layoutOwner("BackupTargetProbe");
+        var jdbc = new JdbcTemplate(dataSource);
+        String originalPublishing = publishingWorkspace(jdbc);
+        try {
+            assignPublishingFixture(jdbc, source);
+            var published = json.readTree(linkRequest(0, "导出的私人服务", "dark",
+                    Map.of("lanUrl", "http://source-lan.test/service", "wanUrl", "https://public.test/"))).asObject().put("isPublic", true);
+            String first = cardId(successData(api("POST", "/api/me/cards", source.cookie(), source.token(), published.toString())).path("card"));
+            String second = cardId(createLink(source, 1, "未放置备份", "soft", Map.of("wanUrl", "https://unplaced.test/")));
+            successData(putLayout(source, 2, List.of(position(first, 17, 4, 6, 2)), List.of(), List.of()));
+            byte[] png = ImageFixture.raster("png", 40, 30);
+            String originalIcon = stageImage(source, "card_icon", "image/png", png).path("id").stringValue();
+            jdbc.update("UPDATE media_assets SET state='BOUND', expires_at=NULL WHERE id=?", originalIcon);
+            jdbc.update("UPDATE card_instances SET icon_asset_id=? WHERE id IN (?,?)", originalIcon, first, second);
+            assertThat(guest(null).path("cards").size()).isOne();
+
+            byte[] bytes = downloadBackup(source);
+            var exported = json.readTree(bytes);
+            assertThat(exported.path("format").stringValue()).isEqualTo("webstation-workspace");
+            assertThat(exported.path("formatVersion").asInt()).isOne();
+            assertThat(exported.path("columns").asInt()).isEqualTo(24);
+            assertThat(exported.path("cards").size()).isEqualTo(2);
+            assertThat(exported.path("layout").size()).isOne();
+            assertThat(exported.path("assets").size()).isOne();
+            assertThat(exported.path("cards").get(0).path("iconRef")).isEqualTo(exported.path("cards").get(1).path("iconRef"));
+            assertThat(exported.toString()).contains("http://source-lan.test/service").doesNotContain(source.account().username(),
+                    source.account().id(), source.account().workspaceId(), first, second, originalIcon, "viewer", "isPublic", "avatar", "appearance", "code");
+            assertError(get("/api/me/exports/workspace"), 401, "UNAUTHENTICATED");
+
+            String originalTargetCard = cardId(createLink(target, 0, "目标旧数据", "light", Map.of("wanUrl", "https://old.test/")));
+            var avatar = stageImage(target, "avatar", "image/png", png).path("id").stringValue();
+            saveAvatar(target, avatar, "destination@example.test");
+            var appearance = json.createObjectNode().put("name", "导入不改此外观");
+            appearance.putArray("imageIds");
+            successData(saveAppearance(target, false, 0, appearance));
+            var profile = successData(api("GET", "/api/me/profile", target.cookie(), null, null));
+            var targetAppearance = home(target).path("appearance");
+            var previous = layout(target);
+            long catalogRevision = adminPlugin(source).path("revision").asLong();
+            successData(listPlugin(source, catalogRevision, false, true));
+
+            var preview = previewBackupOk(target, bytes);
+            String job = preview.path("id").stringValue();
+            assertThat(preview.path("cardCount").asInt()).isEqualTo(2);
+            assertThat(preview.path("placedCount").asInt()).isOne();
+            assertThat(preview.path("unplacedCount").asInt()).isOne();
+            assertThat(preview.path("iconCount").asInt()).isOne();
+            assertThat(preview.path("replaceCardCount").asInt()).isOne();
+            assertThat(layout(target)).isEqualTo(previous);
+            assertError(commitBackup(source, job, true), 404, "IMPORT_NOT_FOUND");
+            assertError(commitBackup(target, job, false), 400, "IMPORT_CONFIRM_REQUIRED");
+
+            JsonNode complete;
+            try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+                var one = workers.submit(() -> commitBackup(target, job, true));
+                var two = workers.submit(() -> commitBackup(target, job, true));
+                complete = successData(one.get(10, TimeUnit.SECONDS));
+                assertThat(successData(two.get(10, TimeUnit.SECONDS))).isEqualTo(complete);
+            }
+            assertThat(complete.path("revision").asLong()).isEqualTo(previous.path("revision").asLong() + 1);
+            var saved = layout(target);
+            assertThat(saved.path("cards").size()).isEqualTo(2);
+            for (var card : saved.path("cards")) {
+                assertThat(card.path("isPublic").asBoolean()).isFalse();
+                assertThat(cardId(card)).isNotIn(first, second, originalTargetCard);
+            }
+            var position = saved.path("layout").path("items").get(0);
+            assertThat(position).isEqualTo(json.valueToTree(position(position.path("cardId").stringValue(), 17, 4, 6, 2)));
+            assertThat(home(target).path("cards").get(0).path("style").stringValue()).isEqualTo("dark");
+            assertThat(home(target).path("appearance")).isEqualTo(targetAppearance);
+            assertThat(successData(api("GET", "/api/me/profile", target.cookie(), null, null))).isEqualTo(profile);
+            assertThat(layout(target).toString()).doesNotContain("目标旧数据");
+            String newIcon = jdbc.queryForObject("SELECT DISTINCT icon_asset_id FROM card_instances WHERE workspace_id=?", String.class, target.account().workspaceId());
+            assertThat(newIcon).isNotBlank().isNotEqualTo(originalIcon);
+            assertThat(image("/api/assets/" + newIcon, target.cookie())).isNotEmpty();
+            assertError(api("GET", "/api/assets/" + originalIcon, target.cookie(), null, null), 404, "MEDIA_NOT_FOUND");
+            assertThat(backupStage(job)).doesNotExist();
+            // 成功结果幂等，哪怕之后工作区修订再次变化也不会恢复第二次。
+            successData(putLayout(target, complete.path("revision").asLong(), List.of(), List.of(), List.of()));
+            assertThat(successData(commitBackup(target, job, true))).isEqualTo(complete);
+            assertThat(layout(target).path("layout").path("items").size()).isZero();
+
+            // 站点发布账号恢复自己的备份也不继承旧公开许可。
+            String sourceJob = previewBackupOk(source, bytes).path("id").stringValue();
+            successData(commitBackup(source, sourceJob, true));
+            assertThat(guest(null).path("cards").size()).isZero();
+            assertError(api("GET", "/api/assets/" + originalIcon, source.cookie(), null, null), 404, "MEDIA_NOT_FOUND");
+            assertThat(mediaFile(originalIcon)).doesNotExist();
+        } finally {
+            resetCatalog(jdbc);
+            jdbc.update("UPDATE site_settings SET publishing_workspace_id=? WHERE id=1", originalPublishing);
+            jdbc.update("UPDATE users SET role='MEMBER' WHERE id=?", source.account().id());
+        }
+    }
+
+    @Test
+    void rejectsUnsupportedOrChangedBackupsAndNeverChangesTargetDuringPreview() throws Exception {
+        var owner = layoutOwner("BackupValidationProbe");
+        var before = layout(owner);
+        String good = """
+                {"format":"webstation-workspace","formatVersion":1,"columns":24,"cards":[
+                  {"ref":"a","type":"link","configVersion":1,"title":"恢复目标","style":"light","config":{"wanUrl":"https://valid.test/"}},
+                  {"ref":"b","type":"link","configVersion":1,"title":"恢复目标二","style":"soft","config":{"lanUrl":"http://private.test/"}}
+                ],"layout":[{"cardRef":"a","x":0,"y":0,"w":6,"h":1},{"cardRef":"b","x":6,"y":0,"w":6,"h":1}]}
+                """;
+        assertError(previewBackup(owner, good.replace("\"columns\":24", "\"columns\":24,\"columns\":24")), 400, "BACKUP_INVALID_JSON");
+        assertError(previewBackup(owner, good + " {}"), 400, "BACKUP_INVALID_JSON");
+        assertError(previewBackup(owner, good.replace("\"columns\":24", "\"columns\":12")), 422, "BACKUP_UNSUPPORTED_FORMAT");
+        assertError(previewBackup(owner, good.replace("\"configVersion\":1", "\"configVersion\":2")), 422, "BACKUP_UNSUPPORTED_PLUGIN");
+        assertError(previewBackup(owner, good.replace("\"type\":\"link\"", "\"type\":\"not-bundled\"")), 422, "BACKUP_UNSUPPORTED_PLUGIN");
+        assertError(previewBackup(owner, good.replace("\"title\":\"恢复目标\"", "\"isPublic\":true,\"title\":\"恢复目标\"")),
+                422, "BACKUP_INVALID_DOCUMENT");
+        assertError(previewBackup(owner, good.replace("https://valid.test/", "javascript:void(0)")), 400, "INVALID_CARD_URL");
+        assertError(previewBackup(owner, good.replace("\"x\":6", "\"x\":1")), 422, "GRID_OVERLAP");
+        assertError(previewBackup(owner, good.replace("\"x\":6", "\"x\":23")), 422, "GRID_BOUNDS");
+        assertError(previewBackup(owner, good.replace("\"cardRef\":\"b\"", "\"cardRef\":\"missing\"")), 422, "BACKUP_INVALID_DOCUMENT");
+        String badIcon = json.writeValueAsString(iconArchive("错误图标测试", Base64.getEncoder().encodeToString(new byte[] {1, 2, 3})));
+        assertError(previewBackup(owner, badIcon), 422, "BACKUP_INVALID_ICON");
+        assertThat(layout(owner)).isEqualTo(before);
+
+        String old = successData(previewBackup(owner, good)).path("id").stringValue();
+        String tampered = successData(previewBackup(owner, good)).path("id").stringValue();
+        assertError(commitBackup(owner, old, true), 404, "IMPORT_NOT_FOUND");
+        assertThat(backupStage(old)).doesNotExist();
+        byte[] modified = Files.readAllBytes(backupStage(tampered));
+        modified[modified.length - 2] ^= 1;
+        Files.write(backupStage(tampered), modified);
+        assertError(commitBackup(owner, tampered, true), 409, "IMPORT_PAYLOAD_CHANGED");
+        String expired = successData(previewBackup(owner, good)).path("id").stringValue();
+        var jdbc = new JdbcTemplate(dataSource);
+        jdbc.update("UPDATE import_jobs SET expires_at=DATE_SUB(CURRENT_TIMESTAMP(6), INTERVAL 1 SECOND) WHERE id=?", expired);
+        assertError(commitBackup(owner, expired, true), 410, "IMPORT_EXPIRED");
+        importCleanup.sweep();
+        assertThat(backupStage(expired)).doesNotExist();
+        assertThat(layout(owner)).isEqualTo(before);
+        String stale = successData(previewBackup(owner, good)).path("id").stringValue();
+        var typed = createLink(owner, 0, "预检后新增", "light", Map.of("wanUrl", "https://recent.test/"));
+        assertError(commitBackup(owner, stale, true), 409, "REVISION_CONFLICT");
+        assertThat(layout(owner).path("cards").get(0).path("id")).isEqualTo(typed.path("id"));
+    }
+
+    @Test
+    void rollsBackOldCardsAndIconFilesAndAllowsRetryAfterAWriteFailure() throws Exception {
+        var owner = layoutOwner("BackupRollbackProbe");
+        var jdbc = new JdbcTemplate(dataSource);
+        String old = cardId(createLink(owner, 0, "回滚保留旧卡", null, Map.of("wanUrl", "https://old.test/")));
+        byte[] png = ImageFixture.raster("png", 31, 27);
+        String icon = stageImage(owner, "card_icon", "image/png", png).path("id").stringValue();
+        jdbc.update("UPDATE media_assets SET state='BOUND',expires_at=NULL WHERE id=?", icon);
+        jdbc.update("UPDATE card_instances SET icon_asset_id=? WHERE id=?", icon, old);
+        var before = layout(owner);
+        String body = json.writeValueAsString(iconArchive("恢复的新卡", Base64.getEncoder().encodeToString(png)));
+        String job = successData(previewBackup(owner, body)).path("id").stringValue();
+        long files = managedFiles();
+        jdbc.execute("""
+                CREATE TRIGGER reject_restore_layout BEFORE INSERT ON layout_items FOR EACH ROW
+                BEGIN
+                    IF NEW.workspace_id='%s' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture failure'; END IF;
+                END
+                """.formatted(owner.account().workspaceId()));
+        try {
+            assertError(commitBackup(owner, job, true), 503, "DATABASE_UNAVAILABLE");
+            assertThat(layout(owner)).isEqualTo(before);
+            assertThat(managedFiles()).isEqualTo(files);
+            assertThat(image("/api/assets/" + icon, owner.cookie())).isNotEmpty();
+            assertThat(backupStage(job)).exists();
+            assertThat(jdbc.queryForObject("SELECT state FROM import_jobs WHERE id=?", String.class, job)).isEqualTo("PREVIEWED");
+        } finally { jdbc.execute("DROP TRIGGER reject_restore_layout"); }
+        assertThat(successData(commitBackup(owner, job, true)).path("cardCount").asInt()).isOne();
+        assertThat(layout(owner).toString()).contains("恢复的新卡").doesNotContain(old, "回滚保留旧卡");
+        assertThat(mediaFile(icon)).doesNotExist();
+        assertThat(backupStage(job)).doesNotExist();
+    }
+
+    @Test
+    void canRestoreAnActualExportAtBothTheCardAndCanonicalByteLimits() throws Exception {
+        var source = layoutOwner("BackupLimitSource");
+        var target = layoutOwner("BackupLimitTarget");
+        var doc = json.createObjectNode().put("format", "webstation-workspace").put("formatVersion", 1).put("columns", 24);
+        var cards = doc.putArray("cards");
+        var layout = doc.putArray("layout");
+        String prefix = "https://example.test/";
+        var sample = new CardService.Card("00000000-0000-0000-0000-000000000000", "link", 1, "样本-0000", "light", false,
+                json.createObjectNode().put("wanUrl", prefix));
+        int overhead = json.writeValueAsBytes(sample).length;
+        int limit = 2 * 1024 * 1024;
+        for (int index = 0; index < 1000; index++) {
+            String ref = "card-" + index;
+            int budget = limit / 1000 + (index < limit % 1000 ? 1 : 0);
+            cards.addObject().put("ref", ref).put("type", "link").put("configVersion", 1)
+                    .put("title", String.format(Locale.ROOT, "样本-%04d", index)).put("style", "light")
+                    .putObject("config").put("wanUrl", prefix + "a".repeat(budget - overhead));
+            layout.addObject().put("cardRef", ref).put("w", 6).put("h", 1).put("x", index % 4 * 6).put("y", index / 4);
+        }
+        String first = previewBackupOk(source, json.writeValueAsBytes(doc)).path("id").stringValue();
+        assertThat(successData(commitBackup(source, first, true)).path("cardCount").asInt()).isEqualTo(1000);
+        var bytes = downloadBackup(source);
+        String second = previewBackupOk(target, bytes).path("id").stringValue();
+        assertThat(successData(commitBackup(target, second, true)).path("placedCount").asInt()).isEqualTo(1000);
+        var jdbc = new JdbcTemplate(dataSource);
+        assertThat(jdbc.queryForObject("SELECT SUM(data_bytes) FROM card_instances WHERE workspace_id=?", Long.class,
+                target.account().workspaceId())).isEqualTo((long) limit);
+    }
+
+    private Map<String, Object> iconArchive(String title, String data) {
+        return Map.of("format", "webstation-workspace", "formatVersion", 1, "columns", 24,
+                "cards", List.of(Map.of("ref", "card", "type", "link", "configVersion", 1, "title", title, "style", "light",
+                        "config", Map.of("wanUrl", "https://example.test/"), "iconRef", "icon")),
+                "layout", List.of(Map.of("cardRef", "card", "x", 0, "y", 0, "w", 6, "h", 1)),
+                "assets", List.of(Map.of("ref", "icon", "contentType", "image/png", "data", data)));
+    }
+
+    private byte[] downloadBackup(CardOwner owner) throws Exception {
+        var request = HttpRequest.newBuilder(uri("/api/me/exports/workspace")).header("Cookie", owner.cookie())
+                .header("Accept", "application/json").timeout(Duration.ofSeconds(25)).GET().build();
+        var response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
+        assertThat(response.headers().firstValue("Content-Disposition").orElseThrow()).contains("attachment", "webstation-workspace.json");
+        assertThat(response.headers().firstValue("X-WebStation-Backup-Owner")).contains(owner.account().username());
+        return response.body();
+    }
+
+    private HttpResponse<String> previewBackup(CardOwner owner, String body) throws Exception {
+        return previewBackup(owner, body.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private HttpResponse<String> previewBackup(CardOwner owner, byte[] bytes) throws Exception {
+        var request = HttpRequest.newBuilder(uri("/api/me/imports/preview")).header("Cookie", owner.cookie())
+                .header("X-CSRF-TOKEN", owner.token()).header("Content-Type", "application/octet-stream")
+                .timeout(Duration.ofSeconds(25)).POST(HttpRequest.BodyPublishers.ofByteArray(bytes)).build();
+        return client.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private JsonNode previewBackupOk(CardOwner owner, byte[] bytes) throws Exception {
+        var result = previewBackup(owner, bytes);
+        assertThat(result.statusCode()).as(result.body()).isEqualTo(201);
+        return successData(result);
+    }
+
+    private HttpResponse<String> commitBackup(CardOwner owner, String id, boolean confirm) throws Exception {
+        var request = HttpRequest.newBuilder(uri("/api/me/imports/" + id + "/commit")).header("Cookie", owner.cookie())
+                .header("X-CSRF-TOKEN", owner.token()).header("Content-Type", "application/json")
+                .timeout(Duration.ofSeconds(25)).POST(HttpRequest.BodyPublishers.ofString("{\"confirm\":" + confirm + '}')).build();
+        return client.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static Path backupStage(String id) { return STORAGE.resolve("imports").resolve(id + ".json"); }
+
     private CardOwner layoutOwner(String username) throws Exception {
         var account = createMember(username, "ACTIVE", "a disposable test password");
         var identity = identities.findActiveIdentity(account.id(), 0);
         assertThat(identity).isNotNull();
         // HTTP 测试仍通过真实 Cookie、CSRF 和代数校验；已有登录测试继续覆盖限流本身。
-        var csrf = csrf(AuthenticatedSessionFixture.cookie(sessions, identity));
+        var csrf = AuthenticatedSessionFixture.authenticated(sessions, identity);
         return new CardOwner(account, csrf.cookie(), csrf.token());
     }
 
@@ -1848,6 +2107,7 @@ class WebStationMysqlIT {
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V7__add_protected_media.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V8__add_appearance_settings.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V9__add_plugin_catalog.sql")).isNotNull();
+            assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V10__add_workspace_import_jobs.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/mapper/MediaAssetMapper.xml")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/static/index.html")).isNotNull();
         }

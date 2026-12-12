@@ -18,6 +18,29 @@
         VALUES (#{asset.id}, #{asset.workspaceId}, #{asset.purpose}, 'STAGED', #{asset.sizeBytes}, #{asset.width}, #{asset.height}, #{asset.mobileSizeBytes},
                 DATE_ADD(CURRENT_TIMESTAMP(6), INTERVAL 15 MINUTE))
     </insert>
+    <insert id="insertRestoredIcon">
+        INSERT INTO media_assets (id, workspace_id, purpose, state, size_bytes, width, height)
+        VALUES (#{asset.id}, #{asset.workspaceId}, 'card_icon', 'BOUND', #{asset.sizeBytes}, #{asset.width}, #{asset.height})
+    </insert>
+    <select id="boundCardIcons" resultType="wenrun.webStation.media.MediaAssetMapper$Asset">
+        SELECT <include refid="fields"/> FROM media_assets a
+        WHERE a.workspace_id = #{workspaceId} AND a.purpose = 'card_icon' AND a.state = 'BOUND'
+          AND EXISTS (SELECT 1 FROM card_instances c WHERE c.workspace_id = a.workspace_id AND c.icon_asset_id = a.id)
+    </select>
+    <select id="workspaceIconCredit" resultType="wenrun.webStation.media.MediaAssetMapper$Credit">
+        SELECT COUNT(*), COALESCE(SUM(a.size_bytes), 0) FROM media_assets a
+        WHERE a.workspace_id = #{workspaceId} AND a.purpose = 'card_icon' AND a.state = 'BOUND'
+          AND EXISTS (SELECT 1 FROM card_instances c WHERE c.workspace_id = a.workspace_id AND c.icon_asset_id = a.id)
+          AND NOT EXISTS (SELECT 1 FROM card_instances c WHERE c.workspace_id &lt;&gt; a.workspace_id AND c.icon_asset_id = a.id)
+          AND NOT EXISTS (SELECT 1 FROM user_profiles p WHERE p.avatar_asset_id = a.id)
+          AND NOT EXISTS (SELECT 1 FROM site_appearance s WHERE s.logo_asset_id = a.id)
+          AND NOT EXISTS (SELECT 1 FROM workspace_appearance p WHERE p.logo_asset_id = a.id)
+          AND NOT EXISTS (SELECT 1 FROM appearance_gallery g WHERE g.asset_id = a.id)
+    </select>
+    <delete id="deleteUnreferencedCardIcon">
+        DELETE a FROM media_assets a WHERE a.id = #{id} AND a.workspace_id = #{workspaceId}
+          AND a.purpose = 'card_icon' AND a.state = 'BOUND' AND <include refid="noReferences"/>
+    </delete>
     <select id="lockStage" resultType="wenrun.webStation.media.MediaAssetMapper$Asset">
         SELECT <include refid="fields"/> FROM media_assets a
         WHERE a.id = #{id} AND a.workspace_id = #{workspaceId} AND a.purpose = #{purpose}
@@ -64,7 +87,10 @@
     <sql id="garbage">
         ((a.state IN ('STAGED', 'RETIRED') AND a.expires_at &lt;= CURRENT_TIMESTAMP(6)) OR
          (a.state = 'BOUND' AND a.created_at &lt;= DATE_SUB(CURRENT_TIMESTAMP(6), INTERVAL 15 MINUTE)))
-        AND NOT EXISTS (SELECT 1 FROM user_profiles p WHERE p.avatar_asset_id = a.id)
+        AND <include refid="noReferences"/>
+    </sql>
+    <sql id="noReferences">
+        NOT EXISTS (SELECT 1 FROM user_profiles p WHERE p.avatar_asset_id = a.id)
         AND NOT EXISTS (SELECT 1 FROM card_instances c WHERE c.icon_asset_id = a.id)
         AND NOT EXISTS (SELECT 1 FROM site_appearance s WHERE s.logo_asset_id = a.id)
         AND NOT EXISTS (SELECT 1 FROM workspace_appearance p WHERE p.logo_asset_id = a.id)

@@ -97,6 +97,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
           <span class="station-account-name">{{ viewer.username }}</span>
           <RouterLink to="/workspace/layout" @click="close()">布局配置</RouterLink>
           <RouterLink to="/workspace/cards" @click="close()">数据管理</RouterLink>
+          <RouterLink to="/workspace/backup" @click="close()">导入与导出</RouterLink>
           <RouterLink to="/workspace/appearance" @click="close()">站点配置</RouterLink>
           <RouterLink to="/workspace/account" @click="close()">账号设置</RouterLink>
           <RouterLink to="/workspace" @click="close()">个人后台</RouterLink>

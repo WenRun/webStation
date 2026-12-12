@@ -313,6 +313,38 @@ export const revokeManagedAccountSessions = (username: string, id: string, signa
   writeWithCsrf(`/api/admin/users/${encodeURIComponent(id)}/revoke-sessions`, 'POST', undefined, signal, username)
     .then(response => expectStatus(response, 204))
 
+export interface WorkspaceRestoreResult {
+  id: string
+  revision: number
+  cardCount: number
+  placedCount: number
+  unplacedCount: number
+  iconCount: number
+}
+
+export interface WorkspaceImportPreview extends Omit<WorkspaceRestoreResult, 'revision'> {
+  baseRevision: number
+  expiresInSeconds: number
+  replaceCardCount: number
+  replacePlacedCount: number
+}
+
+export async function downloadWorkspaceBackup(username: string, signal?: AbortSignal) {
+  const response = await request('/api/me/exports/workspace', { signal })
+  // 附件与当次真实会话绑定，哪怕点击后跨标签换号，也不把别的账号文件保存到旧页面。
+  if (response.headers.get('x-webstation-backup-owner') !== username) throw new ApiError(401, null, 'SESSION_CHANGED')
+  if (!response.headers.get('content-disposition')?.startsWith('attachment')
+      || !response.headers.get('content-type')?.startsWith('application/json')) throw apiError(response)
+  return response.blob()
+}
+
+export const previewWorkspaceImport = (username: string, file: Blob, signal?: AbortSignal) =>
+  writeWithCsrf('/api/me/imports/preview', 'POST', file, signal, username).then(jsonBody<WorkspaceImportPreview>)
+
+export const commitWorkspaceImport = (username: string, id: string, signal?: AbortSignal) =>
+  writeWithCsrf(`/api/me/imports/${encodeURIComponent(id)}/commit`, 'POST', { confirm: true }, signal, username)
+    .then(jsonBody<WorkspaceRestoreResult>)
+
 export const loadCardTemplates = (signal?: AbortSignal) => load<CardTemplate[]>('/api/me/plugins', signal)
 export const loadAdminPlugins = (signal?: AbortSignal) => load<PluginCatalogEntry[]>('/api/admin/plugins', signal)
 

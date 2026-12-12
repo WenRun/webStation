@@ -9,6 +9,10 @@ public interface MediaAssetMapper {
     Usage measureWorkspace(@Param("workspaceId") String workspaceId, @Param("purpose") String purpose);
     Usage measureManagedStorage();
     int insertStage(@Param("asset") Asset asset);
+    int insertRestoredIcon(@Param("asset") Asset asset);
+    List<Asset> boundCardIcons(@Param("workspaceId") String workspaceId);
+    Credit workspaceIconCredit(@Param("workspaceId") String workspaceId);
+    int deleteUnreferencedCardIcon(@Param("id") String id, @Param("workspaceId") String workspaceId);
     Asset lockStage(@Param("id") String id, @Param("workspaceId") String workspaceId, @Param("purpose") String purpose);
     int bindStage(@Param("id") String id, @Param("workspaceId") String workspaceId, @Param("purpose") String purpose);
     int retireAvatar(@Param("id") String id, @Param("workspaceId") String workspaceId);
@@ -22,4 +26,5 @@ public interface MediaAssetMapper {
         boolean background() { return "background".equals(purpose); }
     }
     record Usage(long files, long bytes, long staged, long purposeFiles, long purposeBytes) {}
+    record Credit(long files, long bytes) {}
 }
