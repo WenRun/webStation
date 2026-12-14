@@ -7,7 +7,6 @@ import wenrun.webStation.admin.AdminMapper.UserSummary;
 import wenrun.webStation.card.PluginCatalogService;
 import wenrun.webStation.http.RequestFailure;
 import wenrun.webStation.site.SiteMapper;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -21,7 +20,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
-import tools.jackson.databind.json.JsonMapper;
 
 @Service
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
@@ -30,17 +28,15 @@ public class AdminService {
     private final AdminMapper admin;
     private final SiteMapper site;
     private final AccountSessionMapper accounts;
-    private final JsonMapper json;
     private final PluginCatalogService catalog;
     private final TransactionTemplate transaction;
     private final TransactionTemplate failureAuditTransaction;
 
-    public AdminService(AdminMapper admin, SiteMapper site, AccountSessionMapper accounts, JsonMapper json,
+    public AdminService(AdminMapper admin, SiteMapper site, AccountSessionMapper accounts,
                         PlatformTransactionManager manager, PluginCatalogService catalog) {
         this.admin = admin;
         this.site = site;
         this.accounts = accounts;
-        this.json = json;
         this.catalog = catalog;
         transaction = new TransactionTemplate(manager);
         failureAuditTransaction = new TransactionTemplate(manager);
@@ -48,37 +44,22 @@ public class AdminService {
     }
 
     public SiteSettings siteSettings() {
-        var row = admin.siteSettings();
-        if (row == null) throw siteNotReady();
-        var saved = json.readTree(row.lanOrigins());
-        List<String> origins = new ArrayList<>();
-        if (!saved.isArray()) throw siteNotReady();
-        for (var entry : saved) {
-            if (!entry.isString()) throw siteNotReady();
-            origins.add(entry.stringValue());
-        }
-        return new SiteSettings(row.registrationOpen(), List.copyOf(origins));
+        Boolean open = admin.siteSettings();
+        if (open == null) throw siteNotReady();
+        return new SiteSettings(open);
     }
 
-    /** 同一次提交中的开关、入口归一化和审计要么一起成功，要么一起回滚。 */
-    public SiteSettings updateSite(SessionIdentity actor, String requestId, Boolean registrationOpen, List<String> lanOrigins) {
+    /** 注册开关的写入和审计要么一起成功，要么一起回滚；提交相同的值不写库也不记审计。 */
+    public SiteSettings updateSite(SessionIdentity actor, String requestId, Boolean registrationOpen) {
         var registration = new Action("REGISTRATION_UPDATE", null);
-        var origins = new Action("LAN_ORIGINS_UPDATE", null);
-        List<Action> requested = new ArrayList<>(2);
-        if (registrationOpen != null) requested.add(registration);
-        if (lanOrigins != null) requested.add(origins);
-        return change(actor, requestId, requested, () -> {
+        return change(actor, requestId, registrationOpen == null ? List.of() : List.of(registration), () -> {
             var old = siteSettings();
             boolean open = registrationOpen == null ? old.registrationOpen() : registrationOpen;
-            List<String> nextOrigins = lanOrigins == null ? old.lanOrigins() : LanOrigins.normalize(lanOrigins);
-            boolean registrationChanged = old.registrationOpen() != open;
-            boolean originsChanged = !old.lanOrigins().equals(nextOrigins);
-            if (registrationChanged || originsChanged) {
-                admin.updateSite(open, json.writeValueAsString(nextOrigins));
-                if (registrationChanged) audit(actor, requestId, registration, "SUCCESS", "OK");
-                if (originsChanged) audit(actor, requestId, origins, "SUCCESS", "OK");
+            if (old.registrationOpen() != open) {
+                admin.updateSite(open);
+                audit(actor, requestId, registration, "SUCCESS", "OK");
             }
-            return new SiteSettings(open, nextOrigins);
+            return new SiteSettings(open);
         });
     }
 
@@ -221,6 +202,6 @@ public class AdminService {
     private record Action(String code, String userId, String pluginType) {
         Action(String code, String userId) { this(code, userId, null); }
     }
-    public record SiteSettings(boolean registrationOpen, List<String> lanOrigins) {}
+    public record SiteSettings(boolean registrationOpen) {}
     public record Page<T>(List<T> items, int page, int size, boolean hasMore) {}
 }

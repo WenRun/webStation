@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   ApiError, changeManagedAccountStatus, changePassword, createCard, deleteCard, loadAdminAudit, loadCard, loadCards,
-  loadCardTemplates, loadHome, loadManagedAccounts, loadPersonalLayout, loadProfile, saveCard, savePersonalLayout,
+  loadCardTemplates, loadHome, loadManagedAccounts, loadPersonalLayout, loadPing, loadProfile, saveCard, savePersonalLayout,
   loadPublicSite, loadSession, login, logout, register, revokeManagedAccountSessions, saveAdminSite, saveProfile, uploadAvatar,
   commitWorkspaceImport, downloadWorkspaceBackup, previewWorkspaceImport,
 } from './api'
@@ -69,6 +69,15 @@ describe('avatar requests', () => {
     }))
     await expect(uploadAvatar('Fixture', new Blob(['fixture']))).rejects.toMatchObject({ code: 'SESSION_CHANGED' })
     expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe('latency probe', () => {
+  it('measures the round trip with an empty probe that carries no data', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(json(null))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await loadPing()).toBeNull()
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/ping', expect.objectContaining({ cache: 'no-store' }))
   })
 })
 
@@ -167,7 +176,7 @@ describe('site administration requests', () => {
   })
 
   it('submits settings with the active administrator’s CSRF token', async () => {
-    const settings = { registrationOpen: false, lanOrigins: ['https://lan.example.test:8443'] }
+    const settings = { registrationOpen: false }
     const fetchMock = vi.fn().mockResolvedValueOnce(json({ token: 'admin-token', viewer: { username: 'FixtureAdmin' } }))
       .mockResolvedValueOnce(json(settings))
     vi.stubGlobal('fetch', fetchMock)

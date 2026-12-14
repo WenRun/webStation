@@ -29,9 +29,11 @@ export interface ProfileChanges {
 
 export interface UploadedImage { id: string; url: string; width: number; height: number }
 
+/** 服务端看到的访客网络，只交给本人选择内外网地址；部署者没有开启可信反向代理时为 unknown。 */
+export type ClientNetwork = 'lan' | 'wan' | 'unknown'
+
 export interface SiteManagement {
   registrationOpen: boolean
-  lanOrigins: string[]
 }
 
 export type AccountStatus = 'ACTIVE' | 'DISABLED'
@@ -122,7 +124,7 @@ export interface PersonalLayout {
   canPublish: boolean
   siteName: string
   appearance?: StationAppearance
-  lanOrigins: string[]
+  clientNetwork: ClientNetwork
   revision: number
   maxRows: number
   layout: StationLayout
@@ -186,7 +188,7 @@ interface HomePayload {
 
 export type HomeView = HomePayload & (
   { view: 'public'; network: { mode: 'wan' }; viewer?: never; canPublish?: never }
-  | { view: 'personal'; network: { mode: 'auto'; lanOrigins: string[] }; viewer: SessionViewer; canPublish: boolean }
+  | { view: 'personal'; network: { mode: 'auto'; clientNetwork: ClientNetwork }; viewer: SessionViewer; canPublish: boolean }
 )
 
 export class ApiError extends Error {
@@ -245,6 +247,8 @@ async function load<T>(path: string, signal?: AbortSignal): Promise<T> {
 export const loadHome = (signal?: AbortSignal, publicOnly = false) =>
   load<HomeView>(publicOnly ? '/api/home?view=public' : '/api/home', signal)
 export const loadPublicSite = (signal?: AbortSignal) => load<PublicSite>('/api/site/public', signal)
+/** 首页测速探针：空操作接口，只用来测量浏览器到站点的往返时间。 */
+export const loadPing = (signal?: AbortSignal) => load<null>('/api/ping', signal)
 export const loadSession = (signal?: AbortSignal) => load<SessionDetails>('/api/me/session', signal)
 export const loadAppearance = (signal?: AbortSignal) => load<AppearanceEditor>('/api/me/appearance', signal)
 export const loadProfile = (signal?: AbortSignal) => load<AccountProfile>('/api/me/profile', signal)

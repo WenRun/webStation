@@ -63,8 +63,9 @@ export function useLayoutDrag(grid: () => HTMLElement | undefined, viewport: () 
       return
     }
     const gap = parseFloat(css.columnGap), stepX = (bounds.width + gap) / COLUMNS
-    const stepY = parseFloat(css.getPropertyValue('--row')) + parseFloat(css.rowGap)
-    // 根据真正渲染的网格计算列距；滚动容器移动后仍保留拖动起点和手柄偏移。
+    // 行高是随画布宽度变化的算式，读不出数值；取已排版的首行高度。
+    const stepY = parseFloat(css.gridTemplateRows) + parseFloat(css.rowGap)
+    // 根据真正渲染的网格计算列距和行距；滚动容器移动后仍保留拖动起点和手柄偏移。
     const dx = Math.round((x - current.originX + current.gridLeft - bounds.left) / stepX)
     const dy = Math.round((y - current.originY + current.gridTop - bounds.top) / stepY)
     const rect = current.rect

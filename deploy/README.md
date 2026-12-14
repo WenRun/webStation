@@ -1,6 +1,6 @@
 # webStation 部署与恢复手册
 
-本版本供内网部署和上线前演练。Compose 只运行一个 webStation 应用，不启动 MySQL 或 Redis；`prod` 会话 Cookie 要求 HTTPS。先用同版本应用执行 Flyway 到 V10。整站备份由部署者停机执行，与个人后台的 JSON 导出是两回事。暂不提供旧生产数据兼容、第三方插件安装或自动升级。
+本版本供内网部署和上线前演练。Compose 只运行一个 webStation 应用，不启动 MySQL 或 Redis；`prod` 会话 Cookie 要求 HTTPS。先用同版本应用执行 Flyway 到 V11。整站备份由部署者停机执行，与个人后台的 JSON 导出是两回事。暂不提供旧生产数据兼容、第三方插件安装或自动升级。
 
 镜像和 Compose 默认启用生产配置 [application-prod.yml](../backend/src/main/resources/application-prod.yml)，与本地默认的 [application-dev.yml](../backend/src/main/resources/application-dev.yml) 分开。连接串、用户名、密码由部署环境提供，不在生产 YAML 中保存实际值；缺项时拒绝启动。裸 JAR 使用生产配置时，需要在运行 `migrate`、`admin init` 和 Web 服务前设置 `SPRING_PROFILES_ACTIVE=prod`。
 
@@ -55,6 +55,7 @@ docker buildx build --load --platform linux/arm64 -t webstation:0.1.0-p12-arm64 
 
 - 将 [Nginx 示例](nginx.conf.example) 加到已有反代，替换域名、证书路径和私有上游地址；用 `nginx -t` 校验后重载。浏览器从 HTTPS 访问；HTTP 只做 HTTPS 重定向，数据库和应用回环端口都不对公网开放。生产 Cookie 保持 `Secure`、`HttpOnly`、`SameSite=Lax`。
 - 反代覆盖客户端转发头，应用默认不采信它们。默认按实际 TCP 对端限流，经过反代的请求可能共用一个 IP 配额。**不要**为了取得客户端 IP 随意信任 `X-Forwarded-For`；上线前选择受控代理链或在入口另设按实际连接地址的保护，复测不同客户端及共享出口网络的配额。示例未开放代理地址信任。
+- 有一处例外，需要部署者显式开启：设置 `WEBSTATION_TRUST_FORWARDED_FOR=true`（Compose 已接入该变量）后，应用读取 `X-Forwarded-For` 的最后一项，用来告诉已登录用户「你现在像是在内网」，首页据此在内外网地址之间自动选择。它只影响这个提示，不用于限流、授权或审计，应用也不保存访客地址；即使被伪造，也只影响伪造者自己。开启前确认应用端口只对该反代开放，且反代会覆写 `X-Forwarded-For`（示例配置就是这样写的）。示例反代前面还有 CDN 时，需先在反代上还原真实访客地址（如 Nginx 的 `real_ip` 模块），否则所有人都会被判为外网。不开启时，首页只按浏览器访问所用的地址判断：用内网地址打开即为内网，用公网域名打开即为外网。
 - 不给 `/api/home`、`/api/assets/**`、`/api/public/assets/**` 或其他 API 配代理/CDN 共享缓存。只给带指纹的 `/assets/**` 长缓存；示例压缩 HTML/CSS/JS，不缓存可撤回的响应。反代请求体上限 `17m` 覆盖个人导入 16 MiB、背景批量请求 `8 × 2 MiB + 33 B`，应用仍独立校验授权与大小。
 - 未登记的页面地址由应用返回状态码 `404` 和前端页面，显示「页面不存在」。示例里的 `proxy_intercept_errors off` 要保留，否则反代可能用自己的错误页替换它；不要在反代上把 `/api/` 回退到 `index.html`，接口和缺失文件的错误保持 JSON。
 - 从回环地址探测 `/livez` 和 `/readyz` 并对持续失败告警。反代日志按固定路由类别记录状态、耗时与字节数，用来排查 `/api/home` 延迟、`5xx` 和注册/登录 `429`，不记录查询串、Cookie、请求体或账号；如果额外启用错误日志或追踪，限制访问权限和保留期。
@@ -62,7 +63,7 @@ docker buildx build --load --platform linux/arm64 -t webstation:0.1.0-p12-arm64 
 
 ## 停机整站备份与恢复
 
-工具 [site_backup.py](site_backup.py) 在**部署者的维护机**上运行，要求 POSIX、Python 3.9+、官方 MySQL 8.4 `mysql` / `mysqldump` 客户端，运行应用的镜像不需要这些工具。仅支持与此工具匹配的 **V10** 专用 InnoDB 业务库；不要在该库另建自定义视图、触发器或例程。备份含账号哈希、联系方式、私有地址和媒体，**只接受可信来源**，不要公开、入 Git 或发送至无权限的服务。清单校验只能发现损坏，不是签名或加密；校验后离机加密保存，并保管对应镜像、部署配置和解密密钥（数据库密码不在备份内）。
+工具 [site_backup.py](site_backup.py) 在**部署者的维护机**上运行，要求 POSIX、Python 3.9+、官方 MySQL 8.4 `mysql` / `mysqldump` 客户端，运行应用的镜像不需要这些工具。仅支持与此工具匹配的 **V11** 专用 InnoDB 业务库；不要在该库另建自定义视图、触发器或例程。备份含账号哈希、联系方式、私有地址和媒体，**只接受可信来源**，不要公开、入 Git 或发送至无权限的服务。清单校验只能发现损坏，不是签名或加密；校验后离机加密保存，并保管对应镜像、部署配置和解密密钥（数据库密码不在备份内）。
 
 ### 1. 停机并备份
 

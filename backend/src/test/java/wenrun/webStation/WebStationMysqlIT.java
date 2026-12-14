@@ -112,6 +112,12 @@ class WebStationMysqlIT {
         var unavailable = get("/api/home");
         assertThat(unavailable.statusCode()).isEqualTo(503);
         assertThat(unavailable.body()).contains("DATABASE_UNAVAILABLE").doesNotContain("site_appearance", "jdbc:");
+        // 测速探针不依赖数据库和会话：建表前就能访问，也不会给访客建立会话。
+        var ping = get("/api/ping");
+        assertThat(ping.statusCode()).isEqualTo(200);
+        assertThat(ping.body()).contains("\"code\":\"OK\"", "\"data\":null");
+        assertThat(ping.headers().firstValue("Cache-Control")).contains("no-store");
+        assertThat(ping.headers().firstValue("Set-Cookie")).isEmpty();
 
         // 模拟已经执行过 V1 的开发库，先写入真实关联记录，再升级，不改历史脚本。
         assertThat(Flyway.configure().dataSource(dataSource).target("1").load().migrate().migrationsExecuted).isEqualTo(1);
@@ -152,8 +158,22 @@ class WebStationMysqlIT {
         assertThat(Flyway.configure().dataSource(dataSource).target("9").load().migrate().migrationsExecuted).isEqualTo(1);
         assertThat(get("/readyz").statusCode()).isEqualTo(503);
         jdbc.update("UPDATE plugin_catalog SET name_override='保留的运营名称',listed=FALSE WHERE type='link'");
+        assertThat(Flyway.configure().dataSource(dataSource).target("10").load().migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(get("/readyz").statusCode()).isEqualTo(503);
+        jdbc.update("UPDATE site_settings SET registration_open = FALSE WHERE id = 1");
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()
+                  AND table_name = 'site_settings' AND column_name = 'lan_origins'
+                """, Long.class)).isOne();
         assertThat(DatabaseMigration.migrate(dataSource).migrationsExecuted).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM plugin_catalog WHERE type='link' AND listed=FALSE AND name_override='保留的运营名称'", Long.class)).isOne();
+        // V11 删除已停用的内网入口列，同一行上的注册开关保持原值。
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()
+                  AND table_name = 'site_settings' AND column_name = 'lan_origins'
+                """, Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT registration_open FROM site_settings WHERE id = 1", Boolean.class)).isFalse();
+        jdbc.update("UPDATE site_settings SET registration_open = TRUE WHERE id = 1");
         resetCatalog(jdbc);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM import_jobs", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT display_name FROM site_appearance WHERE id=1", String.class)).isEqualTo("迁移前站名");
@@ -238,7 +258,7 @@ class WebStationMysqlIT {
         assertThat(payload.path("view").stringValue()).isEqualTo("public");
         assertThat(payload.has("code")).isFalse();
         assertThat(response.body()).contains("\"view\":\"public\"", "\"mode\":\"wan\"", "\"columns\":24", "\"cards\":[]")
-                .doesNotContain("password", "username", "workspaceId", "lanOrigins");
+                .doesNotContain("password", "username", "workspaceId", "clientNetwork");
         assertThat(response.headers().firstValue("cache-control")).contains("no-store");
         assertThat(response.headers().firstValue("set-cookie")).isEmpty();
         assertThat(get("/api/site/public").body()).contains("\"registrationAvailable\":true");
@@ -246,30 +266,27 @@ class WebStationMysqlIT {
     }
 
     @Test
-    void sendsSavedLanOriginsOnlyToPersonalViewsWithoutAcceptingNetworkOverrides() throws Exception {
+    void sendsTheClientNetworkOnlyToPersonalViewsAndIgnoresForwardedHeadersByDefault() throws Exception {
         var member = layoutOwner("NetworkScopeProbe");
-        var jdbc = new JdbcTemplate(dataSource);
-        String saved = jdbc.queryForObject("SELECT CAST(lan_origins AS CHAR) FROM site_settings WHERE id = 1", String.class);
-        String lan = "https://nas.fixture.test:8443";
-        try {
-            jdbc.update("UPDATE site_settings SET lan_origins = JSON_ARRAY(?) WHERE id = 1", lan);
-            var personal = home(member);
-            assertThat(personal.path("network")).isEqualTo(json.valueToTree(Map.of("mode", "auto", "lanOrigins", List.of(lan))));
-            assertThat(personal.path("viewer").path("username").stringValue()).isEqualTo(member.account().username());
-            assertThat(layout(member).path("lanOrigins").get(0).stringValue()).isEqualTo(lan);
-            for (String cookie : new String[] { null, member.cookie() }) {
-                var guest = api("GET", "/api/home?view=public", cookie, null, null);
-                assertThat(successData(guest).path("network")).isEqualTo(json.valueToTree(Map.of("mode", "wan")));
-                assertThat(guest.body()).doesNotContain(lan, "lanOrigins", "viewer");
-                assertThat(guest.headers().firstValue("Cache-Control")).contains("no-store");
-            }
-            assertThat(get("/api/home").body()).doesNotContain(lan, "lanOrigins");
-            assertThat(get("/api/site/public").body()).doesNotContain(lan, "lanOrigins");
-            assertError(get("/api/me/layout"), 401, "UNAUTHENTICATED");
-            assertError(api("GET", "/api/home?mode=lan", member.cookie(), null, null), 400, "INVALID_HOME_VIEW");
-        } finally {
-            jdbc.update("UPDATE site_settings SET lan_origins = ? WHERE id = 1", saved);
+        var expected = json.valueToTree(Map.of("mode", "auto", "clientNetwork", "unknown"));
+        var personal = home(member);
+        assertThat(personal.path("network")).isEqualTo(expected);
+        assertThat(personal.path("viewer").path("username").stringValue()).isEqualTo(member.account().username());
+        assertThat(layout(member).path("clientNetwork").stringValue()).isEqualTo("unknown");
+        // 应用没有开启可信代理：即使请求带着转发头，也不据此判断访客网络。
+        var forwarded = HttpRequest.newBuilder(uri("/api/home")).timeout(Duration.ofSeconds(8))
+                .header("Cookie", member.cookie()).header("X-Forwarded-For", "192.168.1.20").GET().build();
+        assertThat(successData(client.send(forwarded, HttpResponse.BodyHandlers.ofString())).path("network")).isEqualTo(expected);
+        for (String cookie : new String[] { null, member.cookie() }) {
+            var guest = api("GET", "/api/home?view=public", cookie, null, null);
+            assertThat(successData(guest).path("network")).isEqualTo(json.valueToTree(Map.of("mode", "wan")));
+            assertThat(guest.body()).doesNotContain("clientNetwork", "lanOrigins", "viewer");
+            assertThat(guest.headers().firstValue("Cache-Control")).contains("no-store");
         }
+        assertThat(get("/api/home").body()).doesNotContain("clientNetwork", "lanOrigins");
+        assertThat(get("/api/site/public").body()).doesNotContain("clientNetwork", "lanOrigins");
+        assertError(get("/api/me/layout"), 401, "UNAUTHENTICATED");
+        assertError(api("GET", "/api/home?mode=lan", member.cookie(), null, null), 400, "INVALID_HOME_VIEW");
     }
 
     @Test
@@ -1180,7 +1197,7 @@ class WebStationMysqlIT {
             assertThat(publicView.path("cards")).isEqualTo(json.valueToTree(List.of(
                     Map.of("id", publicId, "title", "已授权的双地址", "style", "dark", "type", "link", "config", Map.of("wanUrl", "https://visitor.test/guide")),
                     Map.of("id", lanId, "title", "无外网地址", "style", "light", "type", "link", "config", Map.of()))));
-            assertThat(publicView.toString()).doesNotContain("viewer", "canPublish", "lanOrigins", "lanUrl", "isPublic", "configVersion",
+            assertThat(publicView.toString()).doesNotContain("viewer", "canPublish", "clientNetwork", "lanUrl", "isPublic", "configVersion",
                     "keep-private", "private-lan.test", "private-note.test", "lan-only.test", privateId, publisher.account().workspaceId());
             assertThat(home(publisher).path("layout").path("items").get(1)).isEqualTo(json.valueToTree(position(publicId, 18, 9, 6, 1)));
             assertThat(home(other).path("cards").size()).isZero();
@@ -2203,6 +2220,7 @@ class WebStationMysqlIT {
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V8__add_appearance_settings.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V9__add_plugin_catalog.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V10__add_workspace_import_jobs.sql")).isNotNull();
+            assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V11__remove_lan_origins.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/mapper/MediaAssetMapper.xml")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/static/index.html")).isNotNull();
         }
@@ -2279,21 +2297,22 @@ class WebStationMysqlIT {
         assertError(api("GET", "/api/admin/users?page=not-a-number", adminCookie, null, null), 400, "INVALID_REQUEST");
 
         try {
-            var settings = api("PATCH", "/api/admin/site", adminCookie, token.token(), json.writeValueAsString(Map.of(
-                    "registrationOpen", false, "lanOrigins", java.util.List.of("HTTP://NAS.EXAMPLE.test:80/", "https://lan.example.test:8443"))));
+            var settings = api("PATCH", "/api/admin/site", adminCookie, token.token(),
+                    json.writeValueAsString(Map.of("registrationOpen", false)));
             assertThat(settings.statusCode()).isEqualTo(200);
-            assertThat(settings.body()).contains("\"registrationOpen\":false", "http://nas.example.test", "https://lan.example.test:8443");
-            assertThat(get("/api/site/public").body()).contains("\"registrationAvailable\":false").doesNotContain("lan.example.test");
+            assertThat(settings.body()).contains("\"registrationOpen\":false").doesNotContain("lanOrigins");
+            assertThat(get("/api/site/public").body()).contains("\"registrationAvailable\":false");
+            // 站点配置只接受注册开关；旧客户端多提交的内网入口字段让整个请求被拒，开关保持不变。
             var rejectedSettings = api("PATCH", "/api/admin/site", adminCookie, token.token(),
                     "{\"registrationOpen\":true,\"lanOrigins\":[\"http://bad-origin.example.test/forbidden-path\"]}");
             assertThat(rejectedSettings.statusCode()).isEqualTo(400);
-            assertThat(rejectedSettings.body()).contains("INVALID_LAN_ORIGIN").doesNotContain("forbidden-path");
+            assertThat(rejectedSettings.body()).contains("INVALID_REQUEST").doesNotContain("forbidden-path");
             assertThat(get("/api/site/public").body()).contains("\"registrationAvailable\":false");
             assertThat(register("ManagementClosedSignup", password, csrf(null)).statusCode()).isEqualTo(403);
 
             String old = loggedInCookie(member.username(), password);
-            assertThat(successData(api("GET", "/api/home", old, null, null)).path("network").path("lanOrigins"))
-                    .isEqualTo(json.valueToTree(List.of("http://nas.example.test", "https://lan.example.test:8443")));
+            assertThat(successData(api("GET", "/api/home", old, null, null)).path("network"))
+                    .isEqualTo(json.valueToTree(Map.of("mode", "auto", "clientNetwork", "unknown")));
             assertThat(userStatus(adminCookie, token.token(), member.id(), "DISABLED").statusCode()).isEqualTo(204);
             assertThat(api("GET", "/api/me/session", old, null, null).statusCode()).isEqualTo(401);
             var disabled = csrf(null);
@@ -2314,14 +2333,14 @@ class WebStationMysqlIT {
             assertThat(viewer(adminCookie)).isEqualTo(adminUser.getUsername());
             var audit = api("GET", "/api/admin/audit?size=100", adminCookie, null, null);
             assertThat(audit.statusCode()).isEqualTo(200);
-            assertThat(audit.body()).contains(adminUser.getUsername(), "REGISTRATION_UPDATE", "LAN_ORIGINS_UPDATE",
-                    "ACCOUNT_STATUS_UPDATE", "SESSIONS_REVOKE", "SUCCESS", "FAILED", "LAST_ACTIVE_ADMIN", "INVALID_LAN_ORIGIN",
+            assertThat(audit.body()).contains(adminUser.getUsername(), "REGISTRATION_UPDATE",
+                    "ACCOUNT_STATUS_UPDATE", "SESSIONS_REVOKE", "SUCCESS", "FAILED", "LAST_ACTIVE_ADMIN",
                     lastAdmin.headers().firstValue("X-Request-Id").orElseThrow())
-                    .doesNotContain("private-managed@example.test", "139-0013", "nas.example.test", "lan.example.test", password);
+                    .doesNotContain("private-managed@example.test", "139-0013", "password", "LAN_ORIGINS_UPDATE");
             assertThat(api("GET", "/api/admin/audit?size=1", adminCookie, null, null).body()).contains("\"hasMore\":true");
         } finally {
             // 还原隔离测试库中的开关，避免干扰其他注册用例。
-            jdbc.update("UPDATE site_settings SET registration_open = TRUE, lan_origins = JSON_ARRAY() WHERE id = 1");
+            jdbc.update("UPDATE site_settings SET registration_open = TRUE WHERE id = 1");
         }
 
         verifyParallelAdministratorProtection(adminUser, adminCookie, token.token(), password);

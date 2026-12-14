@@ -67,7 +67,9 @@ final class SessionAccessFilter extends OncePerRequestFilter {
         }
         try {
             String path = path(request);
-            if (path.startsWith("/api/") && !path.equals("/api/site/public") && !path.equals("/api/auth/login")) {
+            // 测速探针不加载会话：往返时间不受数据库影响，数据库不可用时仍能测得。
+            if (path.startsWith("/api/") && !path.equals("/api/site/public") && !path.equals("/api/auth/login")
+                    && !path.equals("/api/ping")) {
                 resolveIdentity(request);
             }
             // 未领取令牌的写请求不得意外建立大量匿名数据库会话。

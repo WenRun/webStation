@@ -33,7 +33,7 @@ const Station = (() => {
     }
     return stored;
   }
-  const settings = () => get('site', { signup: true, origins: ['https://station.home.example.com'], audit: [] });
+  const settings = () => get('site', { signup: true, audit: [] });
   function account() {
     const session = get('session', null);
     return accounts().find(record => session && record.name === session.name && record.enabled && (record.revision || 0) === session.revision) || null;

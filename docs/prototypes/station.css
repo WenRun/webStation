@@ -133,18 +133,20 @@ a { color: inherit; text-decoration: none; }
 .board-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .board-scroll { overflow: auto; max-width: 100%; overscroll-behavior-x: contain; }
 .board-scroll:focus-visible { outline-offset: -2px; }
-.board-pad { --board-gap: 6px; min-width: 620px; padding: 8px 10px 10px; background: #f4f8f5; }
+/* .board-pad 同时是容器查询的基准：画布行高按它的内容宽度换算。 */
+.board-pad { --board-gap: 6px; min-width: 620px; padding: 8px 10px 10px; background: #f4f8f5; container-type: inline-size; }
 .board-ruler { display: grid; grid-template-columns: repeat(var(--grid-columns), minmax(0, 1fr)); gap: var(--board-gap); margin-bottom: 5px; text-align: center; color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; line-height: 1.25; }
 .board-ruler > span:nth-child(4n) { color: var(--accent-dark); font-weight: 720; }
 .board-mobile-tip { padding: 7px 12px; background: #f0f7f2; color: var(--muted); font-size: 12px; }
 .board-mobile-tip a { color: var(--accent-dark); text-decoration: underline; text-underline-offset: 2px; }
-.edit-grid { --row: 65px; --gap: var(--board-gap); min-height: 0; grid-template-rows: repeat(var(--rows, 5), var(--row)); isolation: isolate; }
+/* 行高等于列宽，格子是正方形；与正式应用一致。 */
+.edit-grid { --row: calc((100cqi + var(--gap)) / var(--grid-columns) - var(--gap)); --gap: var(--board-gap); min-height: 0; grid-template-rows: repeat(var(--rows, 5), var(--row)); isolation: isolate; }
 .cells { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(var(--grid-columns), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows, 5), minmax(0, 1fr)); gap: var(--gap); pointer-events: none; }
 .cells.large-grid { display: block; background-image: linear-gradient(to right, #c7dbcf 1px, transparent 1px), linear-gradient(to bottom, #c7dbcf 1px, transparent 1px); background-size: calc((100% + var(--gap)) / var(--grid-columns)) 100%, 100% calc(var(--row) + var(--gap)); }
 .cells span { border: 1px dashed #c7dbcf; border-radius: 5px; background: #ecf4ee; }
 .board-foot { display: flex; flex-wrap: wrap; gap: 4px 13px; padding: 8px 11px; color: var(--muted); font-size: 11px; }
 .board-foot .ico { width: 14px; height: 14px; }
-.edit-tile { z-index: 1; border: 1px solid #d2e3d8; border-radius: 8px; padding: 7px 8px; background: #fff; overflow: hidden; min-width: 0; position: relative; color: #1f4d3b; }
+.edit-tile { --tile-pad-y: 7px; z-index: 1; border: 1px solid #d2e3d8; border-radius: 8px; padding: var(--tile-pad-y) 8px; background: #fff; overflow: hidden; min-width: 0; position: relative; color: #1f4d3b; container: tilebox / size; }
 .edit-tile[data-kind="clock"] { background: #e2f0e9; }
 .edit-tile[data-kind="memo"] { background: #fcf3dd; border-color: #efe3c4; color: #775a2b; }
 .edit-tile.selected { outline: 2px solid #27815d; outline-offset: -2px; }
@@ -156,6 +158,14 @@ a { color: inherit; text-decoration: none; }
 .edit-detail { color: #4f655a; padding: 1px 3px; font-size: 11px; white-space: nowrap; }
 .resizer { position: absolute; display: grid; place-items: center; bottom: 3px; right: 4px; width: 23px; height: 23px; padding: 0; border-radius: 5px; border: 0; background: #ffffffb8; color: #28634b; cursor: nwse-resize; touch-action: none; }
 .resizer .ico { width: 15px; height: 15px; }
+/* 矮卡片（单行只有一格高）：只留标题一行并在卡片内垂直居中，让开左上的手柄和右下的缩放角标。
+   容器查询和 cqh 按卡片的内容盒计算，所以阈值比卡片高度小一个边框和上下内边距，高度要加回去。 */
+@container tilebox (max-height: 39px) {
+  .edit-card-top { height: calc(100cqh + 2 * var(--tile-pad-y)); margin-block: calc(var(--tile-pad-y) * -1); margin-right: 24px; }
+  .edit-detail { display: none; }
+  .edit-select { font-size: 12px; }
+  .edit-card-top > .editor-handle, .edit-tile > .resizer { width: 24px; height: min(24px, 100cqh + 2 * var(--tile-pad-y) - 6px); }
+}
 .drag-target { z-index: 3; border: 2px dashed #27815d; border-radius: 8px; pointer-events: none; background: #b8e9cd82; }
 .drag-target.invalid { border-color: #a54339; background: #f3c7bb96; }
 .library-items { padding: 8px; display: grid; gap: 6px; }
@@ -251,8 +261,7 @@ a { color: inherit; text-decoration: none; }
   .inspector { grid-column: auto; }
   .board-scroll { max-height: 440px; max-height: min(58svh, 440px); }
   .board-pad { --board-gap: 5px; }
-  .edit-grid { --row: 60px; }
-  .edit-tile { padding: 5px; }
+  .edit-tile { --tile-pad-y: 5px; padding: 5px; }
   .edit-select { font-size: 12px; }
   .editor-handle, .resizer { width: 34px; height: 34px; }
   .lib-row .lib-add { width: 34px; height: 34px; }
@@ -345,7 +354,14 @@ a { color: inherit; text-decoration: none; }
 .home-body:has(.home-grid) { display: grid; gap: 12px; padding: 20px 0 28px; }
 .home-actions { gap: 10px; flex: 0 0 auto; margin-inline-start: auto; }
 .home-actions .network-control { gap: 7px; flex-wrap: nowrap; }
-.network-status { background: #e7f3eb; border: 1px solid #dcebe1; border-radius: 7px; padding: 5px 8px; }
+.network-status { position: relative; background: #e7f3eb; border: 1px solid #dcebe1; border-radius: 7px; padding: 5px 8px; }
+/* 响应时间角标贴在状态徽标右上角：字号更小，颜色随快慢变化，并同步到前面的圆点。与正式应用一致。 */
+.network-status[data-tier='good']::before { background: #2b7a52; }
+.network-status[data-tier='fair']::before { background: #9a6700; }
+.network-status[data-tier='poor']::before { background: var(--danger); }
+.network-latency { position: absolute; top: -9px; right: -6px; padding: 0 4px; border: 0; border-radius: 999px; background: #fff; color: #2b7a52; font-size: 10px; font-weight: 720; line-height: 13px; white-space: nowrap; cursor: pointer; }
+.network-latency[data-tier='fair'] { color: #9a6700; }
+.network-latency[data-tier='poor'] { color: var(--danger); }
 .header-menu { position: relative; }
 .header-menu > summary { cursor: pointer; list-style: none; }
 .header-menu > summary::-webkit-details-marker { display: none; }

@@ -1,6 +1,6 @@
 # webStation 的 Flyway 数据库迁移指南
 
-适用范围：当前应用使用的 MySQL 8.4 和 Flyway V1–V10。本文介绍空库初始化、版本升级和故障排查；不涉及原型数据或旧布局导入。
+适用范围：当前应用使用的 MySQL 8.4 和 Flyway V1–V11。本文介绍空库初始化、版本升级和故障排查；不涉及原型数据或旧布局导入。
 
 > **本项目在发布步骤中显式执行 `migrate`，Web 服务启动时不自动改表。** 第一次准备环境时，先建库和授权，再执行迁移，然后初始化首个管理员，最后启动服务。
 
@@ -58,7 +58,7 @@ return Flyway.configure()
 
 ### 2.3 当前库结构从哪里来？
 
-初始脚本是 [V1__platform_baseline.sql](../backend/src/main/resources/db/migration/V1__platform_baseline.sql)，之后执行 [V2__standardize_table_definitions.sql](../backend/src/main/resources/db/migration/V2__standardize_table_definitions.sql)、[V3__add_user_profiles.sql](../backend/src/main/resources/db/migration/V3__add_user_profiles.sql)、[V4__add_admin_audit.sql](../backend/src/main/resources/db/migration/V4__add_admin_audit.sql)、[V5__add_card_instances.sql](../backend/src/main/resources/db/migration/V5__add_card_instances.sql)、[V6__add_layout_items.sql](../backend/src/main/resources/db/migration/V6__add_layout_items.sql)、[V7__add_protected_media.sql](../backend/src/main/resources/db/migration/V7__add_protected_media.sql)、[V8__add_appearance_settings.sql](../backend/src/main/resources/db/migration/V8__add_appearance_settings.sql)、[V9__add_plugin_catalog.sql](../backend/src/main/resources/db/migration/V9__add_plugin_catalog.sql) 和 [V10__add_workspace_import_jobs.sql](../backend/src/main/resources/db/migration/V10__add_workspace_import_jobs.sql)。V2 统一已有表的注释和 `id` 主键，去掉数据库外键；V3 至 V6 分别新增本人资料表、审计表、卡片实例表和布局位置表。V7 增加媒体登记与可空的头像、图标引用；V8 增加默认和个人外观、图库和背景媒体版本；V9 新增组件目录与审计的组件对象列，V10 新增个人恢复预检单。保留已保存站名、账号、头像、卡片、布局与会话。关联一致性由应用事务负责，已发布的迁移文件不改写。
+初始脚本是 [V1__platform_baseline.sql](../backend/src/main/resources/db/migration/V1__platform_baseline.sql)，之后执行 [V2__standardize_table_definitions.sql](../backend/src/main/resources/db/migration/V2__standardize_table_definitions.sql)、[V3__add_user_profiles.sql](../backend/src/main/resources/db/migration/V3__add_user_profiles.sql)、[V4__add_admin_audit.sql](../backend/src/main/resources/db/migration/V4__add_admin_audit.sql)、[V5__add_card_instances.sql](../backend/src/main/resources/db/migration/V5__add_card_instances.sql)、[V6__add_layout_items.sql](../backend/src/main/resources/db/migration/V6__add_layout_items.sql)、[V7__add_protected_media.sql](../backend/src/main/resources/db/migration/V7__add_protected_media.sql)、[V8__add_appearance_settings.sql](../backend/src/main/resources/db/migration/V8__add_appearance_settings.sql)、[V9__add_plugin_catalog.sql](../backend/src/main/resources/db/migration/V9__add_plugin_catalog.sql) 和 [V10__add_workspace_import_jobs.sql](../backend/src/main/resources/db/migration/V10__add_workspace_import_jobs.sql)、[V11__remove_lan_origins.sql](../backend/src/main/resources/db/migration/V11__remove_lan_origins.sql)。V2 统一已有表的注释和 `id` 主键，去掉数据库外键；V3 至 V6 分别新增本人资料表、审计表、卡片实例表和布局位置表。V7 增加媒体登记与可空的头像、图标引用；V8 增加默认和个人外观、图库和背景媒体版本；V9 新增组件目录与审计的组件对象列，V10 新增个人恢复预检单，V11 删除已停用的内网入口列。保留已保存站名、账号、头像、卡片、布局与会话。关联一致性由应用事务负责，已发布的迁移文件不改写。
 
 | 对象 | 用途 |
 | --- | --- |
@@ -73,9 +73,10 @@ return Flyway.configure()
 | `workspace_appearance`、`appearance_gallery` | V8 新增；保存个人外观覆盖及有序的默认/个人图库，同时扩展 `site_appearance` 和 `media_assets`，保留既有数据。 |
 | `plugin_catalog` | V9 新增；初始化已随代码发布的 `link`，存储上下架、默认值覆盖与修订号；后续迁移只补缺失类型，不能重置已有设置。 |
 | `import_jobs` | V10 新增；记录本人预检的修订号、文件摘要、数量、有效期和成功结果，不存配置正文。 |
+| `site_settings.lan_origins` | V11 删除。内网入口设置已停用，内外网改为自动识别；同一行上的注册开关和展示工作区引用保留。 |
 | `flyway_schema_history` | 由 Flyway 自己管理，不套用项目的 `id` 主键和注释规范。 |
 
-**V1 不创建管理员或默认口令。** `admin init <username>` 是另一条本地命令：从交互终端读取口令，在业务事务里创建管理员、创建其工作区并指定展示来源。应用启动后可用此账号在 `/login` 登录；升级到 V10 不要求重新初始化已有账号。
+**V1 不创建管理员或默认口令。** `admin init <username>` 是另一条本地命令：从交互终端读取口令，在业务事务里创建管理员、创建其工作区并指定展示来源。应用启动后可用此账号在 `/login` 登录；升级到 V11 不要求重新初始化已有账号。
 
 ## 3. 如何运行
 
@@ -97,7 +98,7 @@ java -jar backend/target/webstation.jar migrate &&
   java -jar backend/target/webstation.jar
 ```
 
-这里的「建库」指部署者先建立专用 schema 和用户授权，不要期待 V1 创建 MySQL 实例或替你授权。空库首次迁移会执行 V1–V10，报告 `本次执行 10 项`；已在 V9 的库只执行 V10，报告 `本次执行 1 项`，再执行就是 `0 项`。不用重建库；已初始化过管理员时跳过 `admin init`，迁移成功后直接启动应用。
+这里的「建库」指部署者先建立专用 schema 和用户授权，不要期待 V1 创建 MySQL 实例或替你授权。空库首次迁移会执行 V1–V11，报告 `本次执行 11 项`；已在 V10 的库只执行 V11，报告 `本次执行 1 项`，再执行就是 `0 项`。不用重建库；已初始化过管理员时跳过 `admin init`，迁移成功后直接启动应用。
 
 ### 3.2 Compose 部署
 
@@ -125,15 +126,15 @@ ORDER BY installed_rank;
 | --- | --- |
 | `GET /livez` | 检查应用 HTTP 进程是否存活，不检查 MySQL、表结构或磁盘。 |
 | `GET /readyz` | 检查数据目录存在且可读写，以及数据库迁移和站点数据是否就绪；通过返回 `200` / `UP`，否则返回 `503` / `DOWN`。 |
-| 迁移版本判断 | [SiteMapper.xml](../backend/src/main/resources/mapper/SiteMapper.xml) 按 `installed_rank` 查最新一条记录，只有该条成功才取版本；[PublicSiteService](../backend/src/main/java/wenrun/webStation/site/PublicSiteService.java) 要求它等于 `REQUIRED_SCHEMA = "10"`，同时能读取站点名称。不会跳过最近的失败记录，也不会执行迁移或完整结构校验。 |
+| 迁移版本判断 | [SiteMapper.xml](../backend/src/main/resources/mapper/SiteMapper.xml) 按 `installed_rank` 查最新一条记录，只有该条成功才取版本；[PublicSiteService](../backend/src/main/java/wenrun/webStation/site/PublicSiteService.java) 要求它等于 `REQUIRED_SCHEMA = "11"`，同时能读取站点名称。不会跳过最近的失败记录，也不会执行迁移或完整结构校验。 |
 
 因此，「进程起来了」不表示「可以提供业务流量」。未迁移、连不上 MySQL、最后一条迁移失败、版本不匹配或数据目录不可写，都应优先查 `/readyz` 和部署日志。
 
 ## 5. 以后怎么增加迁移
 
-1. **新增版本文件。** 比如下次需要改变表结构时，新增 `V11__add_example_column.sql`，不要改写已执行的脚本或编辑历史表。新表、新列写清中文注释，主键为 `id`，使用索引和应用事务替代数据库外键。
-2. **同步应用预期。** 提交需要该结构的代码，将 `PublicSiteService.REQUIRED_SCHEMA` 改为此次发布执行后的版本，例如 `"11"`。由于比较的是最新记录的版本，升级后仍使用只支持前一版本的旧 JAR，会被标记为未就绪。
-3. **两条路径都测。** 在隔离 MySQL 测空库执行全套迁移、从上一版本升级并保留原有数据，再执行一次确认无待处理脚本。按新版本更新集成测试的迁移计数和包内脚本断言。现有 [WebStationMysqlIT](../backend/src/test/java/wenrun/webStation/WebStationMysqlIT.java) 覆盖 V1 到 V10 的数据保留、表结构、卡片 JSON 读写、布局原子写入、站点管理审计、媒体私有授权和绑定回滚、重复迁移、就绪状态和 JAR 资源；执行方式见[隔离 MySQL 测试说明](../deploy/README.md#隔离-mysql-集成测试)。
+1. **新增版本文件。** 比如下次需要改变表结构时，新增 `V12__add_example_column.sql`，不要改写已执行的脚本或编辑历史表。新表、新列写清中文注释，主键为 `id`，使用索引和应用事务替代数据库外键。
+2. **同步应用预期。** 提交需要该结构的代码，将 `PublicSiteService.REQUIRED_SCHEMA` 改为此次发布执行后的版本，例如 `"12"`。由于比较的是最新记录的版本，升级后仍使用只支持前一版本的旧 JAR，会被标记为未就绪。
+3. **两条路径都测。** 在隔离 MySQL 测空库执行全套迁移、从上一版本升级并保留原有数据，再执行一次确认无待处理脚本。按新版本更新集成测试的迁移计数和包内脚本断言。现有 [WebStationMysqlIT](../backend/src/test/java/wenrun/webStation/WebStationMysqlIT.java) 覆盖 V1 到 V11 的数据保留、表结构、卡片 JSON 读写、布局原子写入、站点管理审计、媒体私有授权和绑定回滚、重复迁移、就绪状态和 JAR 资源；执行方式见[隔离 MySQL 测试说明](../deploy/README.md#隔离-mysql-集成测试)。
 4. **使用同一发布产物。** 开发、CI 和生产使用同一套迁移文件；不同的是连接目标和权限，不是另写一套生产 SQL。不要为修复已经部署的结构去替换原脚本，优先编写新的修正版本并演练后发布。
 
 ## 6. 常见问题与安全处置

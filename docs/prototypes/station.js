@@ -147,10 +147,31 @@ function notify(message) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { toast.hidden = true; }, 3500);
 }
+// 自动模式只看访问本页的主机是不是内网地址。原型没有服务端，不含正式版里反向代理看到的访客地址。
 function selectedMode() {
   if (guestHome) return 'wan';
   if (state.network !== 'auto') return state.network;
-  return Station.settings().origins.includes(location.origin) ? 'lan' : 'wan';
+  return isLanHostname(location.hostname) ? 'lan' : 'wan';
+}
+function isLanHostname(hostname) {
+  const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!host) return false;
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return true;
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (v4) {
+    const octets = v4.slice(1).map(Number);
+    if (octets.some(value => value > 255)) return false;
+    const [a, b] = octets;
+    return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+      || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
+  }
+  if (host.includes(':')) {
+    const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(host);
+    if (mapped) return isLanHostname(mapped[1]);
+    const first = parseInt(host.split(':')[0] || '0', 16);
+    return host === '::1' || (first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80;
+  }
+  return false;
 }
 function iconTile(card, extra = '') {
   const tint = card.kind === 'weather' || ['code', 'note'].includes(card.icon) ? 'blue' : card.icon === 'wifi' ? 'amber' : '';
@@ -189,12 +210,47 @@ function renderHomeShell() {
       }
     });
   }
-  $('actual-network').textContent = selectedMode() === 'lan' ? '内网' : '外网';
+  // 只改文字节点，保留徽标里的响应时间角标。
+  $('actual-network-label').textContent = selectedMode() === 'lan' ? '内网' : '外网';
   if (guestHome && Station.user) {
     $('visitor-login').href = 'index.html';
     $('visitor-login').textContent = '我的导航';
   }
 }
+// 原型没有服务端：角标量的是取一次静态文件的时间，代替正式版的 /api/ping；分档和正式应用相同。
+let latencyProbe;
+async function measureLatency() {
+  const badge = $('network-latency');
+  const status = $('actual-network');
+  if (!badge || !status) return;
+  const started = performance.now();
+  latencyProbe?.abort();
+  latencyProbe = new AbortController();
+  const probe = latencyProbe;
+  const timer = setTimeout(() => probe.abort(), 5000);
+  let tier = 'poor';
+  let label = '无法测得到站点的响应时间，点击重试';
+  try {
+    const response = await fetch('station.css', { cache: 'reload', signal: probe.signal });
+    if (!response.ok) throw new Error('probe');
+    await response.arrayBuffer();
+    if (latencyProbe !== probe) return;
+    const ms = Math.max(1, Math.round(performance.now() - started));
+    tier = ms <= 100 ? 'good' : ms <= 300 ? 'fair' : 'poor';
+    badge.textContent = `${ms}ms`;
+    label = `到站点的响应时间 ${ms} 毫秒，点击重新测量`;
+  } catch {
+    if (latencyProbe !== probe) return;
+    badge.textContent = '—';
+  } finally {
+    clearTimeout(timer);
+  }
+  badge.dataset.tier = tier;
+  status.dataset.tier = tier;
+  badge.setAttribute('aria-label', label);
+  badge.hidden = false;
+}
+$('network-latency')?.addEventListener('click', measureLatency);
 function validPlacement(candidate, list, type = descriptor(candidate.id)) {
   if (!type || ![candidate.x, candidate.y, candidate.w, candidate.h].every(Number.isInteger)) return false;
   if (candidate.x < 0 || candidate.y < 0 || candidate.w < type.minW || candidate.h < type.minH || candidate.x + candidate.w > COLUMNS || candidate.y + candidate.h > MAX_ROWS) return false;
@@ -307,7 +363,8 @@ function dragMetrics() {
   const rect = grid.getBoundingClientRect();
   const gapX = parseFloat(css.columnGap) || 0;
   const gapY = parseFloat(css.rowGap) || 0;
-  const row = parseFloat(css.gridAutoRows);
+  // 行高是随画布宽度变化的算式，gridAutoRows 读不出数值；取已排版的首行高度。
+  const row = parseFloat(css.gridTemplateRows) || parseFloat(css.gridAutoRows);
   return { grid, rect, stepX: (rect.width + gapX) / COLUMNS, stepY: row + gapY };
 }
 function startDrag(event) {
@@ -598,7 +655,7 @@ if (state.route === 'home') {
   const previousPages = { '#layout': 'layout.html', '#data': 'data.html' };
   if (previousPages[location.hash]) location.replace(previousPages[location.hash]);
   else {
-    renderHomeShell(); renderHome(); applySiteBackground();
+    renderHomeShell(); renderHome(); applySiteBackground(); measureLatency();
     setInterval(() => {
       const now = new Date();
       document.querySelectorAll('.home-grid [data-refresh]').forEach(tile => {

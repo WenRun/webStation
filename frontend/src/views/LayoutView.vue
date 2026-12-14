@@ -628,7 +628,7 @@ function closePreview() {
     <div v-if="preview && base && draft && !verifying && !identityRetry" class="preview-shell" @keydown.esc.stop="closePreview">
       <div class="preview-frame" :data-width="previewWidth">
         <StationView :site-name="base.siteName" :viewer="base.viewer" :appearance="base.appearance" :pending="false" :layout="currentGrid"
-          :cards="draft.cards" :lan-origins="base.lanOrigins" :can-publish="base.canPublish" />
+          :cards="draft.cards" :client-network="base.clientNetwork" :can-publish="base.canPublish" />
       </div>
       <nav class="panel preview-tools" aria-label="首页草稿预览控制">
         <strong>个人草稿预览</strong>

@@ -10,11 +10,12 @@ import org.apache.ibatis.annotations.Update;
 
 @Mapper
 public interface AdminMapper {
-    @Select("SELECT registration_open AS registrationOpen, CAST(lan_origins AS CHAR) AS lanOrigins FROM site_settings WHERE id = 1")
-    SiteRow siteSettings();
+    // 单例记录不存在时返回 null，由服务层按站点未就绪处理。
+    @Select("SELECT registration_open FROM site_settings WHERE id = 1")
+    Boolean siteSettings();
 
-    @Update("UPDATE site_settings SET registration_open = #{open}, lan_origins = CAST(#{origins} AS JSON) WHERE id = 1")
-    void updateSite(@Param("open") boolean open, @Param("origins") String origins);
+    @Update("UPDATE site_settings SET registration_open = #{open} WHERE id = 1")
+    void updateSite(@Param("open") boolean open);
 
     // 仅列出允许出现在管理后台的字段；查询字符串不是 LIKE 通配符。
     @Select("""
@@ -57,7 +58,6 @@ public interface AdminMapper {
             """)
     List<AuditEntry> audit(@Param("limit") int limit, @Param("offset") int offset);
 
-    record SiteRow(boolean registrationOpen, String lanOrigins) {}
     record UserSummary(String id, String username, String role, String status, Instant createdAt) {}
     record AuditEntry(String id, String actorUsername, String action, String targetUsername, String outcome,
                       String resultCode, String requestId, Instant createdAt, String targetPluginType) {}

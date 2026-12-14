@@ -17,8 +17,16 @@
 .home-top { position: relative; z-index: 4; min-height: 71px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); }
 .home-actions { flex: 0 0 auto; margin-inline-start: auto; gap: 10px; }
 .network-control { display: flex; align-items: center; gap: 7px; flex-wrap: nowrap; }
-.network-status { color: #285941; font-size: 12px; font-weight: 680; white-space: nowrap; background: #e7f3eb; border: 1px solid #dcebe1; border-radius: 7px; padding: 5px 8px; }
+.network-status { position: relative; color: #285941; font-size: 12px; font-weight: 680; white-space: nowrap; background: #e7f3eb; border: 1px solid #dcebe1; border-radius: 7px; padding: 5px 8px; }
 .network-status::before { content: ""; width: 6px; height: 6px; display: inline-block; margin-right: 5px; border-radius: 50%; background: #3b805d; vertical-align: .13em; }
+/* 响应时间角标贴在状态徽标右上角：字号更小，颜色随快慢变化，并同步到前面的圆点。 */
+.network-status[data-tier='good']::before { background: #2b7a52; }
+.network-status[data-tier='fair']::before { background: #9a6700; }
+.network-status[data-tier='poor']::before { background: var(--danger); }
+.network-latency { position: absolute; top: -9px; right: -6px; padding: 0 4px; border: 0; border-radius: 999px; background: #fff; color: #2b7a52; font-size: 10px; font-weight: 720; line-height: 13px; white-space: nowrap; cursor: pointer; }
+.network-latency[data-tier='fair'] { color: #9a6700; }
+.network-latency[data-tier='poor'] { color: var(--danger); }
+.network-latency:focus-visible { outline-offset: 2px; }
 .header-menu { position: relative; }
 .network-mode-trigger { display: grid; place-items: center; min-height: 32px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 7px; background: #ffffffbd; color: var(--ink); font-size: 12px; white-space: nowrap; }
 button.network-mode-trigger:hover, button.network-mode-trigger[aria-expanded='true'] { background: #e7f3eb; }

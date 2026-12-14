@@ -18,6 +18,7 @@ import wenrun.webStation.account.SessionIdentity;
 import wenrun.webStation.card.CardRules;
 import wenrun.webStation.card.CardService;
 import wenrun.webStation.layout.LayoutService;
+import wenrun.webStation.site.ClientNetwork;
 
 @RestController
 @RequestMapping("/api/me/layout")
@@ -27,17 +28,19 @@ class LayoutController {
     private static final int MAX_LAYOUT_REQUEST_BYTES = 4 * 1024 * 1024;
     private final LayoutService layouts;
     private final JsonMapper json;
+    private final ClientNetwork clientNetwork;
 
-    /** 绑定本人布局服务与 JSON 解析，不从 URL 或请求体取得账号或工作区。 */
-    LayoutController(LayoutService layouts, JsonMapper json) {
+    /** 绑定本人布局服务、JSON 解析和访客网络判断，不从 URL 或请求体取得账号或工作区。 */
+    LayoutController(LayoutService layouts, JsonMapper json, ClientNetwork clientNetwork) {
         this.layouts = layouts;
         this.json = json;
+        this.clientNetwork = clientNetwork;
     }
 
-    /** 读取本人布局、外观与已有类型约束（含下架类型），预览时不接受其他用户标识。 */
+    /** 读取本人布局、外观与已有类型约束（含下架类型），预览时不接受其他用户标识。附带的访客网络只供预览显示状态，不参与校验。 */
     @GetMapping
-    LayoutService.Snapshot snapshot(@AuthenticationPrincipal SessionIdentity identity) {
-        return layouts.read(identity);
+    LayoutService.Snapshot snapshot(@AuthenticationPrincipal SessionIdentity identity, HttpServletRequest request) {
+        return layouts.read(identity, clientNetwork.resolve(request));
     }
 
     /** 保存本人完整布局；位置、新卡、资料编辑和有权限的公开设置在一个事务内提交。 */

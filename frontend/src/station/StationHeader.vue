@@ -3,12 +3,17 @@ import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'v
 import type { AppearanceVisibility, SessionViewer } from '../app/api'
 import SiteBrand from '../app/SiteBrand.vue'
 import { safeAssetUrl } from './assetUrls'
-import { networkLabels, type NetworkPreference, type NetworkStatus } from './network'
+import { latencyText, latencyTier, latencyTierLabels, networkLabels, type Latency, type NetworkPreference, type NetworkStatus } from './network'
 import StationAvatar from './StationAvatar.vue'
 
 const props = defineProps<{ name: string; logoUrl?: string | null; visibility?: AppearanceVisibility; viewer?: SessionViewer;
-  signingOut?: boolean; network?: NetworkStatus; canPublish?: boolean; pending?: boolean }>()
-const emit = defineEmits<{ logout: []; 'select-network': [mode: NetworkPreference] }>()
+  signingOut?: boolean; network?: NetworkStatus; latency?: Latency; canPublish?: boolean; pending?: boolean }>()
+const emit = defineEmits<{ logout: []; remeasure: []; 'select-network': [mode: NetworkPreference] }>()
+// 角标的可读名称同时说出数值和快慢，颜色不是唯一线索；测不到时改为重试提示。
+const latencyTierName = computed(() => props.latency === undefined ? undefined : latencyTier(props.latency))
+const latencyLabel = computed(() => props.latency === undefined ? '' : props.latency === 'failed'
+  ? '无法测得到站点的响应时间，点击重试'
+  : `到站点的响应时间 ${props.latency} 毫秒，${latencyTierLabels[latencyTierName.value!]}，点击重新测量`)
 type Disclosure = 'network' | 'account'
 const open = ref<Disclosure>()
 // 导航显隐只在传入显式开关时生效；站点名称和 Logo 在首屏请求返回前保持传入的默认值。
@@ -85,7 +90,11 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
               </button>
             </div>
           </div>
-          <span class="network-status" :aria-label="`当前网络：${networkLabels[network.effective]}`">{{ networkLabels[network.effective] }}</span>
+          <span class="network-status" :data-tier="latencyTierName" :aria-label="`当前网络：${networkLabels[network.effective]}`">
+            {{ networkLabels[network.effective] }}
+            <button v-if="latency !== undefined" type="button" class="network-latency" :data-tier="latencyTierName" :aria-label="latencyLabel"
+              title="点击重新测量" @click="emit('remeasure')">{{ latencyText(latency) }}</button>
+          </span>
         </div>
         <div ref="accountArea" class="header-menu" @focusout="leaveMenu($event, 'account')">
           <button ref="accountTrigger" class="avatar-trigger" type="button" :aria-label="`账号菜单：${viewer.username}`"
@@ -103,7 +112,10 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
         </div>
       </template>
       <template v-else>
-        <span class="network-status" aria-label="当前网络：外网">外网</span>
+        <span class="network-status" :data-tier="latencyTierName" aria-label="当前网络：外网">外网
+          <button v-if="latency !== undefined" type="button" class="network-latency" :data-tier="latencyTierName" :aria-label="latencyLabel"
+            title="点击重新测量" @click="emit('remeasure')">{{ latencyText(latency) }}</button>
+        </span>
         <RouterLink class="button subtle" to="/login">登录</RouterLink>
       </template>
     </div>

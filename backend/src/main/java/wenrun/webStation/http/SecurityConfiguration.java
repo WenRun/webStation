@@ -27,7 +27,7 @@ public class SecurityConfiguration {
     // 只向访客开放列出的只读入口，新加接口不默认对外暴露。页面地址的兜底规则见 SpaController#isPageAddress。
     private static final String[] PUBLIC_READ_ROUTES = {
             "/", "/help", "/privacy", "/login", "/register", "/workspace", "/workspace/account", "/workspace/cards", "/workspace/layout", "/workspace/appearance", "/workspace/backup", "/workspace/admin", "/workspace/admin/plugins", "/favicon.svg", "/assets/**",
-            "/api/home", "/api/site/public", "/api/auth/csrf", "/api/public/assets/**", "/livez", "/readyz"
+            "/api/home", "/api/site/public", "/api/ping", "/api/auth/csrf", "/api/public/assets/**", "/livez", "/readyz"
     };
     private static final String CSP = "default-src 'self'; script-src 'self'; style-src 'self'; "
             + "img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";

@@ -60,3 +60,7 @@ server:
     include-message: never
     include-stacktrace: never
     include-binding-errors: never
+webstation:
+  # 仅供已登录用户自己的内外网提示使用。应用没有可信代理时保持 false，不读 X-Forwarded-For；
+  # 确认应用只经会覆写该头的反向代理对外提供后再开启（例如 deploy/nginx.conf.example）。不进入限流、授权或审计。
+  trust-forwarded-for: ${WEBSTATION_TRUST_FORWARDED_FOR:false}

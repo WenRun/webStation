@@ -229,8 +229,6 @@ if (Station.page === 'setup') {
     });
   }
 } else if (Station.page === 'admin' && readonlyUser?.role === 'admin') {
-  const originForm = $('origin-form');
-  originForm.elements.origins.value = Station.settings().origins.join('\n');
   adminStatus();
   $('user-search').addEventListener('input', adminStatus);
   $('signup-switch').addEventListener('click', () => {
@@ -238,22 +236,6 @@ if (Station.page === 'setup') {
     site.signup = !site.signup;
     if (appendAudit(site, site.signup ? '开放注册' : '暂停注册')) adminStatus();
     else notify('无法保存站点设置。');
-  });
-  attachForm(originForm, fields => {
-    const lines = fields.get('origins').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-    const origins = [];
-    for (const line of lines) {
-      if (!validURL(line)) return reportForm(originForm, '入口必须是 HTTP 或 HTTPS 来源。');
-      const url = new URL(line);
-      if (url.pathname !== '/' || url.search || url.hash) return reportForm(originForm, '入口不能带路径、参数或定位符。');
-      origins.push(url.origin);
-    }
-    const site = Station.settings();
-    site.origins = [...new Set(origins)];
-    if (!appendAudit(site, '更新内网入口')) return reportForm(originForm, '无法保存内网入口。');
-    originForm.elements.origins.value = site.origins.join('\n');
-    adminStatus();
-    notify('内网入口已保存。');
   });
   document.addEventListener('click', event => {
     const button = event.target.closest('[data-account-action]');

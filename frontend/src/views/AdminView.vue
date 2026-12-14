@@ -20,15 +20,11 @@ const query = ref('')
 const userPage = ref(1)
 const auditPage = ref(1)
 const registrationOpen = ref(false)
-const lanOrigins = ref('')
 const busy = ref(false)
 const formError = ref('')
 const confirmation = ref<{ user: ManagedAccount; kind: 'status' | 'revoke' }>()
 let mutation: AbortController | undefined
 let typing: ReturnType<typeof setTimeout> | undefined
-// 文本框里尚未保存的入口草稿及其基准（账号、当时服务端的入口列表）。同一账号重新读取且服务端入口未变时保留草稿，
-// 例如切换注册开关之后；换账号或服务端入口已被别处修改时改用服务端内容。
-let originDraft: { owner: string; saved: string[] } | undefined
 
 // 管理员身份由后台外壳的会话确定；非管理员统一按 403 展示。
 const { value: state, error, pending, refresh } = useAdminRead(async (viewer, signal) => {
@@ -41,6 +37,7 @@ const statusDescription = computed(() => confirmation.value?.kind === 'revoke' ?
   : confirmation.value?.user.status === 'ACTIVE' ? '停用账号' : '恢复账号')
 const accessDenied = computed(() => error.value instanceof ApiError && error.value.status === 403)
 const readUnauthorized = computed(() => error.value instanceof ApiError && error.value.status === 401)
+// LAN_ORIGINS_UPDATE 对应的功能已移除，标签保留给历史审计记录。
 const auditActions: Record<string, string> = {
   REGISTRATION_UPDATE: '更新开放注册', LAN_ORIGINS_UPDATE: '更新内网入口',
   ACCOUNT_STATUS_UPDATE: '修改账号状态', SESSIONS_REVOKE: '撤销会话',
@@ -57,9 +54,6 @@ function momentLabel(value: string) {
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? '—' : formatMoment.format(date)
 }
-function sameOrigins(a: readonly string[], b: readonly string[]) {
-  return a.length === b.length && a.every((origin, index) => origin === b[index])
-}
 
 watchEffect(() => { document.title = `站点管理 · ${state.value?.viewer?.siteName ?? 'webStation'}` })
 watch(state, (snapshot) => {
@@ -69,12 +63,6 @@ watch(state, (snapshot) => {
   registrationOpen.value = snapshot?.site.registrationOpen ?? false
   confirmation.value = undefined
   formError.value = ''
-  if (!snapshot) return
-  const origins = snapshot.site.lanOrigins
-  if (!(originDraft && originDraft.owner === snapshot.viewer.username && sameOrigins(origins, originDraft.saved))) {
-    lanOrigins.value = origins.join('\n')
-  }
-  originDraft = { owner: snapshot.viewer.username, saved: origins }
 }, { flush: 'sync' })
 watch(readUnauthorized, (unauthorized) => {
   if (unauthorized) void router.replace('/login')
@@ -102,8 +90,7 @@ async function act(message: string, work: (username: string, signal: AbortSignal
       await refresh()
       return
     }
-    formError.value = error?.code === 'INVALID_LAN_ORIGIN' ? '内网入口格式不正确，请检查协议、主机和端口。'
-      : error?.code === 'LAST_ACTIVE_ADMIN' ? '不能停用最后一个有效管理员。'
+    formError.value = error?.code === 'LAST_ACTIVE_ADMIN' ? '不能停用最后一个有效管理员。'
       : error?.code === 'ACCOUNT_NOT_FOUND' ? '账号已不可用，请刷新列表。'
       : '本次操作未完成，请稍后重试。'
   } finally {
@@ -111,21 +98,13 @@ async function act(message: string, work: (username: string, signal: AbortSignal
   }
 }
 
-// 注册开关即时保存；提交的是服务端最近保存的入口列表，不带上文本框里尚未保存的修改。
+// 注册开关即时保存；站点配置只有这一项。
 function toggleRegistration() {
   const site = state.value?.site
   if (!site) return
   const next = !site.registrationOpen
   void act(next ? '已开放自助注册。' : '已暂停自助注册。', (username, signal) =>
-    saveAdminSite(username, { registrationOpen: next, lanOrigins: site.lanOrigins }, signal))
-}
-
-function submitOrigins() {
-  const site = state.value?.site
-  if (!site) return
-  const proposed = { registrationOpen: site.registrationOpen,
-    lanOrigins: lanOrigins.value.split(/\r?\n/).map(value => value.trim()).filter(Boolean) }
-  void act('内网入口已保存。', (username, signal) => saveAdminSite(username, proposed, signal))
+    saveAdminSite(username, { registrationOpen: next }, signal))
 }
 
 function submitConfirmation() {
@@ -159,7 +138,7 @@ function changePage(kind: 'users' | 'audit', direction: number) {
 </script>
 
 <template>
-  <PageHeading title="站点管理" lead="管理注册、账号状态与站点内网入口。" />
+  <PageHeading title="站点管理" lead="管理注册、账号状态与近期操作。" />
   <p v-if="pending" class="page-state" role="status">正在加载管理信息…</p>
   <p v-else-if="accessDenied" class="page-state" role="alert">仅站点管理员可访问此页面。</p>
   <div v-else-if="error && !readUnauthorized" class="page-state">
@@ -168,22 +147,12 @@ function changePage(kind: 'users' | 'audit', direction: number) {
   </div>
   <template v-else-if="state">
     <p v-if="formError" class="form-error page-error" role="alert">{{ formError }}</p>
-    <div class="settings-grid site-settings-top">
-      <section class="panel setting-card" aria-labelledby="signup-title">
-        <h2 id="signup-title">开放注册</h2>
-        <p>暂停注册不影响已有账号登录。切换后立即保存。</p>
-        <button class="button switch" type="button" role="switch" aria-label="开放注册" :aria-checked="registrationOpen" :disabled="busy"
-          @click="toggleRegistration">{{ registrationOpen ? '已开放 · 暂停注册' : '已暂停 · 开放注册' }}</button>
-      </section>
-      <form class="panel setting-card" method="post" aria-labelledby="origin-title" @submit.prevent="submitOrigins">
-        <h2 id="origin-title">内网入口</h2>
-        <p>一行一个浏览器访问 webStation 时使用的来源，需包含协议、主机和非默认端口（如有），例如 http://nas.local:8080。只用于选择导航地址，不授予权限；留空可清除全部入口。</p>
-        <label class="field">入口列表
-          <textarea id="lan-origins" v-model="lanOrigins" rows="4" spellcheck="false" :disabled="busy" />
-        </label>
-        <button class="button primary" type="submit" :disabled="busy">保存入口</button>
-      </form>
-    </div>
+    <section class="panel setting-card" aria-labelledby="signup-title">
+      <h2 id="signup-title">开放注册</h2>
+      <p>暂停注册不影响已有账号登录。切换后立即保存。</p>
+      <button class="button switch" type="button" role="switch" aria-label="开放注册" :aria-checked="registrationOpen" :disabled="busy"
+        @click="toggleRegistration">{{ registrationOpen ? '已开放 · 暂停注册' : '已暂停 · 开放注册' }}</button>
+    </section>
 
     <section class="panel data-panel manage-users" aria-labelledby="users-title">
       <div class="panel-head"><h2 id="users-title">用户账号</h2></div>

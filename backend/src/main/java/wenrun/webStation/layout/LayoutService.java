@@ -24,7 +24,6 @@ import wenrun.webStation.card.CardRules;
 import wenrun.webStation.card.CardService;
 import wenrun.webStation.card.PluginCatalogService;
 import wenrun.webStation.http.RequestFailure;
-import wenrun.webStation.site.PublicSiteService;
 import wenrun.webStation.workspace.WorkspaceAccess;
 
 @Service
@@ -35,28 +34,27 @@ public class LayoutService {
     private final CardMapper cards;
     private final CardRules rules;
     private final WorkspaceAccess workspaces;
-    private final PublicSiteService site;
     private final AppearanceService appearance;
     private final PluginCatalogService catalog;
 
     public LayoutService(LayoutMapper layouts, CardMapper cards, CardRules rules, WorkspaceAccess workspaces,
-                         PublicSiteService site, AppearanceService appearance, PluginCatalogService catalog) {
+                         AppearanceService appearance, PluginCatalogService catalog) {
         this.layouts = layouts;
         this.cards = cards;
         this.rules = rules;
         this.workspaces = workspaces;
-        this.site = site;
         this.appearance = appearance;
         this.catalog = catalog;
     }
 
+    /** clientNetwork 由入口按本次请求算出（lan、wan 或 unknown），只用于编辑器预览里的网络状态，不参与任何校验。 */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public Snapshot read(SessionIdentity identity) {
+    public Snapshot read(SessionIdentity identity, String clientNetwork) {
         // 编辑器需同时取到已放置和未放置的本人卡片；所有资料与修订号来自同一快照，受工作区配额约束。
         long revision = workspaces.revision(identity);
         var resolved = appearance.effective(identity);
         var ownCards = cards.findWorkspaceCards(identity.workspaceId()).stream().map(CardRow::toCard).toList();
-        return new Snapshot(identity.viewer(), workspaces.canPublish(identity), resolved.name(), site.lanOrigins(), revision, GridRules.MAX_ROWS, resolved,
+        return new Snapshot(identity.viewer(), workspaces.canPublish(identity), resolved.name(), clientNetwork, revision, GridRules.MAX_ROWS, resolved,
                 new Grid(GridRules.COLUMNS, layouts.findSavedPositions(identity.workspaceId())), ownCards,
                 catalog.installedFor(ownCards.stream().map(CardService.Card::type).toList()));
     }
@@ -168,7 +166,7 @@ public class LayoutService {
     public record Save(long baseRevision, List<Item> items, List<NewCard> newCards, List<Update> cardUpdates) {}
     public record Saved(long revision, Map<String, String> newCardIds) {}
     public record Grid(int columns, List<GridPosition> items) {}
-    public record Snapshot(SessionIdentity.Viewer viewer, boolean canPublish, String siteName, List<String> lanOrigins, long revision, int maxRows,
+    public record Snapshot(SessionIdentity.Viewer viewer, boolean canPublish, String siteName, String clientNetwork, long revision, int maxRows,
                            AppearanceModels.View appearance, Grid layout, List<CardService.Card> cards, List<CardDefinition> installed) {}
     public record Navigation(Grid layout, List<CardService.Card> cards) {}
 }

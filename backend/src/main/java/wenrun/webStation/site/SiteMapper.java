@@ -8,7 +8,6 @@ public interface SiteMapper {
     String selectPublicSiteName();
     String selectPublishingWorkspace();
     String readPublishingWorkspaceForShare();
-    String selectLanOrigins();
     Boolean selectRegistrationOpen();
     Boolean lockRegistrationOpen();
     Integer lockSettings();

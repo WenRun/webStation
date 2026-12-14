@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
-SCHEMA_VERSION = "10"
+SCHEMA_VERSION = "11"
 FORMAT = "webstation-site"
 MANIFEST = "manifest.json"
 DUMP = "database.sql"

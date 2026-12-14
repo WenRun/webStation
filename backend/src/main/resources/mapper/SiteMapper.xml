@@ -10,9 +10,6 @@
     <select id="readPublishingWorkspaceForShare" resultType="string">
         SELECT publishing_workspace_id FROM site_settings WHERE id = 1 FOR SHARE
     </select>
-    <select id="selectLanOrigins" resultType="string">
-        SELECT CAST(lan_origins AS CHAR) FROM site_settings WHERE id = 1
-    </select>
     <select id="selectRegistrationOpen" resultType="boolean">
         SELECT registration_open FROM site_settings WHERE id = 1
     </select>
