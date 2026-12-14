@@ -4,9 +4,10 @@ import { useRouter } from 'vue-router'
 import { ApiError, changePassword, loadProfile, saveProfile, uploadAvatar } from '../app/api'
 import { avatarFileError } from '../app/avatar'
 import { passwordHint, validPassword } from '../app/accountForms'
+import { notify } from '../app/toast'
 import { announceSessionChange, useSessionRead, useSignOut } from '../app/session'
 import StationAvatar from '../station/StationAvatar.vue'
-import StationHeader from '../station/StationHeader.vue'
+import PageHeading from '../workspace/PageHeading.vue'
 
 const router = useRouter()
 const { value: profile, error, pending, refresh, clear } = useSessionRead(loadProfile)
@@ -21,7 +22,6 @@ const avatarPreview = computed(() => avatarDraft.value ? avatarDraft.value.url :
 const avatarError = ref('')
 const profileError = ref('')
 const passwordError = ref('')
-const notice = ref<{ username: string; text: string }>()
 let activeOperation: AbortController | undefined
 
 function clearPasswords() {
@@ -46,7 +46,6 @@ watch(profile, (loaded) => {
   clearPasswords()
   profileError.value = ''
   passwordError.value = ''
-  if (loaded && notice.value?.username !== loaded.username) notice.value = undefined
 }, { flush: 'sync' })
 watch(error, (failure) => {
   if (failure instanceof ApiError && failure.status === 401) void router.replace('/login')
@@ -61,7 +60,6 @@ onUnmounted(() => {
 
 const { signingOut, signOutFailed, signOut } = useSignOut(async () => {
   clear()
-  notice.value = undefined
   announceSessionChange(false)
   await router.replace('/')
 })
@@ -70,7 +68,6 @@ function startOperation(kind: 'profile' | 'password' | 'avatar') {
   const request = new AbortController()
   activeOperation = request
   busy.value = kind
-  notice.value = undefined
   profileError.value = ''
   passwordError.value = ''
   return request
@@ -85,7 +82,6 @@ function finishOperation(request: AbortController) {
 
 function recoverSession(failure: unknown) {
   if (!(failure instanceof ApiError) || failure.status !== 401) return false
-  notice.value = undefined
   announceSessionChange()
   return true
 }
@@ -99,6 +95,8 @@ function removeAvatar() {
   avatarDraft.value = { id: null, url: null }
   avatarError.value = ''
 }
+
+const locked = computed(() => !!busy.value || signingOut.value)
 
 async function pickAvatar(event: Event) {
   const picker = event.currentTarget as HTMLInputElement
@@ -141,7 +139,7 @@ async function submitProfile() {
     if (request.signal.aborted) return
     if (saved.username !== username) { announceSessionChange(); return }
     profile.value = saved
-    notice.value = { username, text: '资料已保存。' }
+    notify('资料已保存。')
   } catch (failure) {
     if (request.signal.aborted || recoverSession(failure)) return
     const error = failure instanceof ApiError ? failure : undefined
@@ -157,14 +155,13 @@ async function submitProfile() {
 async function submitPassword() {
   const username = profile.value?.username
   if (!username || busy.value || signingOut.value) return
-  notice.value = undefined
   if (!validPassword(newPassword.value)) { passwordError.value = passwordHint; return }
   if (newPassword.value !== confirmPassword.value) { passwordError.value = '两次输入的密码不一致。'; return }
   const request = startOperation('password')
   try {
     await changePassword(username, currentPassword.value, newPassword.value, confirmPassword.value, request.signal)
     if (request.signal.aborted) return
-    notice.value = { username, text: '密码已修改，其他设备需要重新登录。' }
+    notify('密码已修改，其他设备需要重新登录。')
     announceSessionChange()
   } catch (failure) {
     if (request.signal.aborted || recoverSession(failure)) return
@@ -180,70 +177,67 @@ async function submitPassword() {
 </script>
 
 <template>
-  <div class="page-width">
-    <StationHeader name="webStation" :viewer="profile" :signing-out="signingOut || !!busy" navigation @logout="signOut" />
-    <main id="main-content" class="document-page account-page" tabindex="-1" :aria-busy="pending">
-      <h1>账号设置</h1>
-      <p v-if="pending" role="status">正在验证会话…</p>
-      <template v-else-if="profile">
-        <p>用户名：{{ profile.username }}</p>
-        <p v-if="notice?.username === profile.username" role="status">{{ notice.text }}</p>
-        <p v-if="signOutFailed" role="alert">暂时无法确认退出，请重试。</p>
-        <section aria-labelledby="contact-section">
-          <h2 id="contact-section">个人资料</h2>
-          <form class="login-form" method="post" :aria-busy="busy === 'profile' || busy === 'avatar'" @submit.prevent="submitProfile">
-            <div class="profile-avatar" role="img" aria-label="头像预览">
-              <StationAvatar :username="profile.username" :src="avatarPreview" />
-            </div>
-            <label for="profile-avatar">选择头像</label>
+  <PageHeading title="账号设置" lead="管理个人资料与登录凭据。">
+    <template #actions>
+      <button class="button subtle" type="button" :disabled="locked" @click="signOut">退出登录</button>
+    </template>
+  </PageHeading>
+  <p v-if="signOutFailed" class="form-error page-error" role="alert">暂时无法确认退出，请重试。</p>
+  <p v-if="pending" class="page-state" role="status">正在验证会话…</p>
+  <div v-else-if="profile" class="settings-grid">
+    <form class="panel setting-card" method="post" :aria-busy="busy === 'profile' || busy === 'avatar'" @submit.prevent="submitProfile">
+      <h2>个人资料</h2>
+      <p>头像和联系方式仅自己可见，联系方式不用于登录或找回密码。</p>
+      <div class="profile-avatar">
+        <span class="profile-avatar-preview" role="img" aria-label="头像预览">
+          <StationAvatar :username="profile.username" :src="avatarPreview" />
+        </span>
+        <div class="profile-avatar-controls">
+          <label class="field">头像（可选）
             <input id="profile-avatar" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
-              aria-describedby="avatar-help" :disabled="!!busy || signingOut" @change="pickAvatar" />
-            <small id="avatar-help">PNG、JPEG 或 WebP，最多 512 KiB。选图后只生成本人可读的暂存预览，点击「保存资料」才会更换头像。</small>
-            <p v-if="busy === 'avatar'" role="status">正在校验并生成预览…</p>
-            <p v-if="avatarDraft" role="status">{{ avatarDraft.id ? '预览尚未保存。' : '将在保存资料后移除头像。' }}</p>
-            <p v-if="avatarError" class="form-error" role="alert">{{ avatarError }}</p>
-            <div class="avatar-actions">
-              <button v-if="avatarPreview" class="outline-link" type="button" :disabled="!!busy || signingOut" @click="removeAvatar">移除头像</button>
-              <button v-if="avatarDraft" class="outline-link" type="button" :disabled="!!busy || signingOut" @click="resetAvatar">取消头像更改</button>
-            </div>
-            <small>邮箱和手机号仅本人可见，均可留空，不用于登录或找回密码。</small>
-            <label for="profile-email">邮箱</label>
-            <input id="profile-email" v-model="email" type="email" maxlength="254" autocomplete="email" :disabled="!!busy || signingOut" />
-            <label for="profile-phone">手机号</label>
-            <input id="profile-phone" v-model="phone" type="tel" maxlength="32" autocomplete="tel" :disabled="!!busy || signingOut" />
-            <p v-if="profileError" class="form-error" role="alert">{{ profileError }}</p>
-            <button class="outline-link" type="submit" :disabled="!!busy || signingOut">保存资料</button>
-          </form>
-        </section>
-        <section aria-labelledby="password-section">
-          <h2 id="password-section">修改密码</h2>
-          <form class="login-form" method="post" :aria-busy="busy === 'password'" @submit.prevent="submitPassword">
-            <label for="current-password">当前密码</label>
-            <input id="current-password" v-model="currentPassword" type="password" autocomplete="current-password" required
-              :disabled="!!busy || signingOut" />
-            <label for="new-password">新密码</label>
-            <input id="new-password" v-model="newPassword" type="password" autocomplete="new-password" aria-describedby="new-password-hint"
-              required :disabled="!!busy || signingOut" />
-            <small id="new-password-hint">{{ passwordHint }}</small>
-            <label for="confirm-new-password">确认新密码</label>
-            <input id="confirm-new-password" v-model="confirmPassword" type="password" autocomplete="new-password"
-              required :disabled="!!busy || signingOut" />
-            <p v-if="passwordError" class="form-error" role="alert">{{ passwordError }}</p>
-            <button class="outline-link" type="submit" :disabled="!!busy || signingOut">修改密码</button>
-          </form>
-        </section>
-        <p><RouterLink to="/workspace">返回个人后台</RouterLink></p>
-      </template>
-      <template v-else-if="error && !(error instanceof ApiError && error.status === 401)">
-        <p role="alert">暂时无法读取账号资料，请稍后重试。</p>
-        <button class="outline-link" type="button" @click="refresh">重试</button>
-      </template>
-    </main>
+              aria-describedby="avatar-help" :disabled="locked" @change="pickAvatar" />
+          </label>
+          <small id="avatar-help">PNG、JPEG 或 WebP，不超过 512 KiB。选图后只生成本人可读的暂存预览，点击「保存资料」才会更换头像。</small>
+          <p v-if="busy === 'avatar'" role="status">正在校验并生成预览…</p>
+          <p v-if="avatarDraft" role="status">{{ avatarDraft.id ? '预览尚未保存。' : '将在保存资料后移除头像。' }}</p>
+          <p v-if="avatarError" class="form-error" role="alert">{{ avatarError }}</p>
+          <div class="avatar-actions">
+            <button v-if="avatarPreview" class="button compact" type="button" :disabled="locked" @click="removeAvatar">移除头像</button>
+            <button v-if="avatarDraft" class="button compact" type="button" :disabled="locked" @click="resetAvatar">取消头像更改</button>
+          </div>
+        </div>
+      </div>
+      <label class="field">用户名<input :value="profile.username" readonly /></label>
+      <label class="field">邮箱（可选）
+        <input id="profile-email" v-model="email" type="email" maxlength="254" autocomplete="email" :disabled="locked" />
+      </label>
+      <label class="field">手机号码（可选）
+        <input id="profile-phone" v-model="phone" type="tel" maxlength="32" autocomplete="tel" :disabled="locked" />
+      </label>
+      <small>邮箱和手机号仅本人可见，均可留空，不用于登录或找回密码。</small>
+      <p v-if="profileError" class="form-error" role="alert">{{ profileError }}</p>
+      <button class="button primary" type="submit" :disabled="locked">保存资料</button>
+    </form>
+    <form class="panel setting-card" method="post" :aria-busy="busy === 'password'" @submit.prevent="submitPassword">
+      <h2>密码</h2>
+      <p>修改后其他设备需要重新登录。</p>
+      <label class="field">当前密码
+        <input id="current-password" v-model="currentPassword" type="password" autocomplete="current-password" required :disabled="locked" />
+      </label>
+      <label class="field">新密码
+        <input id="new-password" v-model="newPassword" type="password" autocomplete="new-password" aria-describedby="new-password-hint"
+          required :disabled="locked" />
+        <small id="new-password-hint">{{ passwordHint }}</small>
+      </label>
+      <label class="field">确认新密码
+        <input id="confirm-new-password" v-model="confirmPassword" type="password" autocomplete="new-password" required :disabled="locked" />
+      </label>
+      <p v-if="passwordError" class="form-error" role="alert">{{ passwordError }}</p>
+      <button class="button primary" type="submit" :disabled="locked">修改密码</button>
+    </form>
+  </div>
+  <div v-else-if="error && !(error instanceof ApiError && error.status === 401)" class="page-state">
+    <p role="alert">暂时无法读取账号资料，请稍后重试。</p>
+    <button class="button" type="button" @click="refresh">重试</button>
   </div>
 </template>
-
-<style scoped>
-.profile-avatar { width: 80px; font-size: 2rem; }
-.avatar-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.avatar-actions button { background: white; color: var(--accent); }
-</style>

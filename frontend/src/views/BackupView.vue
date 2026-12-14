@@ -1,21 +1,24 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, shallowRef, watch, watchEffect } from 'vue'
+import { computed, onUnmounted, ref, shallowRef, watch, watchEffect } from 'vue'
 import { useRouter } from 'vue-router'
-import { ApiError, commitWorkspaceImport, downloadWorkspaceBackup, loadSession, previewWorkspaceImport,
+import { ApiError, commitWorkspaceImport, downloadWorkspaceBackup, previewWorkspaceImport,
   type WorkspaceImportPreview, type WorkspaceRestoreResult } from '../app/api'
-import { announceSessionChange, useSessionRead, useSignOut } from '../app/session'
-import StationHeader from '../station/StationHeader.vue'
+import { announceSessionChange } from '../app/session'
+import AppDialog from '../app/dialog/AppDialog.vue'
+import { notify } from '../app/toast'
+import PageHeading from '../workspace/PageHeading.vue'
+import { injectWorkspace } from '../workspace/context'
 
 const MAX_FILE_SIZE = 16 * 1024 * 1024
 const router = useRouter()
-const { value: viewer, error, pending, refresh, clear } = useSessionRead(loadSession)
+// 会话由后台外壳统一读取；本页只用它判断是否已登录和取得当前用户名。
+const { session: { value: viewer, error, pending, refresh, clear } } = injectWorkspace()
 const file = shallowRef<File>()
 const preview = shallowRef<WorkspaceImportPreview>()
 const restored = shallowRef<WorkspaceRestoreResult>()
 const confirming = ref(false)
 const stale = ref(false)
-const busy = ref(false), problem = ref(''), notice = ref('')
-const warning = ref<HTMLElement>()
+const busy = ref(false), problem = ref('')
 let operation: AbortController | undefined
 
 function reset() {
@@ -23,19 +26,13 @@ function reset() {
   operation = undefined
   file.value = preview.value = restored.value = undefined
   confirming.value = stale.value = busy.value = false
-  problem.value = notice.value = ''
+  problem.value = ''
 }
 watch(viewer, reset, { flush: 'sync' })
 watch(error, failure => { if (failure instanceof ApiError && failure.status === 401) void router.replace('/login') })
 watchEffect(() => { document.title = `导入与导出 · ${viewer.value?.siteName ?? 'webStation'}` })
 onUnmounted(reset)
-const { signingOut, signOutFailed, signOut } = useSignOut(async () => {
-  reset()
-  clear()
-  announceSessionChange(false)
-  await router.replace('/')
-})
-const locked = computed(() => busy.value || signingOut.value)
+const locked = computed(() => busy.value)
 
 function choose(event: Event) {
   const input = event.currentTarget as HTMLInputElement
@@ -56,7 +53,7 @@ async function run(task: (username: string, signal: AbortSignal) => Promise<void
   const request = new AbortController()
   operation = request
   busy.value = true
-  problem.value = notice.value = ''
+  problem.value = ''
   try {
     await task(username, request.signal)
   } catch (failure) {
@@ -102,7 +99,7 @@ function download() {
     link.download = 'webstation-workspace.json'
     document.body.append(link)
     try { link.click() } finally { link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 1000) }
-    notice.value = '已发起备份下载，请妥善保管。'
+    notify('已发起备份下载，请妥善保管。')
   })
 }
 
@@ -113,14 +110,22 @@ function inspect() {
   confirming.value = stale.value = false
   void run(async (username, signal) => {
     const result = await previewWorkspaceImport(username, chosen, signal)
-    if (!signal.aborted) preview.value = result
+    if (!signal.aborted) {
+      // 预检通过后在弹窗里展示摘要并等待明确确认；预检本身不改动任何数据。
+      preview.value = result
+      confirming.value = true
+    }
   })
 }
 
-function ask() {
-  if (!preview.value || stale.value || locked.value) return
-  confirming.value = true
-  void nextTick(() => warning.value?.focus())
+function cancelRestore() {
+  confirming.value = false
+  if (!restored.value) {
+    // 放弃本次预检单；需要恢复时重新预检，避免沿用可能已过期的结果。
+    preview.value = undefined
+    stale.value = false
+    problem.value = ''
+  }
 }
 
 function apply() {
@@ -132,66 +137,55 @@ function apply() {
     restored.value = result
     preview.value = file.value = undefined
     confirming.value = false
+    notify(`恢复成功：${result.cardCount} 张卡片，${result.placedCount} 个位置。已公开的旧卡片不再展示。`)
   })
 }
 </script>
 
 <template>
-  <div class="page-width">
-    <StationHeader name="webStation" :viewer="viewer" :signing-out="locked" navigation @logout="signOut" />
-    <main id="main-content" class="document-page backup-page" tabindex="-1" :aria-busy="pending || locked">
-      <h1>导入与导出</h1>
-      <p v-if="pending" role="status">正在验证会话…</p>
-      <template v-else-if="viewer">
-        <p v-if="notice" role="status">{{ notice }}</p>
-        <p v-if="problem" class="form-error" role="alert">{{ problem }}</p>
-        <p v-if="signOutFailed" role="alert">暂时无法退出，请稍后重试。</p>
-        <section class="backup-panel" aria-labelledby="export-title">
-          <h2 id="export-title">导出个人配置</h2>
-          <p>下载已保存的布局、卡片（含未放置）与卡片图标。不包含账号、会话、头像、站点外观或草稿。</p>
-          <p>文件可能包含私有地址或卡片内容，请妥善保管。</p>
-          <button type="button" class="outline-link" :disabled="locked" @click="download">下载 JSON</button>
-        </section>
-        <section class="backup-panel" aria-labelledby="import-title">
-          <h2 id="import-title">恢复个人配置</h2>
-          <p id="file-hint">支持正式 24 列版本 1 JSON，最大 16 MiB。预检不修改当前配置。旧版原型文件、整站备份和书签 HTML 不在此入口支持。</p>
-          <label for="backup-file">选择个人备份 JSON</label>
+  <PageHeading title="导入与导出" lead="下载个人导航配置，或把之前导出的配置恢复到这个工作区。" />
+  <p v-if="pending" class="page-state" role="status">正在验证会话…</p>
+  <template v-else-if="viewer">
+    <p v-if="problem" class="form-error page-error" role="alert">{{ problem }}</p>
+    <div class="settings-grid">
+      <section class="panel setting-card" aria-labelledby="export-title">
+        <div class="setting-icon" aria-hidden="true">↓</div>
+        <h2 id="export-title">导出个人配置</h2>
+        <p>下载已保存的布局、卡片（含未放置）与卡片图标。不包含账号、会话、头像、站点外观或草稿。</p>
+        <p class="import-warning">文件可能包含私有地址或卡片内容，请妥善保管。</p>
+        <button class="button primary" type="button" :disabled="locked" @click="download">下载 JSON</button>
+      </section>
+      <section class="panel setting-card" aria-labelledby="import-title">
+        <div class="setting-icon" aria-hidden="true">↑</div>
+        <h2 id="import-title">恢复个人配置</h2>
+        <p id="file-hint">支持正式 24 列版本 1 JSON，最大 16 MiB。预检不修改当前配置，确认后整体替换卡片和布局。旧版原型文件、整站备份和书签 HTML 不在此入口支持。</p>
+        <label class="field">选择个人备份 JSON
           <input id="backup-file" type="file" accept=".json,application/json" aria-describedby="file-hint" :disabled="locked" @change="choose" />
-          <p v-if="file" class="backup-filename">已选择：{{ file.name }}</p>
-          <button type="button" class="outline-link" :disabled="!file || locked" @click="inspect">预检备份</button>
-          <div v-if="preview" class="backup-summary">
-            <h3>预检通过</h3>
-            <p>将恢复 {{ preview.cardCount }} 张卡片（已放置 {{ preview.placedCount }} 张，未放置 {{ preview.unplacedCount }} 张）和 {{ preview.iconCount }} 个图标。</p>
-            <p>将替换当前 {{ preview.replaceCardCount }} 张卡片和 {{ preview.replacePlacedCount }} 个布局位置。恢复后的卡片一律为私有；个人资料及站点外观保持不变。</p>
-            <p>预检单 {{ Math.ceil(preview.expiresInSeconds / 60) }} 分钟内有效。</p>
-            <button v-if="!confirming" type="button" class="outline-link" :disabled="locked || stale" @click="ask">继续恢复</button>
-            <div v-else ref="warning" class="backup-confirm" role="group" aria-label="确认替换个人配置" tabindex="-1">
-              <p><strong>此操作会整体替换现有卡片与布局。</strong> 建议先下载当前备份，确认无误后再继续。</p>
-              <div class="backup-actions">
-                <button type="button" class="outline-link" :disabled="locked" @click="confirming = false">返回预检</button>
-                <button type="button" class="outline-link" :disabled="locked || stale" @click="apply">确认替换并恢复</button>
-              </div>
-            </div>
-          </div>
-          <p v-if="restored" role="status">恢复成功：{{ restored.cardCount }} 张卡片，{{ restored.placedCount }} 个位置。已公开的旧卡片不再展示。</p>
-        </section>
-        <p class="backup-actions"><RouterLink to="/workspace/cards">查看个人卡片</RouterLink><RouterLink to="/workspace/layout">查看布局</RouterLink></p>
+        </label>
+        <p v-if="file">已选择：{{ file.name }}</p>
+        <button class="button" type="button" :disabled="!file || locked" @click="inspect">预检备份</button>
+        <p v-if="restored" role="status">恢复成功：{{ restored.cardCount }} 张卡片，{{ restored.placedCount }} 个位置。已公开的旧卡片不再展示。</p>
+      </section>
+    </div>
+    <AppDialog v-if="preview && confirming" title="确认替换个人配置"
+      description="此操作会整体替换当前工作区的卡片与布局。建议先下载当前备份，确认无误后再继续。" :locked="busy" @close="cancelRestore">
+      <dl class="import-summary">
+        <div><dt>将恢复</dt><dd>{{ preview.cardCount }} 张卡片</dd></div>
+        <div><dt>已放置 / 未放置</dt><dd>{{ preview.placedCount }} / {{ preview.unplacedCount }} 张</dd></div>
+        <div><dt>卡片图标</dt><dd>{{ preview.iconCount }} 个</dd></div>
+        <div><dt>将替换</dt><dd>{{ preview.replaceCardCount }} 张卡片、{{ preview.replacePlacedCount }} 个布局位置</dd></div>
+        <div><dt>预检有效期</dt><dd>{{ Math.ceil(preview.expiresInSeconds / 60) }} 分钟</dd></div>
+      </dl>
+      <p>恢复后的卡片一律为私有；个人资料及站点外观保持不变。</p>
+      <p v-if="problem" class="form-error" role="alert">{{ problem }}</p>
+      <template #actions>
+        <button class="button" type="button" autofocus :disabled="busy" @click="cancelRestore">取消</button>
+        <button class="button danger" type="button" :disabled="busy || stale" @click="apply">确认替换并恢复</button>
       </template>
-      <template v-else-if="error">
-        <p role="alert">暂时无法验证会话，请稍后重试。</p>
-        <button type="button" class="outline-link" @click="refresh">重试</button>
-      </template>
-    </main>
+    </AppDialog>
+  </template>
+  <div v-else-if="error" class="page-state">
+    <p role="alert">暂时无法验证会话，请稍后重试。</p>
+    <button class="button" type="button" @click="refresh">重试</button>
   </div>
 </template>
-
-<style scoped>
-.backup-page { max-width: 820px; }
-.backup-panel { margin-top: 14px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; }
-.backup-panel h2 { margin: 0; }
-.backup-panel input { display: block; margin: 8px 0; max-width: 100%; }
-.backup-filename { overflow-wrap: anywhere; }
-.backup-summary { margin-top: 10px; border-top: 1px solid var(--border); }
-.backup-confirm { border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin: 8px 0; background: #fff7e7; }
-.backup-actions { display: flex; flex-wrap: wrap; gap: 8px 16px; }
-</style>

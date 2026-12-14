@@ -1,0 +1,76 @@
+/*
+ * 导航首页：顶栏、菜单面板、网格和响应式重排，取自 docs/prototypes/station.css。
+ * 断点按 .station-shell 的内容宽度（容器 station）判断，而不是浏览器窗口，
+ * 所以布局页里的手机、平板预览和真实设备使用同一套规则。首页只加载 base.css、home.css 和链接卡样式。
+ */
+.station-shell { container: station / inline-size; position: relative; isolation: isolate; min-height: 100vh;
+  background: radial-gradient(ellipse 660px 320px at 51% 10%, #e3f1e8ae, transparent 92%), linear-gradient(160deg, #f9faf7 21%, #eff5ef 75%, #f8f8f0); background-size: cover; background-position: center; }
+/* 没有图库图片时露出外层的内置渐变；有图片时图片铺在渐变之上，再叠一层上深下浅的淡绿蒙版保证文字可读。 */
+.home-screen { position: relative; display: flex; flex-direction: column; min-height: 100vh; padding: 0 28px; }
+.home-screen > :not(.station-background) { width: 100%; max-width: 1280px; margin-inline: auto; }
+
+.station-background { position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+.station-background img { position: sticky; top: 0; display: block; width: 100%; height: 100vh; height: 100svh; object-fit: cover; }
+.station-background::after { content: ''; position: absolute; inset: 0; background: linear-gradient(#f0f6f0b5, #f0f6f060); }
+
+/* 顶栏 */
+.home-top { position: relative; z-index: 4; min-height: 71px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); }
+.home-actions { flex: 0 0 auto; margin-inline-start: auto; gap: 10px; }
+.network-control { display: flex; align-items: center; gap: 7px; flex-wrap: nowrap; }
+.network-status { color: #285941; font-size: 12px; font-weight: 680; white-space: nowrap; background: #e7f3eb; border: 1px solid #dcebe1; border-radius: 7px; padding: 5px 8px; }
+.network-status::before { content: ""; width: 6px; height: 6px; display: inline-block; margin-right: 5px; border-radius: 50%; background: #3b805d; vertical-align: .13em; }
+.header-menu { position: relative; }
+.network-mode-trigger { display: grid; place-items: center; min-height: 32px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 7px; background: #ffffffbd; color: var(--ink); font-size: 12px; white-space: nowrap; }
+button.network-mode-trigger:hover, button.network-mode-trigger[aria-expanded='true'] { background: #e7f3eb; }
+button.avatar-trigger { display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; }
+button.avatar-trigger:hover .avatar, button.avatar-trigger[aria-expanded='true'] .avatar { background: #d5e8dc; }
+.header-menu-panel { position: absolute; top: calc(100% + 8px); right: 0; z-index: 2; display: grid; min-width: 133px; background: #fff; color: #1d392e; border: 1px solid #dce7df; border-radius: 9px; box-shadow: 0 7px 23px #173d2918; padding: 5px; }
+.header-menu-panel > :is(a, button) { display: block; min-height: 32px; padding: 7px 9px; border: 0; border-radius: 5px; background: transparent; color: inherit; text-align: start; font-size: 13px; white-space: nowrap; }
+.header-menu-panel > :is(a, button):hover, .header-menu-panel > button[aria-pressed='true'] { background: #edf5f0; }
+.header-menu-panel > button[aria-pressed='true'] { font-weight: 700; }
+/* 手机上面板不超出屏幕右缘。 */
+.home-actions .header-menu-panel { max-width: calc(100cqi - 56px); overflow-wrap: anywhere; white-space: normal; }
+
+/* 网格：首页按容器宽度重排；编辑画布（edit-grid）始终保持保存的坐标。 */
+.home-body { flex: 1 0 auto; display: grid; align-content: start; gap: 12px; padding: 20px 0 28px; }
+.station-grid { display: grid; position: relative; grid-template-columns: repeat(var(--grid-columns), minmax(0, 1fr)); gap: var(--gap); }
+.home-grid { --row: clamp(72px, 5.7cqi, 90px); --gap: clamp(8px, .85cqi, 12px); grid-auto-rows: var(--row); }
+.station-tile { grid-column: var(--grid-x) / span var(--grid-w); grid-row: var(--grid-y) / span var(--grid-h); min-width: 0; position: relative; }
+.home-grid .tile { container-type: inline-size; padding: clamp(8px, 1.1cqi, 16px); }
+.station-ghost { pointer-events: none; z-index: 3; border: 2px dashed #27815d; border-radius: 8px; background: #b8e9cd82; }
+.station-ghost.invalid { border-color: #a54339; background: #f3c7bb96; }
+
+/* 加载失败等首页内的提示，放在网格位置而不是顶栏下方。 */
+.home-notice { justify-self: center; width: min(100%, 520px); display: grid; align-content: center; justify-items: center; gap: 8px; min-height: 132px; padding: 15px; text-align: center; color: var(--muted); border: 1px dashed #c7ded0; border-radius: 12px; }
+
+@container station (max-width: 1023px) {
+  .home-screen { padding-inline: clamp(13px, 2.6cqi, 26px); }
+  .home-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-rows: auto; align-items: stretch; gap: 10px; }
+  .home-grid > .station-tile { grid-area: auto; grid-column: auto / span var(--tablet-w); min-height: 76px; }
+  .home-grid > .station-tile[data-phone-full] { min-height: 126px; }
+}
+@container station (max-width: 720px) {
+  .home-top { min-height: 58px; }
+  .home-body { padding-top: 13px; gap: 8px; }
+}
+@container station (max-width: 680px) {
+  .home-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .home-grid > .station-tile { grid-column: auto / span 1; }
+  .home-grid > .station-tile[data-phone-full] { grid-column: auto / span 2; }
+  .home-grid .tile { padding: 10px; }
+}
+@container station (max-width: 380px) {
+  .home-top .brand { font-size: 18px; }
+}
+@container station (max-width: 375px) {
+  .home-top { gap: 6px; }
+  .home-top .brand { gap: 6px; }
+  .home-top .brand-mark, .home-actions .avatar { width: 29px; height: 29px; }
+  .home-actions { gap: 7px; }
+  .network-control { gap: 4px; }
+  .network-status { padding-inline: 5px; }
+}
+@container station (max-width: 359px) {
+  .home-grid { grid-template-columns: minmax(0, 1fr); }
+  .home-grid > .station-tile[data-phone-full] { grid-column: auto / span 1; }
+}

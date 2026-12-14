@@ -43,11 +43,11 @@ public class CardService {
             throw new RequestFailure(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "卡片搜索条件或页码不正确。");
         }
         if (type != null) rules.definition(type);
-        // 列表、已保存的摆放状态和修订号来自同一快照，避免用旧资料配新修订号写回。
+        // 列表、摆放计数、已保存的摆放状态和修订号来自同一快照，避免用旧资料配新修订号写回。
         long revision = workspaces.revision(identity);
         List<Summary> rows = cards.findPage(identity.workspaceId(), type, term, (page - 1) * PAGE_SIZE, PAGE_SIZE + 1);
         return new Page(identity.viewer(), workspaces.canPublish(identity), revision, rows.stream().limit(PAGE_SIZE).toList(), page, PAGE_SIZE,
-                rows.size() > PAGE_SIZE, catalog.installedFor(cards.usedTypes(identity.workspaceId())));
+                rows.size() > PAGE_SIZE, cards.countPlacement(identity.workspaceId()), catalog.installedFor(cards.usedTypes(identity.workspaceId())));
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -121,6 +121,9 @@ public class CardService {
     public record Edit(String title, String style, JsonNode config, Boolean isPublic) {}
     public record Card(String id, String type, int configVersion, String title, String style, boolean isPublic, JsonNode config) {}
     public record CardSnapshot(long revision, Card card) {}
-    public record Summary(String id, String type, String title, String style, boolean placed, boolean isPublic) {}
-    public record Page(SessionIdentity.Viewer viewer, boolean canPublish, long revision, List<Summary> items, int page, int size, boolean hasMore, List<CardDefinition> installed) {}
+    /** 列的顺序须与组件顺序一致：MyBatis 按位置和类型把查询列绑定到记录构造器。lanUrl、wanUrl 仅供本人数据管理页展示。 */
+    public record Summary(String id, String type, String title, String style, boolean placed, boolean isPublic, String lanUrl, String wanUrl) {}
+    public record Counts(long total, long placed) {}
+    public record Page(SessionIdentity.Viewer viewer, boolean canPublish, long revision, List<Summary> items, int page, int size, boolean hasMore,
+                       Counts counts, List<CardDefinition> installed) {}
 }

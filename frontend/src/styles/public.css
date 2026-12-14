@@ -1,0 +1,33 @@
+/*
+ * 公开页面：登录、注册、使用帮助、隐私说明和 404，取自 docs/prototypes/station.css。
+ * 这些页面不读取登录会话。
+ */
+.public-site-page { min-height: 100vh; display: flex; flex-direction: column; }
+.public-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; min-height: 69px; width: 100%; max-width: 1120px; margin: auto; padding: 12px 22px; }
+.public-links { gap: 17px; color: var(--accent-dark); font-size: 13px; font-weight: 660; }
+.public-links a:hover, .auth-bottom a:hover { text-decoration: underline; }
+.public-main { flex: 1; display: grid; align-content: start; justify-items: center; padding: clamp(24px, 6vw, 82px) 16px 32px; background: radial-gradient(ellipse 580px 260px at 50% 0%, #e4f1e9, transparent 94%), #f7f9f6; }
+
+.auth-card { width: min(100%, 415px); padding: 26px; box-shadow: 0 12px 34px #254b3510; }
+.auth-card h1, .public-article h1 { font-size: 27px; line-height: 1.24; margin-bottom: 5px; }
+.auth-card p, .public-article p { color: var(--muted); font-size: 14px; }
+.auth-card p + p, .auth-card p + form { margin-top: 8px; }
+.auth-card p a { color: var(--accent-dark); text-decoration: underline; text-underline-offset: 2px; }
+.auth-card form { display: grid; gap: 12px; margin: 18px 0 14px; }
+.auth-card .field input { min-height: 41px; font-size: 15px; }
+.auth-card small { color: var(--muted); font-size: 12px; font-weight: 500; }
+.auth-bottom { text-align: center; }
+.auth-bottom a { color: var(--accent-dark); font-weight: 700; }
+.auth-notice { font-size: 12px !important; }
+
+.public-article { width: min(100%, 680px); padding: clamp(16px, 4vw, 32px); }
+.public-article h2 { margin: 18px 0 5px; font-size: 16px; }
+.public-article p { line-height: 1.75; }
+.public-article .button { margin-top: 17px; }
+
+@media (max-width: 620px) {
+  .public-header { padding-inline: 14px; }
+}
+@media (max-width: 500px) {
+  .public-site-page > .public-header .brand { max-width: 100%; }
+}

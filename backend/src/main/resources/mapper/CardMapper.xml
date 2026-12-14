@@ -4,12 +4,20 @@
     <select id="findPage" resultType="wenrun.webStation.card.CardService$Summary">
         SELECT c.id, c.type, c.title, c.style, EXISTS (
             SELECT 1 FROM layout_items l WHERE l.workspace_id = c.workspace_id AND l.card_id = c.id
-        ) AS placed, c.is_public
+        ) AS placed, c.is_public, JSON_UNQUOTE(JSON_EXTRACT(c.config, '$.lanUrl')) AS lanUrl,
+            JSON_UNQUOTE(JSON_EXTRACT(c.config, '$.wanUrl')) AS wanUrl
         FROM card_instances c WHERE c.workspace_id = #{workspaceId}
         <if test="type != null">AND c.type = #{type}</if>
         <!-- 在单个工作区的有界数据内做字面量匹配，不把 % 和 _ 解释为通配符。 -->
         <if test="query != ''">AND LOCATE(#{query}, c.title) &gt; 0</if>
         ORDER BY c.created_at DESC, c.id DESC LIMIT #{limit} OFFSET #{offset}
+    </select>
+    <!-- 只按工作区统计全部卡片的摆放情况，不受列表的类型和名称筛选影响；与 findPage 处在同一只读快照。 -->
+    <select id="countPlacement" resultType="wenrun.webStation.card.CardService$Counts">
+        SELECT COUNT(*) AS total, COALESCE(SUM(EXISTS (
+            SELECT 1 FROM layout_items l WHERE l.workspace_id = c.workspace_id AND l.card_id = c.id
+        )), 0) AS placed
+        FROM card_instances c WHERE c.workspace_id = #{workspaceId}
     </select>
     <select id="measureUsage" resultType="wenrun.webStation.card.CardMapper$Usage">
         SELECT COUNT(*) AS cardCount, COALESCE(SUM(data_bytes), 0) AS dataBytes

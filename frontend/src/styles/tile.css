@@ -1,0 +1,35 @@
+/*
+ * 链接卡的卡片盒子，取自 docs/prototypes/station.css。首页、访客页、编辑画布和后台的样式预览共用。
+ * 样式随链接卡组件按需加载，所以不在首页入口的 CSS 里。
+ */
+.tile { --card-ink: #16332b; --card-muted: #50635b; min-width: 0; position: relative; min-height: 0; height: 100%; border: 1px solid #dfe9e1; border-radius: 14px; padding: 15px 16px; display: flex; flex-direction: column; gap: 8px; background: #ffffffef; color: var(--card-ink); overflow: hidden; }
+.tile.style-light { background: #fff; border-color: #dfe9e1; }
+.tile.style-soft { background: #eaf5ed; border-color: #dbe9de; }
+.tile.style-dark { background: radial-gradient(ellipse at 98% 0, #397a61 0, transparent 59%), linear-gradient(135deg, #173f35, #235d48); border-color: #28684f; --card-ink: #f0f8f0; --card-muted: #d5e9de; }
+.tile.style-dark .tile-action, .tile.style-dark .tile-go:is(a, button):hover .tile-name { color: #ecf7f0; }
+.tile.style-dark .tile-action:hover { background: #ffffff24; }
+.tile.link { justify-content: center; }
+.link-row { display: flex; align-items: center; min-width: 0; gap: 9px; }
+.tile-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 9px; color: #235e4a; background: #e8f1ec; flex: 0 0 auto; }
+.tile-icon .ico { width: 21px; height: 21px; }
+.tile-meta { min-width: 0; }
+.tile-name { display: block; color: inherit; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 15px; font-weight: 740; }
+.tile-go { display: block; border: 0; padding: 0; text-align: left; min-width: 0; width: 100%; flex: 1; background: transparent; color: inherit; align-content: center; }
+.tile-go:is(a, button):hover .tile-name { color: #236149; text-decoration: underline; text-underline-offset: 3px; }
+.tile-action { width: 27px; min-height: 26px; display: grid; place-items: center; flex: 0 0 auto; border: none; color: #446454; background: transparent; padding: 2px; border-radius: 5px; margin-left: auto; }
+.tile-action .ico { width: 16px; height: 16px; }
+button.tile-action:hover { background: #edf4ef; }
+.tile :is(a, button):focus-visible { outline-offset: -3px; }
+
+/* 窄卡片按自身宽度（卡片是容器查询容器）收紧图标和字号。 */
+@container (max-width: 165px) {
+  .link-row { gap: 6px; }
+  .tile-icon { width: 29px; height: 29px; border-radius: 7px; }
+  .tile-icon .ico { width: 16px; height: 16px; }
+  .tile-name { font-size: 13px; }
+  .tile-action { width: 22px; }
+}
+@container (max-width: 112px) {
+  .link-row { gap: 4px; }
+  .tile-icon { width: 24px; height: 24px; }
+}

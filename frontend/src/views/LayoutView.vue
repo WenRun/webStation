@@ -1,24 +1,32 @@
 <script setup lang="ts">
-import { computed, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import {
   ApiError, loadCardTemplates, loadPersonalLayout, loadSession, savePersonalLayout,
   type CardDraft, type CardTemplate, type GridPosition, type GridRect, type PersonalLayout, type SavedCard,
 } from '../app/api'
-import { announceSessionChange, useSessionRead, useSignOut } from '../app/session'
+import { useSessionRead } from '../app/session'
+import AppDialog from '../app/dialog/AppDialog.vue'
+import ConfirmDialog from '../app/dialog/ConfirmDialog.vue'
+import StationIcon from '../app/StationIcon.vue'
+import { typeIcon } from '../app/icons'
+import { notify } from '../app/toast'
 import CardPublication from '../cards/CardPublication.vue'
 import { publicationLabel } from '../cards/publication'
 import { cardEditor, cardView } from '../cards/registry'
 import { existingPlacementSize, knownTemplates } from '../cards/catalog'
 import { changed, compareDraft, draftFrom, saveBody, savedSnapshot, type LayoutDraft } from '../layout/draft'
-import { describeRect, firstSlot, placementProblem } from '../layout/geometry'
+import { firstSlot, placementProblem } from '../layout/geometry'
 import { useLayoutDrag } from '../layout/useLayoutDrag'
 import { COLUMNS, MAX_ROWS } from '../station/grid'
 import StationGrid from '../station/StationGrid.vue'
-import StationHeader from '../station/StationHeader.vue'
 import StationView from '../station/StationView.vue'
+import PageHeading from '../workspace/PageHeading.vue'
+import { injectWorkspace } from '../workspace/context'
 
 const router = useRouter()
+// 发布权限回填给后台外壳，顶栏据此显示「查看访客页」。
+const { canPublish } = injectWorkspace()
 const base = shallowRef<PersonalLayout>()
 const draft = shallowRef<LayoutDraft>()
 const templates = shallowRef<CardTemplate[]>([])
@@ -29,18 +37,25 @@ const preview = ref(false)
 const previewWidth = ref<'current' | 'tablet' | 'phone'>('current')
 const form = shallowRef<{ definition: CardTemplate; initial: CardDraft; rect?: GridRect; cardId?: string }>()
 const formPublic = ref(false)
-const status = ref('')
+const formProblem = ref('')
+// 保存、检查版本等请求的失败原因留在页面里直到下一次操作；拖放等瞬时反馈走右下角提示。
 const failure = ref('')
 const revisionConflict = ref(false)
+const confirming = ref<'reset' | 'discard'>()
+const scrollableBoard = ref(false)
 const busy = ref(false)
 const verifying = ref(false)
 const identityRetry = ref(false)
 const viewport = ref<HTMLElement>()
 const grid = ref<InstanceType<typeof StationGrid>>()
+// 首页预览的进出按钮：浮层盖住整个页面，打开时把焦点移进去，关闭后还给「预览首页」。
+const previewOpen = ref<HTMLButtonElement>()
+const previewClose = ref<HTMLButtonElement>()
 const libraryQuery = ref('')
 const libraryLimit = ref(16)
 let operation: AbortController | undefined
 let identityProbe: AbortController | undefined
+let boardObserver: ResizeObserver | undefined
 let tempId = 0
 
 const maxRows = computed(() => base.value?.maxRows ?? MAX_ROWS)
@@ -48,13 +63,17 @@ const currentGrid = computed(() => ({ columns: 24 as const, items: draft.value?.
 const dirty = computed(() => !!base.value && !!draft.value && changed(base.value, draft.value))
 const selectedPosition = computed(() => draft.value?.items.find(item => item.cardId === selectedId.value))
 const selected = computed(() => draft.value?.cards.find(card => card.id === selectedId.value))
+const selectedStyle = computed(() => {
+  const card = selected.value
+  return card && definition(card.type)?.styles.find(style => style.id === card.style)?.label || card?.style || ''
+})
 const savedPublication = computed(() => {
   const card = base.value?.cards.find(card => card.id === selectedId.value)
   return publicationLabel(card?.isPublic ?? false, !!base.value?.layout.items.some(item => item.cardId === selectedId.value))
 })
 const coordinates = reactive<{ [Key in keyof GridRect]: number | string }>({ x: '', y: '', w: '', h: '' })
 const coordinateFields = [
-  { key: 'x', label: '起始列' }, { key: 'y', label: '起始行' }, { key: 'w', label: '宽度（列）' }, { key: 'h', label: '高度（行）' },
+  { key: 'x', label: '起始列' }, { key: 'y', label: '起始行' }, { key: 'w', label: '宽 · 列数' }, { key: 'h', label: '高 · 行数' },
 ] as const
 const geometryDirty = computed(() => {
   const p = selectedPosition.value
@@ -83,7 +102,8 @@ const available = computed(() => {
   return (draft.value?.cards ?? []).filter(card => !placed.has(card.id) && card.title.toLocaleLowerCase().includes(q))
     .sort((a, b) => a.title.localeCompare(b.title, 'zh-CN'))
 })
-const rows = computed(() => Math.min(maxRows.value, Math.max(10, ...currentGrid.value.items.map(p => p.y + p.h + 2))))
+// 画布高度跟随已放置的卡片：至少 5 行，末尾留 1 行空位，上限是服务端给的最大行数。
+const rows = computed(() => Math.min(maxRows.value, Math.max(5, ...currentGrid.value.items.map(p => p.y + p.h + 1))))
 const drag = useLayoutDrag(() => grid.value?.element, () => viewport.value, () => currentGrid.value.items,
   () => maxRows.value, reportFailure)
 const { ghost } = drag
@@ -100,7 +120,8 @@ function clearPrivate() {
   selectedId.value = ''
   preview.value = formPublic.value = false
   busy.value = verifying.value = identityRetry.value = revisionConflict.value = false
-  failure.value = status.value = libraryQuery.value = ''
+  failure.value = formProblem.value = libraryQuery.value = ''
+  confirming.value = undefined
   libraryLimit.value = 16
 }
 
@@ -114,18 +135,29 @@ watch(loaded, value => {
   useCatalog(value.library)
   adopt(value.snapshot, draftFrom(value.snapshot))
 })
-watch(error, failure => { if (failure instanceof ApiError && failure.status === 401) expireSession() })
+// 快照清空（换号、退出）时一并撤下顶栏的「查看访客页」，不等新的快照到达。
+watch(() => base.value?.canPublish, (value) => { canPublish.value = value === true }, { immediate: true })
+watch(error, cause => { if (cause instanceof ApiError && cause.status === 401) expireSession() })
 watch(selectedPosition, resetCoordinates)
 watch(libraryQuery, () => { libraryLimit.value = 16 })
 watch([preview, () => base.value?.siteName], ([active, name]) => { document.title = `${active ? '首页草稿预览' : '布局配置'} · ${name ?? 'webStation'}` }, { immediate: true })
 
-const { signingOut, signOutFailed, signOut } = useSignOut(async () => {
-  clearPrivate()
-  clear()
-  announceSessionChange(false)
-  await router.replace('/')
-})
-const locked = computed(() => busy.value || verifying.value || identityRetry.value || signingOut.value)
+// 画布需要横向滚动时才显示手机提示，并把它加入滚动区域的无障碍描述。
+function syncBoardTip() {
+  const element = viewport.value
+  scrollableBoard.value = !!element && element.scrollWidth > element.clientWidth + 1
+}
+watch(viewport, (element) => {
+  boardObserver?.disconnect()
+  if (element && typeof ResizeObserver !== 'undefined') {
+    boardObserver ??= new ResizeObserver(syncBoardTip)
+    boardObserver.observe(element)
+  }
+  syncBoardTip()
+}, { flush: 'post' })
+watch([rows, () => draft.value?.items.length], () => { requestAnimationFrame(syncBoardTip) }, { flush: 'post' })
+
+const locked = computed(() => busy.value || verifying.value || identityRetry.value)
 const boardBlocked = computed(() => locked.value || pendingLocalInput.value)
 
 function expireSession() {
@@ -164,15 +196,22 @@ async function verifyIdentity() {
   }
 }
 
+// 有未保存内容时，路由跳转和关闭页面都要先确认；浏览器的离开提示只能用原生对话框。
 function shouldLeave() { return !guard.value || window.confirm('布局有未保存的修改，确定离开并丢弃本页草稿吗？') }
 function unload(event: BeforeUnloadEvent) { if (guard.value) { event.preventDefault(); event.returnValue = '' } }
-function requestLogout() { if (!locked.value && shouldLeave()) void signOut() }
 onBeforeRouteLeave(shouldLeave)
 watch(guard, enabled => enabled ? window.addEventListener('beforeunload', unload) : window.removeEventListener('beforeunload', unload))
-onUnmounted(() => { window.removeEventListener('beforeunload', unload); clearPrivate() })
+onUnmounted(() => { window.removeEventListener('beforeunload', unload); boardObserver?.disconnect(); clearPrivate() })
 
-function reportFailure(message: string) { status.value = ''; failure.value = message }
-function reportStatus(message: string) { failure.value = ''; status.value = message }
+// 拖放、放置等操作的瞬时结果用轻提示：手机上操作位置离页顶很远，写在页顶的提示看不到。
+function reportFailure(message: string) { if (message) notify(message) }
+function reportStatus(message: string) { if (message) notify(message) }
+
+function revealSelected(id: string) {
+  // 小屏上画布独立滚动，放入卡片后把它滚到可见范围。
+  requestAnimationFrame(() => grid.value?.element?.querySelector(`[data-card-id="${id}"]`)
+    ?.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
+}
 
 function adopt(snapshot: PersonalLayout, next: LayoutDraft) {
   base.value = snapshot
@@ -204,18 +243,19 @@ function place(card: SavedCard, proposed?: GridRect) {
   if (!rect) return
   draft.value = { ...draft.value, items: [...draft.value.items, { ...rect, cardId: card.id }] }
   selectedId.value = card.id
+  revealSelected(card.id)
   reportStatus('已放入草稿。可在卡片属性中调整位置和尺寸。')
 }
 
 function openNew(template: CardTemplate, proposed?: GridRect) {
   if (!draft.value || boardBlocked.value || !cardEditor(template.type)
       || !templates.value.some(entry => entry.type === template.type)) return
-  if (draft.value.cards.length >= 1000) { reportFailure('已达 1000 张卡片上限。'); return }
+  if (draft.value.cards.length >= 1000) { notify('已达 1000 张卡片上限。'); return }
   const rect = slotFor(template, proposed)
   if (rect) {
     formPublic.value = false
+    formProblem.value = ''
     form.value = { definition: template, rect, initial: { title: '', style: template.defaultStyle, config: {} } }
-    reportStatus('')
   }
 }
 
@@ -223,17 +263,17 @@ function openEdit() {
   const card = selected.value
   const template = card && definition(card.type)
   if (boardBlocked.value || !card || !template || !cardEditor(template.type)) return
-  if (card.configVersion !== template.configVersion) { reportFailure('当前组件版本不能编辑这张卡片。'); return }
+  if (card.configVersion !== template.configVersion) { notify('当前组件版本不能编辑这张卡片。'); return }
   formPublic.value = card.isPublic
+  formProblem.value = ''
   form.value = { definition: template, cardId: card.id, initial: card }
-  reportStatus('')
 }
 
 function applyDetails(details: CardDraft) {
   const active = form.value, current = draft.value
   if (!active || !current || locked.value) return
   if (!active.cardId && !templates.value.some(template => template.type === active.definition.type)) {
-    reportFailure('该组件已不在新增目录中，请取消新建表单。')
+    formProblem.value = '该组件已不在新增目录中，请取消新建表单。'
     return
   }
   if (active.cardId) {
@@ -241,14 +281,15 @@ function applyDetails(details: CardDraft) {
       ? { ...card, ...details, isPublic: base.value?.canPublish ? formPublic.value : card.isPublic } : card) }
   } else if (active.rect) {
     const rect = slotFor(active.definition, active.rect)
-    if (!rect) return
+    if (!rect) { formProblem.value = '预留的位置已被占用或不再有效，请关闭表单后重新放置。'; return }
     const id = `tmp-${++tempId}`
     draft.value = { items: [...current.items, { ...rect, cardId: id }], cards: [...current.cards,
       { id, ...details, type: active.definition.type, configVersion: active.definition.configVersion, isPublic: base.value?.canPublish === true && formPublic.value }] }
     selectedId.value = id
+    revealSelected(id)
   }
   form.value = undefined
-  reportStatus('资料已应用到草稿，尚未保存到首页。')
+  notify('资料已应用到草稿，尚未保存到首页。')
 }
 
 function setDraftPublication(value: boolean) {
@@ -256,7 +297,7 @@ function setDraftPublication(value: boolean) {
   if (!current || !base.value?.canPublish || boardBlocked.value || !selectedPosition.value) return
   // 属性区只修改草稿。访客页不读此处状态，仍以一次完整布局保存为准。
   draft.value = { ...current, cards: current.cards.map(card => card.id === id ? { ...card, isPublic: value } : card) }
-  reportStatus('公开设置已应用到草稿，保存布局后生效。')
+  notify('公开设置已应用到草稿，保存布局后生效。')
 }
 
 function moveCard(id: string, rect: GridRect) {
@@ -272,7 +313,7 @@ function moveCard(id: string, rect: GridRect) {
 function applyCoordinates() {
   const { x, y, w, h } = coordinates
   if ([x, y, w, h].some(value => typeof value !== 'number' || !Number.isSafeInteger(value))) {
-    reportFailure('起始列、行、宽和高都必须填写整数。')
+    notify('起始列、行、宽和高都必须填写整数。')
     return
   }
   moveCard(selectedId.value, { x: Number(x) - 1, y: Number(y) - 1, w: Number(w), h: Number(h) })
@@ -285,11 +326,16 @@ function removeFromLayout() {
   draft.value = { items: current.items.filter(item => item.cardId !== id),
     cards: persisted ? current.cards : current.cards.filter(card => card.id !== id) }
   selectedId.value = ''
-  reportStatus(persisted ? '已从草稿移出，资料仍可重新放置。' : '已移除未保存的新卡片。')
+  notify(persisted ? '已从草稿移出，资料仍可重新放置。' : '已移除未保存的新卡片。')
 }
 
+// 把手既可拖动也可点按：键盘回车或鼠标点一下都放到第一个空位；拖动落下后浏览器仍会补发 click，这时不再重复添加。
 function dragFrom(event: PointerEvent, template: CardTemplate, drop: (rect: GridRect) => void, size = template.defaultSize) {
   if (!boardBlocked.value) drag.start(event, { kind: 'add', rect: { x: 0, y: 0, ...size }, minimum: template.minSize, drop })
+}
+
+function tapHandle(add: () => void) {
+  if (!drag.dragged.value && !boardBlocked.value) add()
 }
 
 function dragPlaced(event: PointerEvent, item: GridPosition, card: SavedCard, kind: 'move' | 'resize') {
@@ -299,17 +345,14 @@ function dragPlaced(event: PointerEvent, item: GridPosition, card: SavedCard, ki
   drag.start(event, { kind, rect: item, currentId: item.cardId, minimum: template.minSize, drop: rect => moveCard(item.cardId, rect) })
 }
 
-function resetDraft() {
-  if (!base.value || locked.value || !shouldLeave()) return
+function doReset() {
+  confirming.value = undefined
+  if (!base.value || locked.value) return
   form.value = undefined
   // 已知有更新时不解除修订冲突，仍需检查最新版本后才可继续保存。
   draft.value = draftFrom(base.value)
   selectedId.value = ''
-  reportStatus('已还原为本页加载时保存的布局。')
-}
-
-function openPreview() {
-  if (!boardBlocked.value) { drag.cancel(); previewWidth.value = 'current'; preview.value = true; window.scrollTo(0, 0) }
+  notify('已还原为本页加载时保存的布局。')
 }
 
 async function run(job: (signal: AbortSignal) => Promise<void>) {
@@ -317,7 +360,7 @@ async function run(job: (signal: AbortSignal) => Promise<void>) {
   const controller = new AbortController()
   operation = controller
   busy.value = true
-  failure.value = status.value = ''
+  failure.value = ''
   try {
     await job(controller.signal)
   } catch (error) {
@@ -325,7 +368,7 @@ async function run(job: (signal: AbortSignal) => Promise<void>) {
     const problem = error instanceof ApiError ? error : undefined
     if (problem?.status === 401) { expireSession(); return }
     if (problem?.code === 'PLUGIN_NOT_LISTED') {
-      reportFailure('草稿包含已下架的新卡片。请移出这些新卡后再保存，已有卡片不受影响。')
+      failure.value = '草稿包含已下架的新卡片。请移出这些新卡后再保存，已有卡片不受影响。'
       try {
         const listed = await loadCardTemplates(controller.signal)
         if (!controller.signal.aborted) useCatalog(listed)
@@ -335,11 +378,11 @@ async function run(job: (signal: AbortSignal) => Promise<void>) {
     } else if (problem?.code === 'PUBLISHING_FORBIDDEN') {
       revisionConflict.value = true
       latest.value = undefined
-      reportFailure('此工作区的发布权限已变更，本次未保存。请检查最新版本。')
+      failure.value = '此工作区的发布权限已变更，本次未保存。请检查最新版本。'
     } else if (problem?.code === 'REVISION_CONFLICT' || problem?.code === 'CARD_NOT_FOUND') {
       revisionConflict.value = true
       latest.value = undefined
-      reportFailure('工作区已在别处更新，本次未覆盖任何资料。草稿仍在，请检查最新版本。')
+      failure.value = '工作区已在别处更新，本次未覆盖任何资料。草稿仍在，请检查最新版本。'
     } else {
       const messages: Record<string, string> = {
         GRID_OVERLAP: '卡片位置有重叠。请调整后重试，草稿仍在。',
@@ -348,7 +391,7 @@ async function run(job: (signal: AbortSignal) => Promise<void>) {
         CARD_DATA_LIMIT: '超过工作区 2 MiB 资料限额，草稿仍在。',
         INVALID_CARD_URL: '链接地址不符合要求，草稿仍在。',
       }
-      reportFailure((problem?.code && messages[problem.code]) || '暂时无法确认操作结果。草稿仍在，可检查最新版本或重试。')
+      failure.value = (problem?.code && messages[problem.code]) || '暂时无法确认操作结果。草稿仍在，可检查最新版本或重试。'
       if (problem?.status === 403) void verifyIdentity()
     }
   } finally {
@@ -366,7 +409,7 @@ function save() {
     if (Object.hasOwn(result.newCardIds, selectedId.value)) selectedId.value = result.newCardIds[selectedId.value]!
     const snapshot = savedSnapshot(before, current, result)
     adopt(snapshot, draftFrom(snapshot))
-    reportStatus('布局已保存到个人首页。')
+    notify('布局已保存到个人首页。')
   })
 }
 
@@ -379,207 +422,243 @@ function checkLatest() {
     if (version.viewer.username !== before.viewer.username) { clearPrivate(); void refresh(); return }
     latest.value = version
     revisionConflict.value = version.revision !== before.revision || version.canPublish !== before.canPublish
-    reportStatus('已读取最新版本，尚未改动你的草稿。')
+    notify('已读取最新版本，尚未改动你的草稿。')
   })
 }
 
 function acceptLatest(merge: boolean) {
   if (!latest.value || boardBlocked.value) return
-  const next = merge ? review.value?.merged : draftFrom(latest.value)
-  if (!next || (!merge && !shouldLeave())) return
-  adopt(latest.value, next)
-  reportStatus(merge ? '已合并互不冲突的修改，请预览并重新保存。' : '已载入最新保存的布局。')
+  if (merge) {
+    const next = review.value?.merged
+    if (!next) return
+    adopt(latest.value, next)
+    notify('已合并互不冲突的修改，请预览并重新保存。')
+  } else confirming.value = 'discard'
+}
+
+function doDiscard() {
+  confirming.value = undefined
+  if (!latest.value) return
+  adopt(latest.value, draftFrom(latest.value))
+  notify('已载入最新保存的布局。')
+}
+
+function openPreview() {
+  if (boardBlocked.value) return
+  drag.cancel(); previewWidth.value = 'current'; preview.value = true; window.scrollTo(0, 0)
+  void nextTick(() => previewClose.value?.focus({ preventScroll: true }))
+}
+
+function closePreview() {
+  preview.value = false
+  void nextTick(() => previewOpen.value?.focus({ preventScroll: true }))
 }
 </script>
 
 <template>
-  <div v-if="verifying || identityRetry" class="page-width identity-check">
-    <p v-if="verifying" role="status">正在验证当前账号…</p>
-    <template v-else><p role="alert">暂时无法确认当前账号，草稿尚未丢弃。</p><button class="outline-link" @click="verifyIdentity">重新验证会话</button></template>
+  <!-- 身份复核期间隐藏编辑器但保留草稿；复核结果以页面内的状态呈现。 -->
+  <p v-if="verifying" class="page-state" role="status">正在验证当前账号…</p>
+  <div v-else-if="identityRetry" class="page-state">
+    <p role="alert">暂时无法确认当前账号，草稿尚未丢弃。</p>
+    <button class="button" type="button" @click="verifyIdentity">重新验证会话</button>
   </div>
-  <div v-show="!verifying && !identityRetry">
-    <template v-if="preview && base && draft">
-      <div class="preview-shell" :data-width="previewWidth">
-        <StationView :site-name="base.siteName" :viewer="base.viewer" :appearance="base.appearance" :pending="false" :layout="currentGrid" :cards="draft.cards"
-          :lan-origins="base.lanOrigins" :can-publish="base.canPublish" :signing-out="locked" @logout="requestLogout" />
-      </div>
-      <nav class="preview-tools" aria-label="首页草稿预览控制">
-        <strong>个人草稿预览</strong>
-        <label for="preview-width">预览宽度</label>
-        <select id="preview-width" v-model="previewWidth"><option value="current">当前窗口</option><option value="tablet">平板</option><option value="phone">手机</option></select>
-        <button class="outline-link" type="button" @click="preview = false">返回编辑</button>
-      </nav>
-    </template>
-    <div v-else class="page-width layout-page">
-      <StationHeader :name="base?.siteName ?? 'webStation'" :viewer="base?.viewer" :signing-out="locked" :can-publish="base?.canPublish" navigation @logout="requestLogout" />
-      <main id="main-content" tabindex="-1" :aria-busy="pending || busy">
-        <h1>布局配置</h1>
-        <p v-if="pending" role="status">正在加载个人布局…</p>
-        <template v-else-if="base && draft">
-          <p class="layout-intro">这是你的 24 列画布。修改先进入草稿，只有保存后才会出现在个人首页。</p>
-          <div class="toolbar" aria-label="布局操作">
-            <button class="outline-link primary" type="button" :disabled="!dirty || boardBlocked || revisionConflict" @click="save">保存到首页</button>
-            <button class="outline-link" type="button" :disabled="boardBlocked" @click="openPreview">预览首页</button>
-            <button class="outline-link" type="button" :disabled="locked || !(dirty || pendingLocalInput)" @click="resetDraft">还原草稿</button>
-            <button class="outline-link" type="button" :disabled="boardBlocked" @click="checkLatest">检查最新版本</button>
-            <RouterLink v-if="base.canPublish" class="outline-link" to="/?view=public" target="_blank" rel="noopener">查看访客页</RouterLink>
-            <span>{{ pendingLocalInput ? '请先应用或取消当前表单' : dirty ? '有未保存的修改' : '已保存' }}</span>
+  <div v-show="!verifying && !identityRetry" :aria-busy="pending || busy">
+    <p v-if="pending" class="page-state" role="status">正在加载个人布局…</p>
+    <div v-else-if="error && !(error instanceof ApiError && error.status === 401)" class="page-state">
+      <p role="alert">暂时无法读取布局。</p>
+      <button class="button" type="button" @click="refresh">重试</button>
+    </div>
+    <template v-else-if="base && draft">
+      <PageHeading title="布局配置" lead="把要显示的卡片拖到画布，调整位置和大小，再保存到首页。">
+        <template #actions>
+          <span class="pill" :class="{ warn: dirty || pendingLocalInput }">{{ pendingLocalInput ? '表单待处理' : dirty ? '草稿未保存' : '已保存' }}</span>
+          <button ref="previewOpen" class="button" type="button" :disabled="boardBlocked" @click="openPreview">预览首页</button>
+          <button class="button subtle" type="button" :disabled="locked || !(dirty || pendingLocalInput)" @click="confirming = 'reset'">还原草稿</button>
+          <button class="button primary" type="button" :disabled="!dirty || boardBlocked || revisionConflict" @click="save">保存到首页</button>
+        </template>
+      </PageHeading>
+      <p v-if="failure" class="form-error page-error" role="alert">{{ failure }}</p>
+      <p v-if="revisionConflict && !(review && latest)" class="page-state" role="alert">
+        工作区已在别处更新，或发布权限已变更。草稿仍在，保存前需先核对最新版本。
+        <button class="button" type="button" :disabled="boardBlocked" @click="checkLatest">检查最新版本</button>
+      </p>
+      <section v-if="review && latest" class="panel review-panel" aria-labelledby="review-heading">
+        <div class="panel-head">
+          <h2 id="review-heading">最新版本对照</h2>
+          <p>本页基准：{{ base.revision }}；当前已保存：{{ latest.revision }}。</p>
+        </div>
+        <div class="panel-body">
+          <p v-if="!review.differences.length">从本页基准起没有卡片资料或位置差异。</p>
+          <ul v-else class="review-list"><li v-for="entry in review.differences" :key="entry.id">{{ entry.title }}：{{ entry.note }}</li></ul>
+          <p v-for="message in review.conflicts" :key="message" class="form-error" role="alert">{{ message }}</p>
+          <div class="row-actions">
+            <button class="button tint" type="button" :disabled="boardBlocked || !review.merged" @click="acceptLatest(true)">合并无冲突的修改</button>
+            <button class="button" type="button" :disabled="boardBlocked" @click="acceptLatest(false)">丢弃草稿并载入最新</button>
           </div>
-          <p v-if="status" role="status" class="layout-feedback">{{ status }}</p>
-          <p v-if="failure" role="alert" class="form-error layout-feedback">{{ failure }}</p>
-          <p v-if="signOutFailed" role="alert">暂时无法退出，请重试。</p>
-          <section v-if="review && latest" class="panel review-panel" aria-labelledby="review-heading">
-            <h2 id="review-heading">最新版本对照</h2>
-            <p>本页基准：{{ base.revision }}；当前已保存：{{ latest.revision }}。</p>
-            <p v-if="!review.differences.length">从本页基准起没有卡片资料或位置差异。</p>
-            <ul v-else><li v-for="entry in review.differences" :key="entry.id">{{ entry.title }}：{{ entry.note }}</li></ul>
-            <p v-for="message in review.conflicts" :key="message" class="form-error">{{ message }}</p>
-            <div class="toolbar">
-              <button class="outline-link" type="button" :disabled="boardBlocked || !review.merged" @click="acceptLatest(true)">合并无冲突的修改</button>
-              <button class="outline-link" type="button" :disabled="boardBlocked" @click="acceptLatest(false)">丢弃草稿并载入最新</button>
+        </div>
+      </section>
+
+      <div class="builder">
+        <section class="panel library" aria-labelledby="library-title">
+          <div class="panel-head">
+            <h2 id="library-title">组件库</h2>
+            <p>拖入画布或点「＋」放入草稿。</p>
+          </div>
+          <div class="library-items">
+            <p class="lib-heading">平台组件</p>
+            <div v-for="template in templates" :key="template.type" class="lib-row">
+              <!-- 把手同时是拖动起点：按住组件图标拖入画布，或点「＋」放到第一个空位。 -->
+              <button v-if="cardEditor(template.type)" type="button" class="editor-handle" :aria-label="`拖放${template.name}到画布`"
+                @pointerdown="dragFrom($event, template, rect => openNew(template, rect))" @click="tapHandle(() => openNew(template))">
+                <StationIcon :name="typeIcon(template.icon)" />
+              </button>
+              <span class="lib-text"><strong>{{ template.name }}</strong><small>{{ template.description }}</small></span>
+              <button class="lib-add" type="button" :aria-label="`新建${template.name}卡`" :disabled="boardBlocked || !cardEditor(template.type)"
+                @click="openNew(template)"><StationIcon name="add" /></button>
             </div>
-          </section>
-          <div class="layout-editor">
-            <section class="panel library" aria-labelledby="library-heading">
-              <h2 id="library-heading">组件库</h2>
-              <p v-if="!templates.length">暂无可添加的组件。</p>
-              <ul class="library-list">
-                <li v-for="template in templates" :key="template.type">
-                  <span v-if="cardEditor(template.type)" class="palette-grip" aria-hidden="true"
-                    @pointerdown="dragFrom($event, template, rect => openNew(template, rect))">⠿</span>
-                  <span><strong>{{ template.name }}</strong><small>{{ template.defaultSize.w }} × {{ template.defaultSize.h }}</small></span>
-                  <button class="outline-link mini" type="button" :aria-label="`新建${template.name}卡`"
-                    :disabled="boardBlocked || !cardEditor(template.type)" @click="openNew(template)">＋</button>
-                </li>
-              </ul>
-              <h3>未放置卡片</h3>
-              <label class="sr-only" for="find-unplaced">按名称查找未放置卡片</label>
-              <input id="find-unplaced" v-model="libraryQuery" placeholder="按名称查找" maxlength="128" autocomplete="off" />
-              <p v-if="available.length === 0">没有符合条件的卡片。</p>
-              <ul v-else class="library-list">
-                <li v-for="card in available.slice(0, libraryLimit)" :key="card.id">
-                  <span class="palette-grip" aria-hidden="true"
-                    @pointerdown="definition(card.type) && dragFrom($event, definition(card.type)!, rect => place(card, rect), existingSize(card, definition(card.type)!))">⠿</span>
-                  <span>{{ card.title }}</span>
-                  <button class="outline-link mini" type="button" :aria-label="`放置 ${card.title}`"
-                    :disabled="boardBlocked || !definition(card.type)" @click="place(card)">＋</button>
-                </li>
-              </ul>
-              <button v-if="available.length > libraryLimit" class="outline-link" type="button" @click="libraryLimit += 16">显示更多</button>
-            </section>
-            <section class="panel board-panel" aria-labelledby="board-heading">
-              <h2 id="board-heading">24 列画布</h2>
-              <p id="board-help">可在画布内滚动。拖手柄移动、拖右下角缩放，也可点「＋」后用<a href="#position-heading">卡片属性</a>精确调整。</p>
-              <div ref="viewport" class="board-scroll" role="region" aria-label="可滚动的 24 列画布" aria-describedby="board-help" tabindex="0">
-                <div class="board-content">
-                  <div class="ruler" aria-hidden="true"><span v-for="column in COLUMNS" :key="column">{{ column }}</span></div>
-                  <StationGrid ref="grid" :layout="currentGrid" :cards="draft.cards" :rows="rows" :candidate="ghost" label="编辑网格" canvas>
-                    <template #controls="{ item, card }">
-                      <div class="tile-controls" :class="{ selected: selectedId === item.cardId }">
-                        <button class="pick-tile" type="button" :aria-label="`选择 ${card.title}`" :aria-pressed="selectedId === item.cardId"
-                          :disabled="boardBlocked" @click="select(item.cardId)" />
-                        <span class="tile-grip" aria-hidden="true" @pointerdown="dragPlaced($event, item, card as SavedCard, 'move')">⠿</span>
-                        <span class="tile-resize" aria-hidden="true" @pointerdown="dragPlaced($event, item, card as SavedCard, 'resize')">◢</span>
-                      </div>
-                    </template>
-                  </StationGrid>
+            <p v-if="!templates.length" class="small-note">暂无可添加的组件。</p>
+            <p class="lib-heading">我的未放置卡片</p>
+            <label class="search">
+              <StationIcon name="search" />
+              <input v-model="libraryQuery" type="search" aria-label="按名称查找未放置卡片" placeholder="按名称查找" maxlength="128" autocomplete="off" />
+            </label>
+            <div v-for="card in available.slice(0, libraryLimit)" :key="card.id" class="lib-row">
+              <button type="button" class="editor-handle" :aria-label="`拖放${card.title}到画布`"
+                @pointerdown="definition(card.type) && dragFrom($event, definition(card.type)!, rect => place(card, rect), existingSize(card, definition(card.type)!))"
+                @click="definition(card.type) && tapHandle(() => place(card))">
+                <StationIcon :name="typeIcon(definition(card.type)?.icon)" />
+              </button>
+              <span class="lib-text"><strong>{{ card.title }}</strong><small>{{ definition(card.type)?.name ?? card.type }}</small></span>
+              <button class="lib-add" type="button" :aria-label="`放置 ${card.title}`" :disabled="boardBlocked || !definition(card.type)"
+                @click="place(card)"><StationIcon name="add" /></button>
+            </div>
+            <p v-if="!available.length" class="small-note">{{ libraryQuery ? '没有符合条件的卡片。' : '没有未放置的卡片。' }}</p>
+            <button v-if="available.length > libraryLimit" class="text-button" type="button" @click="libraryLimit += 16">显示更多</button>
+          </div>
+          <div class="panel-tail">
+            <RouterLink :to="{ name: 'cards' }">管理我的卡片 <StationIcon name="arrow" /></RouterLink>
+          </div>
+        </section>
+
+        <section class="panel board-panel" aria-labelledby="board-title">
+          <div class="panel-head board-head">
+            <div>
+              <h2 id="board-title">网格画布</h2>
+              <p id="board-count">{{ currentGrid.items.length }} 张卡片</p>
+            </div>
+            <span class="pill"><StationIcon name="grid" />24 列网格</span>
+          </div>
+          <!-- 操作说明只提供给读屏：画布底部的图例已经向看得见的用户说明拖柄和缩放角标。 -->
+          <p id="board-help" class="sr-only">拖手柄移动、拖右下角改尺寸；也可点选卡片后在属性表单里精确调整。</p>
+          <p v-if="scrollableBoard" id="board-mobile-tip" class="board-mobile-tip">
+            可左右滑动画布。点组件的「＋」添加，再在<a href="#inspector-title">卡片属性</a>中精确调整位置和大小。
+          </p>
+          <div ref="viewport" class="board-scroll" role="region" aria-label="可滚动的 24 列画布"
+            :aria-describedby="scrollableBoard ? 'board-help board-mobile-tip' : 'board-help'" tabindex="0">
+            <div class="board-pad">
+              <div class="board-ruler" aria-hidden="true"><span v-for="column in COLUMNS" :key="column">{{ String(column).padStart(2, '0') }}</span></div>
+              <div class="board-area">
+                <div class="cells" :class="{ 'large-grid': rows > 48 }" aria-hidden="true">
+                  <span v-for="cell in rows > 48 ? 0 : COLUMNS * rows" :key="cell" />
                 </div>
+                <StationGrid ref="grid" :layout="currentGrid" :cards="draft.cards" :rows="rows" :candidate="ghost" :selected-id="selectedId"
+                  :held-id="drag.held.value" label="编辑网格" canvas>
+                  <template #controls="{ item, card }">
+                    <div class="tile-controls">
+                      <button class="pick-tile" type="button" :aria-label="`选择 ${card.title}`" :aria-pressed="selectedId === item.cardId"
+                        :disabled="boardBlocked" @click="select(item.cardId)" />
+                      <span class="editor-handle tile-grip" aria-hidden="true" @pointerdown="dragPlaced($event, item, card as SavedCard, 'move')">
+                        <StationIcon name="move" />
+                      </span>
+                      <span class="resizer" aria-hidden="true" @pointerdown="dragPlaced($event, item, card as SavedCard, 'resize')">
+                        <StationIcon name="resize" />
+                      </span>
+                    </div>
+                  </template>
+                </StationGrid>
               </div>
-            </section>
-            <section class="panel position-panel" aria-labelledby="position-heading">
-              <h2 id="position-heading" tabindex="-1">卡片属性</h2>
-              <p v-if="!selected || !selectedPosition">在画布上选择一张卡片。</p>
-              <template v-else>
-                <h3>{{ selected.title }}</h3>
-                <p class="coordinate-summary">{{ describeRect(selectedPosition) }}</p>
-                <form class="coordinates" novalidate @submit.prevent="applyCoordinates">
-                  <label v-for="field in coordinateFields" :key="field.key" :for="`pos-${field.key}`">{{ field.label }}
+            </div>
+          </div>
+          <footer class="board-foot">
+            <span><StationIcon name="move" />拖手柄移动</span>
+            <span><StationIcon name="resize" />拖右下角改尺寸</span>
+          </footer>
+        </section>
+
+        <section class="panel inspector" aria-labelledby="inspector-title">
+          <div class="panel-head">
+            <h2 id="inspector-title" tabindex="-1">卡片属性</h2>
+            <p>精确调整位置和大小。</p>
+          </div>
+          <div class="inspector-inner">
+            <p v-if="!selected || !selectedPosition" class="small-note">选中卡片后，可修改内容、样式和位置。</p>
+            <template v-else>
+              <div class="inspector-title"><StationIcon :name="typeIcon(definition(selected.type)?.icon)" /><strong>{{ selected.title }}</strong></div>
+              <p class="small-note">{{ definition(selected.type)?.name ?? selected.type }} · {{ selectedStyle }}</p>
+              <button class="button subtle compact block" type="button" :disabled="boardBlocked || !cardEditor(selected.type)" @click="openEdit">卡片设置</button>
+              <form id="geometry-form" class="geometry-form" novalidate @submit.prevent="applyCoordinates">
+                <div class="inspector-grid">
+                  <label v-for="field in coordinateFields" :key="field.key" class="field" :for="`pos-${field.key}`">{{ field.label }}
                     <input :id="`pos-${field.key}`" v-model.number="coordinates[field.key]" type="number" step="1" min="1"
                       :max="field.key === 'x' || field.key === 'w' ? COLUMNS : maxRows" :disabled="locked || !!form" />
                   </label>
-                  <div class="toolbar coordinate-actions">
-                    <button class="outline-link" type="submit" :disabled="locked || !!form || !geometryDirty">应用位置和尺寸</button>
-                    <button v-if="geometryDirty" class="outline-link" type="button" :disabled="locked" @click="resetCoordinates">取消坐标修改</button>
-                  </div>
-                </form>
-                <template v-if="base.canPublish">
-                  <p class="coordinate-summary">已保存状态：{{ savedPublication }}</p>
-                  <CardPublication :model-value="selected.isPublic" :disabled="boardBlocked" draft @update:model-value="setDraftPublication" />
-                </template>
-                <div class="toolbar detail-actions">
-                  <button class="outline-link" type="button" :disabled="boardBlocked || !cardEditor(selected.type)" @click="openEdit">修改卡片资料</button>
-                  <button class="outline-link" type="button" :disabled="boardBlocked" @click="removeFromLayout">移出布局</button>
                 </div>
+                <button class="button tint compact block" type="submit" :disabled="locked || !!form || !geometryDirty">应用位置尺寸</button>
+                <button v-if="geometryDirty" class="text-button" type="button" :disabled="locked" @click="resetCoordinates">取消坐标修改</button>
+              </form>
+              <p class="small-note">位置从 1 起算。可用这些数值代替拖拽。</p>
+              <template v-if="base.canPublish">
+                <p class="small-note">已保存状态：{{ savedPublication }}</p>
+                <CardPublication :model-value="selected.isPublic" :disabled="boardBlocked" draft @update:model-value="setDraftPublication" />
               </template>
-            </section>
+              <button class="button danger compact block" type="button" :disabled="boardBlocked" @click="removeFromLayout">移出布局</button>
+            </template>
           </div>
-          <section v-if="form && editor" class="panel details-panel" aria-labelledby="details-heading">
-            <h2 id="details-heading">{{ form.cardId ? '编辑卡片资料' : '新建' + form.definition.name + '卡' }}</h2>
-            <p>资料和位置一起保存。现在只将改动应用到草稿。</p>
-            <component :is="editor" :definition="form.definition" :initial="form.initial" :preview="cardView(form.definition.type)"
-              :disabled="locked" :stale="false" submit-label="应用到草稿" @save="applyDetails">
-              <template v-if="base.canPublish" #platform-options>
-                <CardPublication v-model="formPublic" :disabled="locked" draft />
-              </template>
-            </component>
-            <button class="outline-link" type="button" :disabled="locked" @click="form = undefined">取消表单</button>
-          </section>
-        </template>
-        <template v-else-if="error && !(error instanceof ApiError && error.status === 401)">
-          <p role="alert">暂时无法读取布局。</p><button class="outline-link" type="button" @click="refresh">重试</button>
-        </template>
-        <p class="toolbar footer-links"><RouterLink to="/workspace">返回个人后台</RouterLink><RouterLink to="/">打开已保存首页</RouterLink></p>
-      </main>
-    </div>
+        </section>
+      </div>
+      <div class="layout-endnote">
+        <StationIcon name="shield" /><span>首页只显示已放置并保存的卡片。移出布局不会删除卡片资料。</span>
+        <button class="text-button" type="button" :disabled="boardBlocked" @click="checkLatest">检查最新版本</button>
+      </div>
+    </template>
   </div>
-</template>
 
-<style scoped>
-.layout-page h1 { margin: 0 0 8px; }
-.layout-page h2 { margin: 0 0 10px; font-size: 1.15rem; }
-.layout-page h3 { margin-block: 12px 7px; font-size: 1rem; }
-.layout-intro, .coordinate-summary, #board-help { color: #45536a; line-height: 1.55; }
-.toolbar, .preview-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.primary:not(:disabled) { background: var(--accent); color: #fff; border-color: var(--accent); }
-.layout-page button:disabled { opacity: .6; }
-.layout-feedback { margin-block: 12px; overflow-wrap: anywhere; }
-.layout-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 16px; align-items: start; }
-.panel { min-width: 0; border: 1px solid var(--border); border-radius: 12px; padding: 12px; background: #fff; overflow-wrap: anywhere; }
-@media (min-width: 1200px) {
-  .layout-editor { grid-template-columns: minmax(160px, .95fr) minmax(0, 4fr) minmax(200px, 1fr); }
-}
-.library-list { list-style: none; padding: 0; }
-.library-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 7px; align-items: center;
-  border-bottom: 1px solid var(--border); padding: 6px 0; }
-.library-list small { display: block; color: #45536a; }
-.library-list .mini { padding-inline: 9px; min-height: 36px; }
-input, select { font: inherit; width: 100%; min-height: 38px; border: 1px solid var(--border); border-radius: 7px; padding: 5px 7px; }
-.palette-grip, .tile-grip { cursor: grab; user-select: none; }
-.palette-grip { padding: 5px 2px; color: #45536a; }
-.board-scroll { overflow: auto; max-height: min(62vh, 520px); border: 1px solid #c5d0e0; border-radius: 8px; overscroll-behavior: contain; }
-.board-content { min-width: 744px; background: #f2f6fc; }
-.ruler { position: sticky; top: 0; z-index: 5; background: #eaf0fa; display: grid; grid-template-columns: repeat(24, minmax(0, 1fr));
-  gap: 8px; padding-block: 5px; color: #304866; text-align: center; font-size: .75rem; }
-.tile-controls { position: absolute; inset: 0; border-radius: 12px; pointer-events: none; }
-.tile-controls.selected { box-shadow: inset 0 0 0 2px var(--accent); }
-.pick-tile { position: absolute; inset: 0; width: 100%; background: none; border: 0; border-radius: inherit; pointer-events: auto; cursor: pointer; }
-.pick-tile:focus-visible { outline-offset: -3px; }
-.tile-grip, .tile-resize { position: absolute; display: grid; place-items: center; height: 23px; width: 23px; border-radius: 6px;
-  background: #fff; color: #304866; pointer-events: auto; border: 1px solid #c6d0df; }
-.tile-grip { inset: 2px auto auto 2px; }
-.tile-resize { inset: auto 2px 2px auto; cursor: nwse-resize; user-select: none; }
-.coordinates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.coordinates label { display: grid; gap: 4px; }
-.coordinate-actions { grid-column: 1 / -1; }
-.detail-actions { margin-top: 8px; }
-.details-panel, .review-panel { margin-top: 12px; }
-.details-panel > button { margin-top: 10px; }
-.review-panel ul { max-height: 220px; overflow: auto; }
-.footer-links { margin-block: 18px; gap: 14px; }
-.preview-shell { margin-inline: auto; }
-.preview-shell[data-width='tablet'] { max-width: 900px; }
-.preview-shell[data-width='phone'] { max-width: 420px; }
-.preview-tools { position: fixed; z-index: 6; inset: auto 12px 12px auto; max-width: calc(100% - 24px); padding: 10px;
-  border: 1px solid var(--border); border-radius: 12px; background: #fff; box-shadow: 0 3px 18px #19223122; }
-.preview-tools select { width: auto; }
-</style>
+  <!-- 首页草稿预览：覆盖整页的浮层，复用与首页完全相同的导航组件，宽度切换只作用于其中的画布。 -->
+  <Teleport to="body">
+    <div v-if="preview && base && draft && !verifying && !identityRetry" class="preview-shell" @keydown.esc.stop="closePreview">
+      <div class="preview-frame" :data-width="previewWidth">
+        <StationView :site-name="base.siteName" :viewer="base.viewer" :appearance="base.appearance" :pending="false" :layout="currentGrid"
+          :cards="draft.cards" :lan-origins="base.lanOrigins" :can-publish="base.canPublish" />
+      </div>
+      <nav class="panel preview-tools" aria-label="首页草稿预览控制">
+        <strong>个人草稿预览</strong>
+        <label class="field" for="preview-width">预览宽度
+          <select id="preview-width" v-model="previewWidth">
+            <option value="current">当前窗口</option><option value="tablet">平板</option><option value="phone">手机</option>
+          </select>
+        </label>
+        <button ref="previewClose" class="button" type="button" @click="closePreview">返回编辑</button>
+      </nav>
+    </div>
+  </Teleport>
+
+  <AppDialog v-if="form && editor" :title="form.cardId ? '编辑卡片资料' : `新建${form.definition.name}卡`"
+    description="资料和位置一起保存。现在只将改动应用到草稿。" :locked="locked" @close="form = undefined">
+    <component :is="editor" :definition="form.definition" :initial="form.initial" :preview="cardView(form.definition.type)"
+      form-id="layout-card-form" :disabled="locked" :stale="false" @save="applyDetails">
+      <template v-if="base?.canPublish" #platform-options>
+        <CardPublication v-model="formPublic" :disabled="locked" draft />
+      </template>
+    </component>
+    <p v-if="formProblem" class="form-error" role="alert">{{ formProblem }}</p>
+    <template #actions>
+      <button class="button" type="button" :disabled="locked" @click="form = undefined">取消</button>
+      <button class="button primary" type="submit" form="layout-card-form" :disabled="locked">应用到草稿</button>
+    </template>
+  </AppDialog>
+
+  <ConfirmDialog v-if="confirming" :title="confirming === 'reset' ? '还原布局草稿？' : '丢弃当前草稿？'"
+    :message="confirming === 'reset' ? '丢弃未保存的布局调整。已保存的首页和卡片资料不会变化。' : '丢弃当前草稿里的修改，改为载入最新保存的布局。'"
+    :confirm-label="confirming === 'reset' ? '确认还原' : '丢弃并载入最新'" danger :busy="busy"
+    @confirm="confirming === 'reset' ? doReset() : doDiscard()" @cancel="confirming = undefined" />
+</template>

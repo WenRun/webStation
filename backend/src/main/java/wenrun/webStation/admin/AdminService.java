@@ -104,14 +104,24 @@ public class AdminService {
         });
     }
 
-    public Page<UserSummary> users(String search, int page, int size) {
+    /**
+     * 为管理后台分页搜索账号。列表受搜索词和分页限制，前端数不出全站有几个启用中的管理员，
+     * 所以由这里附带「唯一启用中管理员」的 id（没有或不止一个时为 null），界面把那一行的操作换成说明文字。
+     * 能否停用以 {@link #updateUserStatus} 里的校验为准，这个字段只影响显示，不参与授权判断。
+     */
+    public UsersPage users(String search, int page, int size) {
         String key = search.strip().toLowerCase(Locale.ROOT);
         if (!key.matches("[a-z0-9_]{0,32}")) {
             throw new RequestFailure(HttpStatus.BAD_REQUEST, "INVALID_SEARCH", "请输入最多 32 位字母、数字或下划线搜索用户名。");
         }
         int offset = pageOffset(page, size);
-        return pageOf(admin.users(key, size + 1, offset), page, size);
+        Page<UserSummary> result = pageOf(admin.users(key, size + 1, offset), page, size);
+        List<String> active = admin.activeAdminIds();
+        return new UsersPage(result.items(), result.page(), result.size(), result.hasMore(), active.size() == 1 ? active.get(0) : null);
     }
+
+    /** 账号分页；lastActiveAdminId 见 {@link #users}。 */
+    public record UsersPage(List<UserSummary> items, int page, int size, boolean hasMore, String lastActiveAdminId) {}
 
     public Page<AuditEntry> auditEntries(int page, int size) {
         int offset = pageOffset(page, size);

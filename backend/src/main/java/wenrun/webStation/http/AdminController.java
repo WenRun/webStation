@@ -3,7 +3,6 @@ package wenrun.webStation.http;
 import jakarta.servlet.http.HttpServletRequest;
 import wenrun.webStation.account.SessionIdentity;
 import wenrun.webStation.admin.AdminMapper.AuditEntry;
-import wenrun.webStation.admin.AdminMapper.UserSummary;
 import wenrun.webStation.admin.AdminService;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -65,11 +64,14 @@ class AdminController {
         return admin.updateSite(identity, requestId, registrationOpen, lanOrigins);
     }
 
-    /** 为管理员分页搜索账号，只返回管理所需字段，不读取私人资料。 */
+    /**
+     * 为管理员分页搜索账号，只返回管理所需字段，不读取私人资料。
+     * 响应另带 lastActiveAdminId（唯一启用中管理员的 id，没有或不止一个时为 null），仅用于界面提示，不影响停用校验。
+     */
     @GetMapping("/api/admin/users")
-    AdminService.Page<UserSummary> users(@RequestParam(defaultValue = "") String q,
-                                         @RequestParam(defaultValue = "1") int page,
-                                         @RequestParam(defaultValue = "20") int size) {
+    AdminService.UsersPage users(@RequestParam(defaultValue = "") String q,
+                                  @RequestParam(defaultValue = "1") int page,
+                                  @RequestParam(defaultValue = "20") int size) {
         return admin.users(q, page, size);
     }
 

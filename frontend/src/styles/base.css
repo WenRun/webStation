@@ -1,0 +1,108 @@
+/*
+ * 设计令牌与通用组件，取自 docs/prototypes/station.css。
+ * 这份样式随首页入口加载，只放三类页面共用的部分；首页、公开页和后台的专属样式分别在各自动模块里引入。
+ */
+:root {
+  color-scheme: light;
+  --ink: #16332b;
+  --body: #354840;
+  --muted: #53665d;
+  --line: #dce7df;
+  --paper: #fff;
+  --soft: #f5f8f5;
+  --accent: #17634e;
+  --accent-dark: #104436;
+  --mint: #e4f2ea;
+  --amber: #7d511f;
+  --amber-bg: #fbf1db;
+  --danger: #9a3c34;
+  --focus: #267357;
+  --grid-columns: 24;
+  --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  font: 15px/1.5 var(--font);
+  text-rendering: optimizeLegibility;
+  color: var(--ink);
+  background: var(--soft);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body, h1, h2, h3, p { margin: 0; }
+button, input, select, textarea { font: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .55; }
+a { color: inherit; text-decoration: none; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* 图标：IconSprite 在应用根部挂一份符号表，StationIcon 按名称引用。 */
+.symbols { width: 0; height: 0; position: absolute; }
+.ico { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; vertical-align: middle; }
+
+.skip { position: fixed; top: 6px; left: 8px; padding: 8px 12px; background: white; z-index: 30; transform: translateY(-150%); }
+.skip:focus { transform: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.inline { display: flex; align-items: center; gap: 10px; }
+
+/* 品牌与头像：首页顶栏、公开页头和后台侧栏共用。 */
+.brand { display: inline-flex; align-items: center; gap: 10px; min-width: 0; font-size: 21px; font-weight: 790; line-height: 1; letter-spacing: -.04em; white-space: nowrap; }
+.brand-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding-block: 2px; }
+.brand-mark { display: grid; place-items: center; flex: 0 0 auto; overflow: hidden; width: 35px; height: 35px; border-radius: 10px; background: #185841; color: #fff; }
+.brand-mark .ico { width: 21px; height: 21px; }
+.brand-mark.uploaded { background: #fff; border: 1px solid #dce7df; }
+.brand-mark img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.avatar { width: 34px; height: 34px; display: inline-grid; place-items: center; flex: 0 0 auto; overflow: hidden; border-radius: 50%; color: #245b49; background: #e1eee4; font-size: 14px; font-weight: 760; }
+.avatar > img { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; border-radius: inherit; object-fit: cover; }
+
+/* 备案页脚：首页和公开说明页共用，文字下垫一层半透明白底以便压在背景图上阅读。 */
+.site-filings { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px 18px; margin-top: auto; padding: 13px 9px 16px; color: #284137; font-size: 12px; text-align: center; }
+.site-filings > * { display: inline-block; max-width: 100%; overflow-wrap: anywhere; background: #ffffffb8; border-radius: 4px; padding: 2px 6px; }
+.site-filings a { text-underline-offset: 2px; text-decoration: underline; }
+
+/* 面板：后台的卡片、公开页的登录卡和文章都靠它得到白底、边框和圆角，所以放在基础层。 */
+.panel { border: 1px solid var(--line); border-radius: 12px; background: #fff; min-width: 0; }
+.panel-head { padding: 12px 13px 10px; border-bottom: 1px solid #e8eee9; }
+.panel-head h2 { font-size: 15px; line-height: 1.25; font-weight: 740; }
+.panel-head p { color: var(--muted); font-size: 12px; margin-top: 3px; }
+.panel-tail { border-top: 1px solid #e8eee9; padding: 10px; font-size: 12px; font-weight: 680; color: #1a674d; }
+.panel-tail .ico { width: 13px; height: 13px; }
+.panel-body { padding: 12px 13px; display: grid; gap: 10px; }
+
+/* 按钮与标签 */
+.button, .text-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; padding: 8px 13px; border: 1px solid var(--line); border-radius: 9px; font-size: 13px; line-height: 1.25; font-weight: 690; white-space: nowrap; color: var(--ink); background: #fff; }
+.button .ico, .text-button .ico { width: 16px; height: 16px; }
+.button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.button.primary:not(:disabled):hover { background: var(--accent-dark); }
+.button.subtle { background: #ffffffbd; color: #254739; }
+.button.tint { background: var(--mint); color: #18533e; border-color: #d6e9da; }
+.button.danger { color: var(--danger); background: #fff8f5; border-color: #eed6ce; }
+.button.compact { min-height: 32px; padding: 5px 8px; font-size: 12px; }
+.text-button { padding: 3px 4px; min-height: 30px; border: 0; background: transparent; color: #215e49; }
+.text-button:hover, .panel-tail a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.pill { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 999px; color: #30594a; background: #eaf3ed; font-size: 12px; line-height: 1.3; font-weight: 660; white-space: nowrap; }
+.pill .ico { width: 14px; height: 14px; }
+.pill.warn { background: var(--amber-bg); color: var(--amber); }
+.pill.neutral { color: #56675e; background: #eef1ee; }
+
+/* 表单字段：输入框不加类名，靠 label.field 包裹。 */
+.field { display: grid; gap: 4px; min-width: 0; color: var(--body); font-size: 12px; font-weight: 670; }
+.field input, .field textarea, .field select { min-width: 0; min-height: 34px; width: 100%; border: 1px solid #dbe6dd; border-radius: 7px; padding: 5px 8px; background: #fff; color: var(--ink); font-weight: 500; }
+.field textarea { min-height: 116px; resize: vertical; }
+.field input:disabled, .field textarea:disabled, .field select:disabled { opacity: .6; }
+.field input[readonly] { background: var(--soft); }
+.field input[type='checkbox'], .field input[type='radio'] { width: 15px; height: 15px; min-height: 0; margin: 2px 0 0; padding: 0; accent-color: var(--accent); justify-self: start; }
+.small-note { color: var(--muted); font-size: 11px; line-height: 1.5; margin-top: 7px; }
+.form-error { color: var(--danger) !important; }
+
+/* 弹窗：AppDialog 使用原生 dialog，焦点圈定和 Esc 由浏览器负责。 */
+.dialog { width: min(calc(100% - 28px), 535px); max-height: calc(100vh - 28px); max-height: calc(100dvh - 28px); overflow: auto; border: 1px solid var(--line); border-radius: 14px; padding: 18px; color: var(--ink); background: #fff; box-shadow: 0 24px 95px #112e2440; }
+.dialog::backdrop { background: #142d245e; }
+.dialog h2 { font-size: 22px; margin: 0 0 5px; overflow-wrap: anywhere; }
+.dialog p { color: var(--muted); font-size: 14px; }
+.dialog-body { display: grid; gap: 10px; margin: 13px 0 0; }
+.dialog-body p { font-size: 13px; }
+.dialog-actions { display: flex; justify-content: end; align-items: center; flex-wrap: wrap; gap: 7px; margin-top: 13px; padding-top: 11px; border-top: 1px solid var(--line); }
+
+/* 轻提示：容器常驻供读屏播报，只换其中的文字；同一时刻只显示最新一条。 */
+.toast-region { position: fixed; right: 14px; bottom: 14px; z-index: 20; max-width: min(420px, calc(100% - 28px)); pointer-events: none; }
+.toast { padding: 10px 14px; border-radius: 9px; background: #153f31; color: #fff; font-size: 13px; overflow-wrap: anywhere; box-shadow: 0 8px 22px #16382b25; }

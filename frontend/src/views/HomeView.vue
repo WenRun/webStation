@@ -19,10 +19,10 @@ watch(home, (current) => { document.title = current?.appearance.name ?? 'webStat
     :can-publish="home?.view === 'personal' && home.canPublish"
     :lan-origins="home?.view === 'personal' ? home.network.lanOrigins : undefined" navigation-enabled @logout="signOut">
     <p v-if="pending" class="sr-only" role="status">正在加载导航</p>
-    <section v-else-if="error" class="status-panel" aria-labelledby="load-error">
+    <section v-else-if="error" class="home-notice" aria-labelledby="load-error">
       <p id="load-error" role="alert">暂时无法加载导航，请稍后重试。</p>
-      <button type="button" @click="refresh">重试</button>
+      <button class="button" type="button" @click="refresh">重试</button>
     </section>
-    <p v-if="signOutFailed && home?.viewer" role="alert">暂时无法确认退出，请重试。</p>
+    <p v-if="signOutFailed && home?.viewer" class="home-notice form-error" role="alert">暂时无法确认退出，请重试。</p>
   </StationView>
 </template>

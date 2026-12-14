@@ -3,7 +3,7 @@ import { onMounted, onUnmounted, ref, watchEffect } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, loadPublicSite, register } from '../app/api'
 import { passwordHint, usernameHint, validPassword, validUsername } from '../app/accountForms'
-import StationHeader from '../station/StationHeader.vue'
+import PublicShell from '../public/PublicShell.vue'
 
 const router = useRouter()
 const page = new AbortController()
@@ -65,35 +65,38 @@ async function submit() {
 </script>
 
 <template>
-  <div class="page-width">
-    <StationHeader :name="name" :logo-url="logo" />
-    <main id="main-content" class="document-page login-page" tabindex="-1">
-      <h1>自助注册</h1>
+  <PublicShell :name="name" :logo-url="logo">
+    <section class="panel auth-card" aria-labelledby="register-title">
+      <h1 id="register-title">创建账号</h1>
+      <p>注册后即可建立自己的导航页。</p>
       <p v-if="availability === 'loading'" role="status">正在检查注册状态…</p>
       <p v-else-if="availability === 'closed'" role="status">站点暂未开放注册。</p>
       <template v-else-if="availability === 'failed'">
-        <p role="alert">暂时无法加载注册状态。</p>
-        <button class="outline-link" type="button" @click="loadAvailability">重试</button>
+        <p class="form-error" role="alert">暂时无法加载注册状态。</p>
+        <button class="button" type="button" @click="loadAvailability">重试</button>
       </template>
       <template v-else>
         <p>无需填写邮箱或手机号。提交前可查看<RouterLink to="/help">使用帮助</RouterLink>和<RouterLink to="/privacy">隐私说明</RouterLink>。</p>
-        <form class="login-form" method="post" :aria-busy="pending" @submit.prevent="submit">
-          <label for="register-username">用户名</label>
-          <input id="register-username" v-model="username" name="username" autocomplete="username" required
-            aria-describedby="username-hint" :disabled="pending" />
-          <small id="username-hint">{{ usernameHint }}</small>
-          <label for="register-password">密码</label>
-          <input id="register-password" v-model="password" name="password" type="password" autocomplete="new-password" required
-            aria-describedby="password-hint" :disabled="pending" />
-          <small id="password-hint">{{ passwordHint }}</small>
-          <label for="register-confirm">确认密码</label>
-          <input id="register-confirm" v-model="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password"
-            required :disabled="pending" />
+        <form method="post" :aria-busy="pending" @submit.prevent="submit">
+          <label class="field">用户名
+            <input id="register-username" v-model="username" name="username" autocomplete="username" autocapitalize="none" required
+              aria-describedby="username-hint" :disabled="pending" />
+            <small id="username-hint">{{ usernameHint }}</small>
+          </label>
+          <label class="field">密码
+            <input id="register-password" v-model="password" name="password" type="password" autocomplete="new-password" required
+              aria-describedby="password-hint" :disabled="pending" />
+            <small id="password-hint">{{ passwordHint }}</small>
+          </label>
+          <label class="field">确认密码
+            <input id="register-confirm" v-model="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password"
+              required :disabled="pending" />
+          </label>
           <p v-if="message" class="form-error" role="alert">{{ message }}</p>
-          <button class="outline-link" type="submit" :disabled="pending">{{ pending ? '注册中…' : '注册' }}</button>
+          <button class="button primary" type="submit" :disabled="pending">{{ pending ? '注册中…' : '创建账号' }}</button>
         </form>
       </template>
-      <p><RouterLink to="/login">返回登录</RouterLink></p>
-    </main>
-  </div>
+      <p class="auth-bottom"><RouterLink to="/login">返回登录</RouterLink></p>
+    </section>
+  </PublicShell>
 </template>

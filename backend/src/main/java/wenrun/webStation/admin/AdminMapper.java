@@ -31,6 +31,10 @@ public interface AdminMapper {
     @Select("SELECT COUNT(*) FROM users WHERE role = 'ADMIN' AND status = 'ACTIVE'")
     int activeAdminCount();
 
+    // 启用中的站点管理员最多取两行：账号列表只需要区分「恰好一个」和「不止一个」。
+    @Select("SELECT id FROM users WHERE role = 'ADMIN' AND status = 'ACTIVE' ORDER BY id LIMIT 2")
+    List<String> activeAdminIds();
+
     @Update("UPDATE users SET status = #{status}, session_epoch = session_epoch + 1 WHERE id = #{id}")
     void updateStatus(@Param("id") String id, @Param("status") String status);
 

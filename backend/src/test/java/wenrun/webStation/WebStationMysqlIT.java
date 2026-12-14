@@ -667,11 +667,26 @@ class WebStationMysqlIT {
         assertThat(aList.path("viewer").path("username").stringValue()).isEqualTo("CardOwnerA");
         assertThat(aList.path("revision").asLong()).isEqualTo(2);
         assertThat(aList.path("items").size()).isOne();
-        assertThat(aList.path("items").get(0).path("id").stringValue()).isEqualTo(firstId);
-        assertThat(aResult.body()).doesNotContain(lan, "lanUrl", "wanUrl", "workspaceId", secondId, otherId);
-        var bList = successData(api("GET", search, b.cookie(), null, null));
+        var aItem = aList.path("items").get(0);
+        assertThat(aItem.path("id").stringValue()).isEqualTo(firstId);
+        // 摘要向本人展示内外网地址供数据管理页使用；不夹带整份配置，计数覆盖全部卡片而不受筛选影响。
+        assertThat(aItem.path("lanUrl").stringValue()).isEqualTo(lan);
+        assertThat(aItem.path("wanUrl").stringValue()).isEqualTo("https://example.test/photos");
+        assertThat(aItem.path("placed").asBoolean()).isFalse();
+        assertThat(aItem.has("config")).isFalse();
+        assertThat(aList.path("counts").path("total").asLong()).isEqualTo(2);
+        assertThat(aList.path("counts").path("placed").asLong()).isZero();
+        assertThat(aResult.body()).doesNotContain("workspaceId", "\"config\"", secondId, otherId, "example.test/two", "other.test");
+        var bResult = api("GET", search, b.cookie(), null, null);
+        var bList = successData(bResult);
         assertThat(bList.path("items").size()).isOne();
-        assertThat(bList.path("items").get(0).path("id").stringValue()).isEqualTo(otherId);
+        var bItem = bList.path("items").get(0);
+        assertThat(bItem.path("id").stringValue()).isEqualTo(otherId);
+        assertThat(bItem.path("wanUrl").stringValue()).isEqualTo("https://other.test/");
+        assertThat(bItem.path("lanUrl").isMissingNode() || bItem.path("lanUrl").isNull()).isTrue();
+        assertThat(bList.path("counts").path("total").asLong()).isOne();
+        assertThat(bResult.body()).doesNotContain(firstId, secondId, "example.test/photos", "example.test/two");
+        assertThat(bList.toString()).doesNotContain(lan);
 
         String firstPath = "/api/me/cards/" + firstId;
         assertThat(successData(api("GET", firstPath, a.cookie(), null, null)).path("card")).isEqualTo(first);
@@ -705,6 +720,12 @@ class WebStationMysqlIT {
         assertThat(remaining.path("revision").asLong()).isEqualTo(5);
         assertThat(remaining.path("items").size()).isOne();
         assertThat(remaining.path("items").get(0).path("id").stringValue()).isEqualTo(secondId);
+        // 资料被替换后地址随之更新（不再配置内网地址），删除卡片后计数同步减少。
+        var remainingItem = remaining.path("items").get(0);
+        assertThat(remainingItem.path("lanUrl").isMissingNode() || remainingItem.path("lanUrl").isNull()).isTrue();
+        assertThat(remainingItem.path("wanUrl").stringValue()).isEqualTo("https://example.test/two");
+        assertThat(remaining.path("counts").path("total").asLong()).isOne();
+        assertThat(remaining.path("counts").path("placed").asLong()).isZero();
     }
 
     @Test
@@ -750,6 +771,10 @@ class WebStationMysqlIT {
         var card = createLink(owner, 0, "😀".repeat(64), null, Map.of("lanUrl", longest, "wanUrl", longest));
         assertThat(card.path("title").stringValue()).isEqualTo("😀".repeat(64));
         assertThat(card.path("config").path("wanUrl").stringValue()).isEqualTo(longest);
+        // 最长地址在列表摘要中原样返回，JSON 提取不截断、不改写。
+        var listed = successData(api("GET", path, owner.cookie(), null, null)).path("items").get(0);
+        assertThat(listed.path("lanUrl").stringValue()).isEqualTo(longest);
+        assertThat(listed.path("wanUrl").stringValue()).isEqualTo(longest);
         String cardPath = path + "/" + card.path("id").stringValue();
         assertError(api("PATCH", cardPath, owner.cookie(), owner.token(), "{\"baseRevision\":1,\"type\":\"memo\"}"), 400, "INVALID_REQUEST");
         assertError(api("PATCH", cardPath, owner.cookie(), owner.token(), "{\"baseRevision\":1,\"isPublic\":true}"), 403, "PUBLISHING_FORBIDDEN");
@@ -812,6 +837,8 @@ class WebStationMysqlIT {
         assertThat(middle.path("hasMore").asBoolean()).isTrue();
         assertThat(last.path("items").size()).isEqualTo(25);
         assertThat(last.path("hasMore").asBoolean()).isFalse();
+        assertThat(last.path("counts").path("total").asLong()).isEqualTo(1000);
+        assertThat(middle.path("counts").path("total").asLong()).isEqualTo(1000);
         assertThat(last.path("revision").asLong()).isOne();
 
         var large = cardOwner("CardBytesProbe");
@@ -931,6 +958,9 @@ class WebStationMysqlIT {
         }
         assertThat(placed(a, aId)).isTrue();
         assertThat(placed(a, unplaced)).isFalse();
+        var aCounts = successData(api("GET", "/api/me/cards", a.cookie(), null, null)).path("counts");
+        assertThat(aCounts.path("total").asLong()).isEqualTo(3);
+        assertThat(aCounts.path("placed").asLong()).isEqualTo(2);
 
         // 数据管理的内容更新不改变坐标。画布移出只改摆放，重新放置仍可使用原卡片 ID。
         successData(api("PATCH", "/api/me/cards/" + aId, a.cookie(), a.token(), "{\"baseRevision\":3,\"title\":\"资料编辑\"}"));
@@ -941,6 +971,7 @@ class WebStationMysqlIT {
                 .path("revision").asLong()).isEqualTo(5);
         assertThat(home(a).toString()).doesNotContain(aId);
         assertThat(placed(a, aId)).isFalse();
+        assertThat(successData(api("GET", "/api/me/cards", a.cookie(), null, null)).path("counts").path("placed").asLong()).isOne();
         assertThat(successData(api("GET", "/api/me/cards/" + aId, a.cookie(), null, null)).path("card").path("title").stringValue())
                 .isEqualTo("资料编辑");
         successData(putLayout(a, 5, List.of(position(aId, 20, 2399, 4, 1)), List.of(), List.of()));
@@ -2177,6 +2208,8 @@ class WebStationMysqlIT {
         assertThat(listing.headers().firstValue("Cache-Control")).contains("no-store");
         assertThat(listing.body()).contains(member.username(), "MEMBER", "ACTIVE", "createdAt")
                 .doesNotContain("private-managed@example.test", "139-0013", "password", "workspace", "avatar", "sessionEpoch");
+        // 列表受搜索和分页限制，由服务端指出唯一启用中的管理员；这里只有 adminUser 一个，id 与其一致。
+        assertThat(successData(listing).path("lastActiveAdminId").asText()).isEqualTo(adminUser.getId());
         assertThat(api("GET", "/api/admin/users?size=1", adminCookie, null, null).body()).contains("\"hasMore\":true");
         assertThat(api("GET", "/api/admin/users?page=0", adminCookie, null, null).statusCode()).isEqualTo(400);
         assertError(api("GET", "/api/admin/users?page=not-a-number", adminCookie, null, null), 400, "INVALID_REQUEST");
@@ -2235,6 +2268,8 @@ class WebStationMysqlIT {
         var jdbc = new JdbcTemplate(dataSource);
         jdbc.update("UPDATE users SET role = 'ADMIN' WHERE id = ?", second.id());
         try {
+            // 两个启用中的管理员时，列表不再指向任何一行，两行都显示操作按钮。
+            assertThat(successData(api("GET", "/api/admin/users", firstCookie, null, null)).path("lastActiveAdminId").isNull()).isTrue();
             String secondCookie = loggedInCookie(second.username(), password);
             String secondToken = csrf(secondCookie).token();
             var start = new CountDownLatch(1);

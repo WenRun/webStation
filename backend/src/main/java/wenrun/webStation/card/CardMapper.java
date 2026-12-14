@@ -14,6 +14,8 @@ public interface CardMapper extends BaseMapper<CardRow> {
     List<CardService.Summary> findPage(@Param("workspaceId") String workspaceId, @Param("type") String type,
                                       @Param("query") String query, @Param("offset") int offset, @Param("limit") int limit);
 
+    CardService.Counts countPlacement(@Param("workspaceId") String workspaceId);
+
     @Select("SELECT DISTINCT type FROM card_instances WHERE workspace_id = #{workspaceId}")
     List<String> usedTypes(@Param("workspaceId") String workspaceId);
 

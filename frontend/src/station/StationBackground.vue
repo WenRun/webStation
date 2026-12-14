@@ -38,9 +38,3 @@ onUnmounted(() => { clearTimeout(timer); document.removeEventListener('visibilit
     <img :src="desktop" alt="" fetchpriority="low" decoding="async" @error="broken = desktop" />
   </picture>
 </template>
-
-<style scoped>
-.station-background { position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
-.station-background img { position: sticky; top: 0; display: block; width: 100%; height: 100vh; height: 100svh; object-fit: cover; }
-.station-background::after { content: ''; position: absolute; inset: 0; background: rgb(243 245 249 / 44%); }
-</style>

@@ -1,23 +1,28 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, shallowRef, watch, watchEffect } from 'vue'
+import { computed, onUnmounted, ref, shallowRef, watch, watchEffect } from 'vue'
 import { useRouter } from 'vue-router'
-import { ApiError, loadAdminPlugins, loadSession, savePluginDefaults, savePluginListing, type PluginCatalogEntry } from '../app/api'
-import { announceSessionChange, useSessionRead, useSignOut } from '../app/session'
+import { ApiError, loadAdminPlugins, savePluginDefaults, savePluginListing, type PluginCatalogEntry } from '../app/api'
+import { announceSessionChange } from '../app/session'
+import AppDialog from '../app/dialog/AppDialog.vue'
+import ConfirmDialog from '../app/dialog/ConfirmDialog.vue'
+import { typeIcon } from '../app/icons'
+import StationIcon from '../app/StationIcon.vue'
+import { notify } from '../app/toast'
 import { COLUMNS, MAX_ROWS } from '../station/grid'
-import StationHeader from '../station/StationHeader.vue'
+import PageHeading from '../workspace/PageHeading.vue'
+import { useAdminRead } from '../workspace/context'
 
 const router = useRouter()
-const { value: state, pending, error, refresh, clear } = useSessionRead(async signal => {
-  const viewer = await loadSession(signal)
-  if (!viewer.canManageSite) throw new ApiError(403, null, 'FORBIDDEN')
-  return { viewer, plugins: await loadAdminPlugins(signal) }
+// 管理员身份由后台外壳的会话确定；非管理员统一按 403 展示。
+const { value: state, pending, error, refresh, clear } = useAdminRead(async (viewer, signal) => {
+  const plugins = await loadAdminPlugins(signal)
+  return { viewer, plugins }
 })
 const editing = shallowRef<PluginCatalogEntry>()
 const confirmation = shallowRef<PluginCatalogEntry>()
 const editName = ref(''), editDescription = ref(''), editStyle = ref('')
 const editWidth = ref<number | string>(1), editHeight = ref<number | string>(1)
-const prompt = ref<HTMLElement>()
-const busy = ref(false), conflict = ref(false), notice = ref(''), problem = ref('')
+const busy = ref(false), conflict = ref(false), problem = ref('')
 let operation: AbortController | undefined
 
 function clearDraft() {
@@ -26,25 +31,24 @@ function clearDraft() {
   editWidth.value = editHeight.value = 1
 }
 
-watch(state, value => {
+watch(state, () => {
   operation?.abort()
   operation = undefined
   busy.value = conflict.value = false
   problem.value = ''
   clearDraft()
-  if (!value) notice.value = ''
 }, { flush: 'sync' })
 watch(error, failure => { if (failure instanceof ApiError && failure.status === 401) void router.replace('/login') })
 watchEffect(() => { document.title = `组件库 · ${state.value?.viewer.siteName ?? 'webStation'}` })
 onUnmounted(() => { operation?.abort(); clearDraft() })
 
-const { signingOut, signOutFailed, signOut } = useSignOut(async () => {
-  clear()
-  announceSessionChange(false)
-  await router.replace('/')
-})
-const locked = computed(() => busy.value || signingOut.value)
+const locked = computed(() => busy.value)
 const listLocked = computed(() => locked.value || !!editing.value || !!confirmation.value || conflict.value)
+const listed = computed(() => state.value?.plugins.filter(row => row.listed).length ?? 0)
+
+function styleLabel(entry: PluginCatalogEntry) {
+  return entry.template.styles.find(style => style.id === entry.template.defaultStyle)?.label ?? entry.template.defaultStyle
+}
 
 function configure(entry: PluginCatalogEntry) {
   if (listLocked.value) return
@@ -55,14 +59,13 @@ function configure(entry: PluginCatalogEntry) {
   editStyle.value = template.defaultStyle
   editWidth.value = template.defaultSize.w
   editHeight.value = template.defaultSize.h
-  notice.value = problem.value = ''
+  problem.value = ''
 }
 
 function askDelist(entry: PluginCatalogEntry) {
   if (listLocked.value || !entry.listed) return
   confirmation.value = entry
-  notice.value = problem.value = ''
-  void nextTick(() => prompt.value?.focus())
+  problem.value = ''
 }
 
 async function run(message: string, save: (username: string, signal: AbortSignal) => Promise<PluginCatalogEntry>) {
@@ -71,12 +74,13 @@ async function run(message: string, save: (username: string, signal: AbortSignal
   const request = new AbortController()
   operation = request
   busy.value = true
-  notice.value = problem.value = ''
+  problem.value = ''
   try {
     const updated = await save(current.viewer.username, request.signal)
     if (request.signal.aborted) return
+    notify(message)
+    // 写入成功后用返回值替换目录里的一项；state 变化会一并收起弹窗和确认框。
     state.value = { ...current, plugins: current.plugins.map(row => row.template.type === updated.template.type ? updated : row) }
-    notice.value = message
   } catch (failure) {
     if (request.signal.aborted) return
     const api = failure instanceof ApiError ? failure : undefined
@@ -102,80 +106,98 @@ function submit() {
   }, signal))
 }
 
-function listing(entry: PluginCatalogEntry, listed: boolean) {
-  const confirmed = !listed && confirmation.value === entry
-  if (!listed && !confirmed || listed && listLocked.value) return
-  void run(listed ? '组件已重新上架，原默认设置已恢复使用。' : '组件已下架。已有卡片仍可使用。',
-    (username, signal) => savePluginListing(username, entry.template.type, entry.revision, listed, confirmed, signal))
+function listing(entry: PluginCatalogEntry, listedNow: boolean) {
+  // 下架必须来自确认框；重新上架直接生效。
+  const confirmed = !listedNow && confirmation.value === entry
+  if (!listedNow && !confirmed || listedNow && listLocked.value) return
+  void run(listedNow ? '组件已重新上架，原默认设置已恢复使用。' : '组件已下架。已有卡片仍可使用。',
+    (username, signal) => savePluginListing(username, entry.template.type, entry.revision, listedNow, confirmed, signal))
 }
 </script>
 
 <template>
-  <div class="page-width">
-    <StationHeader name="webStation" :viewer="state?.viewer" :signing-out="locked" navigation @logout="signOut" />
-    <main id="main-content" class="document-page catalog-page" tabindex="-1" :aria-busy="pending || locked">
-      <h1>组件库</h1>
-      <p v-if="pending" role="status">正在载入组件目录…</p>
-      <p v-else-if="error instanceof ApiError && error.status === 403" role="alert">仅站点管理员可维护组件库。</p>
-      <template v-else-if="state">
-        <p>仅管理随应用发布的组件。默认值只用于新建，下架不会改变已有卡片或撤销公开。</p>
-        <p v-if="notice" role="status">{{ notice }}</p>
-        <p v-if="problem" class="form-error" role="alert">{{ problem }}</p>
-        <p v-if="signOutFailed" role="alert">暂时无法退出，请稍后重试。</p>
-        <button v-if="conflict" class="outline-link" type="button" :disabled="locked" @click="refresh">重新载入组件目录</button>
-        <ul class="catalog-list">
-          <li v-for="row in state.plugins" :key="row.template.type" class="catalog-panel">
-            <h2>{{ row.template.name }} · {{ row.listed ? '已上架' : '已下架' }}</h2>
-            <p>{{ row.template.description }}</p>
-            <p>标识：<code>{{ row.template.type }}</code> · 组件版本：{{ row.template.releaseVersion }} · 配置版本：{{ row.template.configVersion }}</p>
-            <p>默认样式：{{ row.template.styles.find(style => style.id === row.template.defaultStyle)?.label }} · 默认尺寸：{{ row.template.defaultSize.w }} × {{ row.template.defaultSize.h }}</p>
-            <div class="catalog-actions">
-              <button class="outline-link" type="button" :disabled="listLocked" @click="configure(row)">编辑默认值</button>
-              <button v-if="row.listed" class="outline-link" type="button" :disabled="listLocked" @click="askDelist(row)">下架</button>
-              <button v-else class="outline-link" type="button" :disabled="listLocked" @click="listing(row, true)">重新上架</button>
+  <PageHeading title="组件库" lead="仅管理随应用发布的组件。默认值只用于新建，下架不会改变已有卡片或撤销公开。" />
+  <p v-if="pending" class="page-state" role="status">正在载入组件目录…</p>
+  <p v-else-if="error instanceof ApiError && error.status === 403" class="page-state" role="alert">仅站点管理员可维护组件库。</p>
+  <template v-else-if="state">
+    <p v-if="problem && !editing" class="form-error page-error" role="alert">{{ problem }}</p>
+    <p v-if="conflict && !editing" class="page-state" role="alert">
+      组件目录已在别处修改。
+      <button class="button" type="button" :disabled="locked" @click="refresh">重新载入组件目录</button>
+    </p>
+    <div class="data-stats" aria-label="组件统计">
+      <div class="metric">全部插件<strong>{{ state.plugins.length }}</strong></div>
+      <div class="metric">已上架<strong>{{ listed }}</strong></div>
+      <div class="metric">已下架<strong>{{ state.plugins.length - listed }}</strong></div>
+    </div>
+    <div class="plugin-grid">
+      <article v-for="row in state.plugins" :key="row.template.type" class="panel plugin-card" :aria-labelledby="`plugin-${row.template.type}`">
+        <div class="plugin-card-top">
+          <div class="plugin-card-identity">
+            <span class="plugin-icon" aria-hidden="true"><StationIcon :name="typeIcon(row.template.icon)" /></span>
+            <div>
+              <h2 :id="`plugin-${row.template.type}`">{{ row.template.name }}</h2>
+              <p><code>{{ row.template.type }}</code> · v{{ row.template.releaseVersion }}</p>
             </div>
-          </li>
-        </ul>
-        <form v-if="editing" class="catalog-panel catalog-form" @submit.prevent="submit">
-          <h2>编辑组件默认值</h2>
-          <label for="plugin-name">组件名称</label>
-          <input id="plugin-name" v-model="editName" required maxlength="128" :disabled="locked || conflict" />
-          <label for="plugin-description">组件说明</label>
+          </div>
+          <span class="pill" :class="{ neutral: !row.listed }">{{ row.listed ? '已上架' : '已下架' }}</span>
+        </div>
+        <p class="plugin-description">{{ row.template.description }}</p>
+        <dl class="plugin-attributes">
+          <div><dt>默认尺寸</dt><dd>{{ row.template.defaultSize.w }} × {{ row.template.defaultSize.h }}</dd></div>
+          <div><dt>默认样式</dt><dd>{{ styleLabel(row) }}</dd></div>
+        </dl>
+        <div class="plugin-card-actions">
+          <button class="button subtle" type="button" :disabled="listLocked" @click="configure(row)">编辑</button>
+          <button v-if="row.listed" class="button danger" type="button" :disabled="listLocked" @click="askDelist(row)">下架</button>
+          <button v-else class="button primary" type="button" :disabled="listLocked" @click="listing(row, true)">上架</button>
+        </div>
+      </article>
+    </div>
+    <p class="layout-endnote"><StationIcon name="shield" /><span>下架只暂停新增，不会移除已保存的卡片或改变用户的布局。</span></p>
+
+    <AppDialog v-if="editing" :title="`编辑${editing.template.name}`" description="默认值只用于新建卡片，不改变已有卡片。"
+      :locked="locked" @close="clearDraft">
+      <form id="plugin-form" class="link-form" method="post" @submit.prevent="submit">
+        <label class="field">组件名称
+          <input id="plugin-name" v-model="editName" required maxlength="128" autocomplete="off" :disabled="locked || conflict" />
+        </label>
+        <label class="field">组件说明
           <input id="plugin-description" v-model="editDescription" maxlength="400" :disabled="locked || conflict" />
-          <label for="plugin-style">默认样式</label>
+        </label>
+        <label class="field">默认样式
           <select id="plugin-style" v-model="editStyle" :disabled="locked || conflict">
             <option v-for="style in editing.template.styles" :key="style.id" :value="style.id">{{ style.label }}</option>
           </select>
-          <label for="plugin-width">默认宽度（列）</label>
-          <input id="plugin-width" v-model.number="editWidth" type="number" :min="editing.template.minSize.w" :max="COLUMNS" step="1" required :disabled="locked || conflict" />
-          <label for="plugin-height">默认高度（行）</label>
-          <input id="plugin-height" v-model.number="editHeight" type="number" :min="editing.template.minSize.h" :max="MAX_ROWS" step="1" required :disabled="locked || conflict" />
-          <div class="catalog-actions">
-            <button class="outline-link" type="submit" :disabled="locked || conflict">保存默认值</button>
-            <button class="outline-link" type="button" :disabled="locked" @click="clearDraft">取消编辑</button>
-          </div>
-        </form>
-        <div v-if="confirmation" ref="prompt" class="catalog-panel" role="group" aria-label="确认组件下架" tabindex="-1">
-          <h2>下架「{{ confirmation.template.name }}」？</h2>
-          <p>下架后不能新建此类卡片，已打开的新增表单也会被拒绝。已有卡片仍可展示、编辑和重新摆放。</p>
-          <div class="catalog-actions">
-            <button class="outline-link" type="button" :disabled="locked" @click="clearDraft">继续上架</button>
-            <button class="outline-link" type="button" :disabled="locked || conflict" @click="listing(confirmation, false)">确认下架</button>
-          </div>
+        </label>
+        <div class="form-pair">
+          <label class="field">默认宽度（列）
+            <input id="plugin-width" v-model.number="editWidth" type="number" :min="editing.template.minSize.w" :max="COLUMNS" step="1"
+              required :disabled="locked || conflict" />
+          </label>
+          <label class="field">默认高度（行）
+            <input id="plugin-height" v-model.number="editHeight" type="number" :min="editing.template.minSize.h" :max="MAX_ROWS" step="1"
+              required :disabled="locked || conflict" />
+          </label>
         </div>
+        <p class="plugin-help">
+          最小尺寸 {{ editing.template.minSize.w }} × {{ editing.template.minSize.h }}；标识 {{ editing.template.type }} 和版本只读。
+        </p>
+        <p v-if="problem" class="form-error" role="alert">{{ problem }}</p>
+      </form>
+      <template #actions>
+        <button v-if="conflict" class="button" type="button" :disabled="locked" @click="refresh">重新载入组件目录</button>
+        <button v-else class="button" type="button" :disabled="locked" @click="clearDraft">取消</button>
+        <button class="button primary" type="submit" form="plugin-form" :disabled="locked || conflict">保存默认值</button>
       </template>
-      <p v-else-if="error" role="alert">组件目录暂不可读，请稍后重试。</p>
-      <p><RouterLink to="/workspace/admin">返回站点管理</RouterLink></p>
-    </main>
+    </AppDialog>
+
+    <ConfirmDialog v-if="confirmation" title="下架组件"
+      :message="`确认下架「${confirmation.template.name}」？下架后不能新建此类卡片，已打开的新增表单也会被拒绝；已有卡片仍可展示、编辑和重新摆放。`"
+      confirm-label="确认下架" danger :busy="busy" @confirm="listing(confirmation, false)" @cancel="clearDraft" />
+  </template>
+  <div v-else-if="error" class="page-state">
+    <p role="alert">组件目录暂不可读，请稍后重试。</p>
+    <button class="button" type="button" @click="refresh">重试</button>
   </div>
 </template>
-
-<style scoped>
-.catalog-page { max-width: 880px; }
-.catalog-list { list-style: none; padding: 0; }
-.catalog-panel { border: 1px solid var(--border); border-radius: 10px; margin: 12px 0; padding: 16px; overflow-wrap: anywhere; }
-.catalog-panel h2 { margin-top: 0; }
-.catalog-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.catalog-form { display: grid; gap: 8px; }
-.catalog-form :is(input, select) { width: 100%; min-width: 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; font: inherit; }
-</style>

@@ -89,6 +89,7 @@ export interface CardDraft {
   isPublic?: boolean
 }
 
+/** 本人卡片摘要；lanUrl、wanUrl 只出现在本人的列表里，供数据管理页展示，未配置时为 null。 */
 export interface CardSummary {
   id: string
   type: string
@@ -96,9 +97,14 @@ export interface CardSummary {
   style: string
   placed: boolean
   isPublic: boolean
+  lanUrl?: string | null
+  wanUrl?: string | null
 }
 
-export type CardPage = ResultPage<CardSummary> & { viewer: SessionViewer; canPublish: boolean; revision: number; installed?: CardTemplate[] }
+/** 全工作区的卡片数与已放置数，不受列表的类型、名称筛选影响。 */
+export interface CardCounts { total: number; placed: number }
+
+export type CardPage = ResultPage<CardSummary> & { viewer: SessionViewer; canPublish: boolean; revision: number; counts?: CardCounts; installed?: CardTemplate[] }
 export type StationCardData = Omit<CardDraft, 'isPublic'> & { id: string; type: string }
 export type SavedCard = StationCardData & { configVersion: number; isPublic: boolean }
 
@@ -243,8 +249,10 @@ export const loadSession = (signal?: AbortSignal) => load<SessionDetails>('/api/
 export const loadAppearance = (signal?: AbortSignal) => load<AppearanceEditor>('/api/me/appearance', signal)
 export const loadProfile = (signal?: AbortSignal) => load<AccountProfile>('/api/me/profile', signal)
 export const loadAdminSite = (signal?: AbortSignal) => load<SiteManagement>('/api/admin/site', signal)
+/** 账号分页。lastActiveAdminId 是唯一启用中管理员的 id（没有或不止一个时为 null），只用于界面提示，停用校验仍在服务端。 */
+export interface ManagedAccountPage extends ResultPage<ManagedAccount> { lastActiveAdminId: string | null }
 export const loadManagedAccounts = (q: string, page: number, signal?: AbortSignal) =>
-  load<ResultPage<ManagedAccount>>(`/api/admin/users?${new URLSearchParams({ q, page: String(page) })}`, signal)
+  load<ManagedAccountPage>(`/api/admin/users?${new URLSearchParams({ q, page: String(page) })}`, signal)
 export const loadAdminAudit = (page: number, signal?: AbortSignal) =>
   load<ResultPage<AdminAuditItem>>(`/api/admin/audit?${new URLSearchParams({ page: String(page) })}`, signal)
 

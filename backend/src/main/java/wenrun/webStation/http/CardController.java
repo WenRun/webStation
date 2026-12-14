@@ -46,7 +46,11 @@ class CardController {
         return plugins.listed();
     }
 
-    /** 用当前会话的工作区检索卡片摘要和修订号，列表不读取私有地址，并附当前工作区的发布能力。 */
+    /**
+     * 用当前会话的工作区检索卡片摘要和修订号，附当前工作区的发布能力。
+     * 列表只对本人开放：摘要带内外网地址（数据管理页展示用，访客和其他账号的任何接口都不返回），并附全工作区的摆放计数
+     * （不受 type、q 筛选影响）。地址可能含私有服务入口，响应须保持 no-store，不能进入公共缓存。
+     */
     @GetMapping("/cards")
     CardService.Page search(@AuthenticationPrincipal SessionIdentity identity, @RequestParam(required = false) String type,
                             @RequestParam(defaultValue = "") String q, @RequestParam(defaultValue = "1") int page) {

@@ -7,6 +7,7 @@ import { effectiveNetwork, readNetworkPreference, rememberNetworkPreference, typ
 import StationGrid from './StationGrid.vue'
 import StationBackground from './StationBackground.vue'
 import StationHeader from './StationHeader.vue'
+import '../styles/home.css'
 
 const props = defineProps<{ siteName: string; appearance?: StationAppearance; pending: boolean; viewer?: SessionViewer; signingOut?: boolean;
   layout?: StationLayout; cards?: readonly StationCardData[]; lanOrigins?: readonly string[]; navigationEnabled?: boolean; canPublish?: boolean }>()
@@ -47,14 +48,14 @@ function dismissAddress() {
 <template>
   <div class="station-shell">
     <StationBackground v-if="appearance?.background.images.length" :background="appearance.background" />
-    <div class="page-width station-page">
-      <StationHeader :name="siteName" :logo-url="appearance?.logoUrl" :visibility="appearance?.visibility" :viewer="viewer" :signing-out="signingOut" :network="network" :can-publish="canPublish" navigation
-        @select-network="selectNetwork" @logout="$emit('logout')" />
-      <main id="main-content" tabindex="-1" aria-label="导航" :aria-busy="pending">
+    <div class="home-screen">
+      <StationHeader :name="siteName" :logo-url="appearance?.logoUrl" :visibility="appearance?.visibility" :viewer="viewer" :signing-out="signingOut"
+        :network="network" :can-publish="canPublish" :pending="pending" @select-network="selectNetwork" @logout="$emit('logout')" />
+      <main id="main-content" class="home-body" tabindex="-1" aria-label="导航" :aria-busy="pending">
         <StationGrid v-if="layout?.items.length && cards" :layout="layout" :cards="cards" :navigation="navigation" label="导航卡片" />
         <slot />
       </main>
-      <footer v-if="appearance?.visibility?.filings && appearance.filings.length" class="station-filings" aria-label="站点备案">
+      <footer v-if="appearance?.visibility?.filings && appearance.filings.length" class="site-filings" aria-label="站点备案">
         <template v-for="(filing, i) in appearance.filings" :key="i">
           <a v-if="filing.url" :href="filing.url" target="_blank" rel="noopener noreferrer">{{ filing.label }}</a>
           <span v-else>{{ filing.label }}</span>
@@ -64,12 +65,3 @@ function dismissAddress() {
     <LinkAddressDialog v-if="address" :choice="address.choice" @dismiss="dismissAddress" />
   </div>
 </template>
-
-<style scoped>
-.station-shell { container-type: inline-size; min-height: 100vh; position: relative; isolation: isolate; }
-.station-filings { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 22px; padding: 16px 0;
-  font-size: .82rem; overflow-wrap: anywhere; }
-/* 用容器而非浏览器窗口计算页边距，让宽屏里的手机预览和手机首页一致。 */
-.station-page { padding-inline: clamp(16px, 4cqi, 48px); }
-.station-page :deep(.station-actions) { gap: clamp(8px, 3cqi, 18px); }
-</style>

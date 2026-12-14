@@ -1,4 +1,4 @@
-import { onMounted, onUnmounted, shallowRef } from 'vue'
+import { onMounted, onUnmounted, readonly, shallowRef } from 'vue'
 import type { GridPosition, GridRect } from '../app/api'
 import { COLUMNS } from '../station/grid'
 import { inBounds, placementProblem } from './geometry'
@@ -24,14 +24,20 @@ export function useLayoutDrag(grid: () => HTMLElement | undefined, viewport: () 
                               positions: () => readonly GridPosition[], maxRows: () => number,
                               feedback: (notice: string) => void) {
   const ghost = shallowRef<{ rect: GridRect; valid: boolean }>()
+  // 最近一次按在把手上的指针手势是否移动到了拖动距离；组件库把手据此区分「点按添加」和拖动结束后浏览器补发的 click。
+  const dragged = shallowRef(false)
+  // 正在移动或缩放的已有卡片；指针越过拖动距离后记下，结束时清空。只用于让画布把这张卡变淡，落点仍由虚影表示。
+  const held = shallowRef<string>()
   let active: ActiveDrag | undefined
   let candidate: GridRect | undefined
   let moved = false
   let issue = ''
 
   function start(event: PointerEvent, source: DragSource) {
+    if (active) return
+    dragged.value = false
     const bounds = grid()?.getBoundingClientRect()
-    if (!bounds || active || event.button !== 0 || !event.isPrimary || event.pointerType === 'touch') return
+    if (!bounds || event.button !== 0 || !event.isPrimary || event.pointerType === 'touch') return
     const target = event.currentTarget as HTMLElement
     active = { ...source, id: event.pointerId, originX: event.clientX, originY: event.clientY,
       gridLeft: bounds.left, gridTop: bounds.top, target }
@@ -46,6 +52,7 @@ export function useLayoutDrag(grid: () => HTMLElement | undefined, viewport: () 
     const { clientX: x, clientY: y } = event
     if (!moved && Math.hypot(x - current.originX, y - current.originY) < 5) return
     moved = true
+    held.value = current.currentId
     const bounds = el.getBoundingClientRect(), clip = scroll.getBoundingClientRect(), css = getComputedStyle(el)
     const inside = x >= Math.max(bounds.left, clip.left) && x < Math.min(bounds.right, clip.right)
       && y >= Math.max(bounds.top, clip.top) && y < Math.min(bounds.bottom, clip.bottom)
@@ -56,7 +63,7 @@ export function useLayoutDrag(grid: () => HTMLElement | undefined, viewport: () 
       return
     }
     const gap = parseFloat(css.columnGap), stepX = (bounds.width + gap) / COLUMNS
-    const stepY = parseFloat(css.getPropertyValue('--station-row')) + parseFloat(css.rowGap)
+    const stepY = parseFloat(css.getPropertyValue('--row')) + parseFloat(css.rowGap)
     // 根据真正渲染的网格计算列距；滚动容器移动后仍保留拖动起点和手柄偏移。
     const dx = Math.round((x - current.originX + current.gridLeft - bounds.left) / stepX)
     const dy = Math.round((y - current.originY + current.gridTop - bounds.top) / stepY)
@@ -70,6 +77,8 @@ export function useLayoutDrag(grid: () => HTMLElement | undefined, viewport: () 
 
   function cancel() {
     if (active?.target.hasPointerCapture(active.id)) active.target.releasePointerCapture(active.id)
+    dragged.value = moved
+    held.value = undefined
     active = undefined
     candidate = undefined
     ghost.value = undefined
@@ -105,5 +114,5 @@ export function useLayoutDrag(grid: () => HTMLElement | undefined, viewport: () 
     window.removeEventListener('keydown', keyboard)
   })
 
-  return { start, cancel, ghost }
+  return { start, cancel, ghost, dragged: readonly(dragged), held: readonly(held) }
 }
