@@ -9,6 +9,7 @@
 1. 准备专用空库 `webstation`（MySQL 8.4 / InnoDB / `utf8mb4`）。给迁移账号该库的 DDL/DML 权限；给常驻账号该库所需的 `SELECT`、`INSERT`、`UPDATE`、`DELETE` 权限（就绪检查需要读取 `flyway_schema_history`）。不要使用 MySQL root 或授予其他库权限。
 2. 确保容器可通过私有网络访问 MySQL；容器里的 `127.0.0.1` 不是宿主机。可用既有 Docker 网络或部署者提供的私有地址，不要把 MySQL 端口映射到公网。按既有数据库配置启用和验证 TLS。
 3. 从仓库根目录将 `deploy/.env.example` 复制为 `deploy/.env`，设权限 `0600`，填写常驻账号配置。实际文件已从 Git 和 Docker 构建上下文排除。Compose 默认只将服务端口映射到宿主机 `127.0.0.1:8080` 并创建命名卷。希望直接在宿主机备份时，可先创建独立目录并设为 UID/GID `10001:10001` 私有可读写，再把其绝对路径填入 `WEBSTATION_DATA_SOURCE`。改挂载路径不会自动搬运原有数据。
+4. 不需要为时区做任何设置。应用把每个数据库连接的时区固定为 UTC，并同步设置 MySQL 会话时区；应用容器的时区、JVM 时区和 MySQL 服务器的时区可以各不相同，界面上的时间按访问设备的时区显示。连接串里不必带时区参数，带了也会被应用内的设置覆盖。
 
 ```bash
 cp deploy/.env.example deploy/.env
@@ -55,6 +56,7 @@ docker buildx build --load --platform linux/arm64 -t webstation:0.1.0-p12-arm64 
 - 将 [Nginx 示例](nginx.conf.example) 加到已有反代，替换域名、证书路径和私有上游地址；用 `nginx -t` 校验后重载。浏览器从 HTTPS 访问；HTTP 只做 HTTPS 重定向，数据库和应用回环端口都不对公网开放。生产 Cookie 保持 `Secure`、`HttpOnly`、`SameSite=Lax`。
 - 反代覆盖客户端转发头，应用默认不采信它们。默认按实际 TCP 对端限流，经过反代的请求可能共用一个 IP 配额。**不要**为了取得客户端 IP 随意信任 `X-Forwarded-For`；上线前选择受控代理链或在入口另设按实际连接地址的保护，复测不同客户端及共享出口网络的配额。示例未开放代理地址信任。
 - 不给 `/api/home`、`/api/assets/**`、`/api/public/assets/**` 或其他 API 配代理/CDN 共享缓存。只给带指纹的 `/assets/**` 长缓存；示例压缩 HTML/CSS/JS，不缓存可撤回的响应。反代请求体上限 `17m` 覆盖个人导入 16 MiB、背景批量请求 `8 × 2 MiB + 33 B`，应用仍独立校验授权与大小。
+- 未登记的页面地址由应用返回状态码 `404` 和前端页面，显示「页面不存在」。示例里的 `proxy_intercept_errors off` 要保留，否则反代可能用自己的错误页替换它；不要在反代上把 `/api/` 回退到 `index.html`，接口和缺失文件的错误保持 JSON。
 - 从回环地址探测 `/livez` 和 `/readyz` 并对持续失败告警。反代日志按固定路由类别记录状态、耗时与字节数，用来排查 `/api/home` 延迟、`5xx` 和注册/登录 `429`，不记录查询串、Cookie、请求体或账号；如果额外启用错误日志或追踪，限制访问权限和保留期。
 - 宿主机用 `docker compose ps`、`docker stats --no-stream`、`df -h` 和数据库监控看容器健康、内存、卷余量和 MySQL 连接。用 `JAVA_TOOL_OPTIONS` 按目标主机的混合负载结果调整堆；容器内存需另留本地内存、线程和文件缓存余量。至少对备份超期、磁盘逼近耗尽或持续就绪失败报警。当前不附带 Prometheus、Redis 或常驻备份代理。
 

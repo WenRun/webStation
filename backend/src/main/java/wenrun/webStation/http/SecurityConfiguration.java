@@ -16,6 +16,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.context.NullSecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.session.web.http.CookieSerializer;
 import org.springframework.session.web.http.DefaultCookieSerializer;
 import tools.jackson.databind.json.JsonMapper;
@@ -23,7 +24,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class SecurityConfiguration {
-    // 只向访客开放列出的只读入口，新加接口不默认对外暴露。
+    // 只向访客开放列出的只读入口，新加接口不默认对外暴露。页面地址的兜底规则见 SpaController#isPageAddress。
     private static final String[] PUBLIC_READ_ROUTES = {
             "/", "/help", "/privacy", "/login", "/register", "/workspace", "/workspace/account", "/workspace/cards", "/workspace/layout", "/workspace/appearance", "/workspace/backup", "/workspace/admin", "/workspace/admin/plugins", "/favicon.svg", "/assets/**",
             "/api/home", "/api/site/public", "/api/auth/csrf", "/api/public/assets/**", "/livez", "/readyz"
@@ -54,6 +55,8 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/logout", "/api/auth/register").permitAll()
                         .requestMatchers("/api/admin", "/api/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/me", "/api/me/**", "/api/assets", "/api/assets/**").authenticated()
+                        // 未登记的页面地址返回前端壳（状态码 404），由前端显示「页面不存在」；只放行 GET/HEAD 且不像文件的地址。
+                        .requestMatchers((RequestMatcher) SpaController::isPageAddress).permitAll()
                         .anyRequest().denyAll())
                 .exceptionHandling(handlers -> handlers
                         .authenticationEntryPoint((request, response, error) -> {

@@ -3,10 +3,12 @@ package wenrun.webStation;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.zaxxer.hikari.HikariDataSource;
 import wenrun.webStation.account.AccountCredentials;
 import wenrun.webStation.account.AccountSessionMapper;
 import wenrun.webStation.account.UserMapper;
 import wenrun.webStation.account.UserRow;
+import wenrun.webStation.admin.AdminMapper;
 import wenrun.webStation.bootstrap.DatabaseMigration;
 import wenrun.webStation.bootstrap.FirstAdminInitializer;
 import wenrun.webStation.card.CardService;
@@ -26,13 +28,16 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Timestamp;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TimeZone;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -73,6 +78,7 @@ class WebStationMysqlIT {
     @Autowired DataSource dataSource;
     @Autowired UserMapper users;
     @Autowired WorkspaceMapper workspaces;
+    @Autowired AdminMapper adminMapper;
     @Autowired FirstAdminInitializer firstAdmin;
     @Autowired PlatformTransactionManager transactions;
     @Autowired JdbcIndexedSessionRepository sessions;
@@ -302,10 +308,68 @@ class WebStationMysqlIT {
         assertThat(missing.body()).contains(missing.headers().firstValue("x-request-id").orElseThrow());
         assertThat(get("/api/me/profile").statusCode()).isEqualTo(401);
         assertThat(get("/api/admin/users").statusCode()).isEqualTo(401);
-        assertThat(get("/setup").statusCode()).isEqualTo(404);
+        // 未登记的页面地址：状态码仍是 404，但返回前端壳，由前端路由显示「页面不存在」。
+        for (String path : new String[] {"/setup", "/workspace/not-a-page", "/a/b/c/", "/v1/settings"}) {
+            var page = get(path);
+            assertThat(page.statusCode()).isEqualTo(404);
+            assertThat(page.headers().firstValue("content-type").orElseThrow()).startsWith("text/html");
+            assertThat(page.headers().firstValue("cache-control").orElseThrow()).contains("no-cache");
+            assertThat(page.headers().firstValue("content-security-policy")).isPresent();
+            assertThat(page.body()).contains("<div id=\"app\"").doesNotContain("NOT_FOUND", "requestId");
+        }
+        var head = HttpRequest.newBuilder(uri("/setup")).method("HEAD", HttpRequest.BodyPublishers.noBody())
+                .timeout(Duration.ofSeconds(5)).build();
+        var headResponse = client.send(head, HttpResponse.BodyHandlers.ofString());
+        assertThat(headResponse.statusCode()).isEqualTo(404);
+        assertThat(headResponse.body()).isEmpty();
+        // 登录用户访问未知页面同样得到前端壳，不再是 403。
+        String password = "a disposable test password";
+        createMember("PageShellMember", "ACTIVE", password);
+        var signedIn = api("GET", "/setup", loggedInCookie("PageShellMember", password), null, null);
+        assertThat(signedIn.statusCode()).isEqualTo(404);
+        assertThat(signedIn.headers().firstValue("content-type").orElseThrow()).startsWith("text/html");
+        // 像文件的地址按缺失资源处理，仍走统一的 JSON 错误；写请求仍先过 CSRF。
+        for (String path : new String[] {"/docs/missing.js", "/robots.txt", "/assets/missing.js"}) {
+            var missingFile = get(path);
+            assertThat(missingFile.statusCode()).isEqualTo(404);
+            assertThat(missingFile.headers().firstValue("content-type").orElseThrow()).startsWith("application/json");
+            assertThat(missingFile.body()).contains("NOT_FOUND").doesNotContain("<div id=\"app\"");
+        }
+        var posted = api("POST", "/setup", null, null, null);
+        assertThat(posted.statusCode()).isEqualTo(403);
+        assertThat(posted.headers().firstValue("content-type").orElseThrow()).startsWith("application/json");
         var post = HttpRequest.newBuilder(uri("/api/auth/register"))
                 .POST(HttpRequest.BodyPublishers.noBody()).timeout(Duration.ofSeconds(5)).build();
         assertThat(client.send(post, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+    }
+
+    @Test
+    void keepsTimestampsInUtcRegardlessOfJvmTimeZone() throws Exception {
+        // 驱动在建立连接时决定换算时区：先把 JVM 换成东八区并清空连接池，让新连接在非 UTC 的 JVM 时区下建立。
+        // 时间列全部由 MySQL 的 CURRENT_TIMESTAMP 写入，Java 只读取；这里读取的路径与站点管理接口相同。
+        var pool = (HikariDataSource) dataSource;
+        assertThat(pool.getDataSourceProperties()).containsEntry("connectionTimeZone", "UTC")
+                .containsEntry("forceConnectionTimeZoneToSession", "true");
+        TimeZone previous = TimeZone.getDefault();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Asia/Shanghai"));
+            pool.getHikariPoolMXBean().softEvictConnections();
+            var jdbc = new JdbcTemplate(dataSource);
+            // 会话时区由驱动设为 UTC 偏移量，不依赖数据库服务器的默认时区和时区表。
+            assertThat(jdbc.queryForObject("SELECT @@session.time_zone", String.class)).isEqualTo("+00:00");
+
+            var member = createMember("TimeZoneProbe", "ACTIVE", "a disposable test password");
+            Instant createdAt = adminMapper.users("timezoneprobe", 5, 0).getFirst().createdAt();
+            assertThat(Duration.between(createdAt, Instant.now()).abs()).isLessThan(Duration.ofMinutes(5));
+            assertThat(jdbc.queryForObject("SELECT created_at FROM users WHERE id = ?", Timestamp.class, member.id())
+                    .toInstant()).isEqualTo(createdAt);
+            // 库里存的确实是正确的时刻：由 SQL 的 CURRENT_TIMESTAMP 写入的值与 UTC 时间一致。
+            assertThat(jdbc.queryForObject("SELECT ABS(TIMESTAMPDIFF(SECOND, created_at, UTC_TIMESTAMP(6))) FROM users WHERE id = ?",
+                    Long.class, member.id())).isLessThan(300L);
+        } finally {
+            TimeZone.setDefault(previous);
+            pool.getHikariPoolMXBean().softEvictConnections();
+        }
     }
 
     @Test

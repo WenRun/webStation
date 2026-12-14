@@ -19,6 +19,12 @@ spring:
       data-source-properties:
         connectTimeout: 3000
         socketTimeout: 5000
+        # 时间列是 TIMESTAMP，全部由 MySQL 的 CURRENT_TIMESTAMP 写入，Java 只读取。驱动默认按 JVM 时区解释读出的时间戳，
+        # JVM 与 MySQL 会话时区不一致时，读出的时刻会整体偏移（例如差 8 小时）。
+        # 这里把连接时区固定为 UTC 并同步设置 MySQL 会话时区，读取和 SQL 内的时间函数都与运行环境的时区无关；
+        # 连接池传入的属性优先于连接串里的同名参数，部署者不必在连接串里设置时区。
+        connectionTimeZone: UTC
+        forceConnectionTimeZoneToSession: true
   # 建表只走 migrate 命令；常驻账号及 Spring Session 不负责变更表结构。
   flyway:
     enabled: false
