@@ -609,7 +609,7 @@ function closePreview() {
               <p class="small-note">位置从 1 起算。可用这些数值代替拖拽。</p>
               <template v-if="base.canPublish">
                 <p class="small-note">已保存状态：{{ savedPublication }}</p>
-                <CardPublication :model-value="selected.isPublic" :disabled="boardBlocked" draft @update:model-value="setDraftPublication" />
+                <CardPublication :model-value="selected.isPublic" :disabled="boardBlocked" :type="selected.type" draft @update:model-value="setDraftPublication" />
               </template>
               <button class="button danger compact block" type="button" :disabled="boardBlocked" @click="removeFromLayout">移出布局</button>
             </template>
@@ -647,7 +647,7 @@ function closePreview() {
     <component :is="editor" :definition="form.definition" :initial="form.initial" :preview="cardView(form.definition.type)"
       form-id="layout-card-form" :disabled="locked" :stale="false" @save="applyDetails">
       <template v-if="base?.canPublish" #platform-options>
-        <CardPublication v-model="formPublic" :disabled="locked" draft />
+        <CardPublication v-model="formPublic" :disabled="locked" :type="form.definition.type" draft />
       </template>
     </component>
     <p v-if="formProblem" class="form-error" role="alert">{{ formProblem }}</p>

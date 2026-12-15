@@ -92,6 +92,6 @@ docs/      需求、技术方案和独立 HTML 原型
 
 ## 查看交互原型
 
-从仓库根目录启动独立静态服务，例如 `python3 -m http.server 8090 --bind 127.0.0.1 --directory docs/prototypes`，打开 `http://127.0.0.1:8090/index.html`。正式应用的配色、外壳、页面布局和交互方式以这套可点击原型为准；哪些文件是现行原型、哪些已作废见 [原型说明](docs/prototypes/README.md)。原型中的时钟、便签、天气等属于后续阶段，原型截图不表示正式应用已实现这些功能。
+从仓库根目录启动独立静态服务，例如 `python3 -m http.server 8090 --bind 127.0.0.1 --directory docs/prototypes`，打开 `http://127.0.0.1:8090/index.html`。正式应用的配色、外壳、页面布局和交互方式以这套可点击原型为准；哪些文件是现行原型、哪些已作废见 [原型说明](docs/prototypes/README.md)。原型中的便签、天气等属于后续阶段，原型截图不表示正式应用已实现这些功能；时钟已由正式版提供（六种样式，视觉基线见 [docs/plugin/clock-widget-studio.html](docs/plugin/clock-widget-studio.html)），原型里的绿色时钟卡片只代表早期设计。
 
 产品需求变更须同时更新需求文档、技术方案及受影响说明，详见 [仓库协作说明](AGENTS.md)。布局与组件交互参考 [FlatNas](https://github.com/WenRun/FlatNas)，不复刻其全部功能。

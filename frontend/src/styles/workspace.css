@@ -179,6 +179,23 @@
 .card-style-options label:has(input:disabled) .card-swatch { cursor: default; }
 .card-swatch.swatch-soft { background: #e9f4eb; }
 .card-swatch.swatch-dark { background: #214739; color: #eefaf2; }
+/* 时钟六款的色卡缩比自设计稿迷你预览；swatch-format 是时间格式的中性选项。 */
+.card-swatch.swatch-analog { background: radial-gradient(circle at 32% 20%, #515c7e, #202942 75%); border-color: #3c4560; color: #e8ecfa; }
+.card-swatch.swatch-digital { background: linear-gradient(135deg, #eeeaff, #dfe4ff); border-color: #dbd7f2; color: #55519b; }
+.card-swatch.swatch-world { background: linear-gradient(135deg, #eff5ff, #dce6fa); border-color: #d8e2f2; color: #4b5c7e; }
+.card-swatch.swatch-flip { background: linear-gradient(145deg, #3d4561, #171d31); border-color: #2c3350; color: #e7ebf7; }
+.card-swatch.swatch-calendar { background: linear-gradient(145deg, #fff5ed, #f8ded2); border-color: #f0dccf; color: #a2604c; }
+.card-swatch.swatch-aurora { background: radial-gradient(circle at 80% 90%, #c184bf, transparent 45%), linear-gradient(135deg, #263e62, #6e69b3); border-color: #3f4d7e; color: #f2efff; }
+.card-swatch.swatch-format { background: #f2f7f3; }
+/* 世界时钟的城市多选；勾满上限后未选中的选项置灰。 */
+.clock-city-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.clock-city-option { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 7px 8px; border: 1px solid var(--line); border-radius: 7px; background: #fff; font-size: 12px; font-weight: 650; cursor: pointer; }
+.clock-city-option input { flex: 0 0 auto; width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
+.clock-city-option small { margin-left: auto; color: var(--muted); font-weight: 500; font-size: 10px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.clock-city-option:has(input:checked) { border-color: #358260; background: #f2f8f4; }
+.clock-city-option:has(input:disabled) { opacity: .55; cursor: default; }
+/* 时钟预览保持卡片自身的宽高比例，不用链接卡的固定 72px 高度。 */
+.card-preview .tile.clock { height: auto; min-height: 128px; }
 .card-style-options input:checked + .card-swatch { outline: 2px solid #358260; outline-offset: -2px; }
 .card-style-options input:focus-visible + .card-swatch { outline: 2px solid var(--focus); outline-offset: 2px; }
 .card-preview { display: grid; gap: 6px; }

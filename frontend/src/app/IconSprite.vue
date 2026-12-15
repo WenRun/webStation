@@ -16,5 +16,6 @@
     <symbol id="icon-monitor" viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="12" rx="2" /><path d="M12 16v4m-4 .5h8" /></symbol>
     <symbol id="icon-more" viewBox="0 0 24 24"><path d="M5 12h.1m6.9 0h.1m6.9 0h.1" stroke-width="2.8" /></symbol>
     <symbol id="icon-shield" viewBox="0 0 24 24"><path d="M12 3.5 20 7v4.5c0 4.2-3 7.5-8 9-5-1.5-8-4.8-8-9V7z" /><path d="m8.7 12 2.1 2.1 4.5-4.7" /></symbol>
+    <symbol id="icon-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.4" /><path d="M12 7.2v4.8l3.2 1.9" /></symbol>
   </svg>
 </template>

@@ -403,7 +403,7 @@ function confirmDelete() {
       <component :is="activeEditor" :definition="editor.definition" :initial="editor.initial" :preview="preview" form-id="card-form"
         :disabled="blocked" :stale="needsRefresh" @save="submitCard">
         <template v-if="shown.list.canPublish" #platform-options>
-          <CardPublication v-model="publishChoice" :disabled="blocked || needsRefresh" />
+          <CardPublication v-model="publishChoice" :disabled="blocked || needsRefresh" :type="editor.definition.type" />
         </template>
       </component>
       <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>

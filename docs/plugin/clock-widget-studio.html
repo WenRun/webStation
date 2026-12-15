@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="theme-color" content="#f4f3ef" />
+<title>时光组件 · 网页时钟设计器</title>
+<style>
+  :root{
+    --ink:#24263a;
+    --muted:#85899b;
+    --line:#e9e8e5;
+    --paper:#f4f3ef;
+    --purple:#766bd5;
+    --shadow:0 18px 48px rgba(39,42,67,.065),0 2px 8px rgba(39,42,67,.025);
+    --radius:24px;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;
+    color:var(--ink);
+    background:
+      radial-gradient(ellipse at 80% 0%,rgba(222,218,247,.48),transparent 34%),
+      radial-gradient(ellipse at 0% 40%,rgba(235,228,215,.55),transparent 30%),
+      var(--paper);
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  button{font:inherit}
+  button:focus-visible,.library-item:focus-visible{outline:3px solid rgba(118,107,213,.28);outline-offset:3px}
+  .app{max-width:1580px;margin:0 auto;padding:28px 34px 44px}
+  .topbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:43px;gap:20px}
+  .brand{display:flex;align-items:center;gap:13px;min-width:0}
+  .brand-mark{
+    width:44px;height:44px;border-radius:15px;display:grid;place-items:center;color:#fff;flex:none;
+    background:linear-gradient(145deg,#8a80e5 0%,#655bbd 58%,#4d4c86 100%);
+    box-shadow:0 9px 20px rgba(104,94,190,.24),inset 0 1px 0 rgba(255,255,255,.3);
+  }
+  .brand-mark svg{width:23px;height:23px}
+  .brand-name{font-size:16px;letter-spacing:.04em;font-weight:850}
+  .brand-sub{font-size:11px;color:#999bab;margin-top:3px;letter-spacing:.03em}
+  .top-actions{display:flex;align-items:center;gap:9px}
+  .btn{
+    border:0;border-radius:13px;padding:11px 16px;font-size:12px;font-weight:750;cursor:pointer;
+    transition:transform .2s,box-shadow .2s,background .2s;display:inline-flex;align-items:center;gap:8px;
+  }
+  .btn:hover{transform:translateY(-2px)}
+  .btn-quiet{background:rgba(255,255,255,.76);color:#696d80;border:1px solid #e8e7e5;box-shadow:0 2px 6px rgba(35,37,58,.025)}
+  .btn-quiet:hover{background:#fff;box-shadow:0 8px 18px rgba(35,37,58,.07)}
+  .btn-primary{background:linear-gradient(135deg,#34364f,#24263b);color:#fff;box-shadow:0 8px 18px rgba(36,38,59,.16)}
+  .btn-primary:hover{box-shadow:0 12px 23px rgba(36,38,59,.22)}
+  .btn svg{width:15px;height:15px}
+  .intro{margin-bottom:29px;padding-left:2px}
+  .eyebrow{display:flex;align-items:center;gap:9px;color:#7770c6;font-size:11px;font-weight:800;margin-bottom:12px;letter-spacing:.08em}
+  .eyebrow:before{content:"";width:21px;height:2px;border-radius:9px;background:#aaa3e8}
+  h1{font-size:clamp(29px,3.15vw,42px);letter-spacing:-.055em;margin:0 0 10px;font-weight:820;line-height:1.14}
+  .intro p{margin:0;color:#85889a;font-size:13px;line-height:1.8;max-width:680px}
+  .workspace{display:grid;grid-template-columns:310px minmax(0,1fr);gap:23px;align-items:start}
+  .panel{background:rgba(255,255,255,.86);border:1px solid rgba(231,230,227,.92);border-radius:25px;box-shadow:var(--shadow);backdrop-filter:blur(20px)}
+  .library{padding:22px 18px 18px;position:sticky;top:20px}
+  .panel-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:7px}
+  .panel-heading h2{font-size:15px;margin:0;font-weight:820;letter-spacing:-.025em}
+  .count{font-size:10px;color:#8179cf;background:#f1efff;border:1px solid #e9e6ff;padding:5px 9px;border-radius:8px;font-weight:800}
+  .panel-desc{font-size:11px;color:#999bab;line-height:1.65;margin:0 0 17px}
+  .library-list{display:grid;gap:9px}
+  .library-item{
+    display:flex;align-items:center;gap:11px;padding:9px 10px;min-height:70px;
+    border:1px solid #efeeec;border-radius:16px;cursor:grab;transition:.22s;background:rgba(255,255,255,.85);user-select:none;
+  }
+  .library-item:hover{border-color:#dcd8f6;background:#fcfbff;transform:translateY(-2px);box-shadow:0 9px 20px rgba(90,82,160,.075)}
+  .library-item:active{cursor:grabbing}
+  .mini-preview{width:59px;height:50px;border-radius:12px;flex:none;display:grid;place-items:center;overflow:hidden;position:relative;box-shadow:inset 0 1px 0 rgba(255,255,255,.48)}
+  .mini-preview.analog{background:radial-gradient(circle at 32% 20%,#515c7e,#202942 75%)}
+  .mini-preview.digital{background:linear-gradient(135deg,#eeeaff,#dfe4ff)}
+  .mini-preview.world{background:linear-gradient(135deg,#eff5ff,#dce6fa)}
+  .mini-preview.flip{background:linear-gradient(145deg,#3d4561,#171d31)}
+  .mini-preview.calendar{background:linear-gradient(145deg,#fff5ed,#f8ded2)}
+  .mini-preview.aurora{background:radial-gradient(circle at 80% 90%,#c184bf,transparent 45%),linear-gradient(135deg,#263e62,#6e69b3)}
+  .mini-dial{width:31px;height:31px;border:1.5px solid rgba(255,255,255,.88);border-radius:50%;position:relative;box-shadow:0 0 0 4px rgba(255,255,255,.05)}
+  .mini-dial:before,.mini-dial:after{content:"";position:absolute;width:1.5px;background:white;left:50%;bottom:50%;transform-origin:bottom;border-radius:2px}
+  .mini-dial:before{height:9px;transform:rotate(35deg)}.mini-dial:after{height:12px;transform:rotate(145deg)}
+  .mini-time{font-size:13px;font-weight:850;letter-spacing:-.06em;color:#625bb1;font-variant-numeric:tabular-nums}
+  .mini-flip{display:flex;gap:2px;color:white;font-size:11px;font-weight:850}.mini-flip span{background:#151b2e;padding:4px 3px;border-radius:4px;box-shadow:0 2px 4px #101524}
+  .mini-world{display:grid;gap:5px;width:74%}.mini-world i{height:4px;border-radius:5px;background:#a8b9e5;position:relative}.mini-world i:before{content:"";position:absolute;left:0;top:-1px;width:6px;height:6px;border-radius:50%;background:#788fc7}
+  .mini-date{font-size:21px;font-weight:850;color:#d17c60;line-height:1}.mini-date small{font-size:7px;display:block;text-align:center;letter-spacing:.1em;margin-top:3px}
+  .mini-aurora{font-size:12px;color:white;font-weight:750;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+  .item-copy{min-width:0;flex:1}
+  .item-title{font-size:12px;font-weight:800;margin-bottom:5px;color:#33364d}
+  .item-meta{font-size:10px;color:#a0a2af;white-space:nowrap}
+  .item-add{width:26px;height:26px;border-radius:9px;background:#f1efff;color:#7770ca;display:grid;place-items:center;font-size:19px;line-height:1;flex:none;transition:.2s}
+  .library-item:hover .item-add{background:#e8e4ff;color:#5e55b5;transform:rotate(90deg)}
+  .tip{margin-top:17px;padding:13px 13px 12px;background:linear-gradient(145deg,#f8f7ff,#f5f4fc);border:1px solid #eeecfa;border-radius:15px;color:#8c8aa9;font-size:10px;line-height:1.75}
+  .tip strong{display:flex;align-items:center;gap:6px;color:#7069bf;font-size:11px;margin-bottom:4px}
+  .tip strong:before{content:"✦";font-size:12px}
+  .stage{min-width:0}
+  .stage-toolbar{min-height:58px;display:flex;align-items:center;justify-content:space-between;margin:0 3px 12px;gap:12px}
+  .stage-label{display:flex;align-items:center;gap:11px}
+  .live-dot{width:8px;height:8px;border-radius:50%;background:#54bd91;box-shadow:0 0 0 4px #e6f5ec;flex:none}
+  .stage-label strong{font-size:14px;letter-spacing:-.02em}
+  .stage-sub{font-size:10px;color:#a0a2ae;margin-top:4px}
+  .stage-tools{display:flex;align-items:center;gap:8px}
+  .today-label{font-size:10px;color:#85889a;background:rgba(255,255,255,.7);border:1px solid #e9e8e6;border-radius:10px;padding:8px 11px;font-variant-numeric:tabular-nums}
+  .grid-note{font-size:10px;color:#9a9cab;background:rgba(255,255,255,.7);border:1px solid #e9e8e6;border-radius:10px;padding:8px 11px}
+  .canvas{
+    min-height:650px;padding:20px;border:1px solid rgba(221,220,219,.9);border-radius:25px;
+    background-color:rgba(255,255,255,.37);
+    background-image:radial-gradient(rgba(180,180,192,.52) .8px,transparent .8px);
+    background-size:19px 19px;box-shadow:inset 0 1px 0 rgba(255,255,255,.76);transition:.22s;
+  }
+  .canvas.drag-over{border-color:#9b93e3;background-color:#f5f3ff;box-shadow:inset 0 0 0 3px rgba(145,137,244,.09),0 12px 30px rgba(99,87,178,.08)}
+  .widget-grid{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));grid-auto-rows:91px;gap:14px;align-content:start;min-height:590px}
+  .clock-widget{
+    position:relative;grid-column:span 2;grid-row:span 2;min-width:0;min-height:0;border-radius:23px;overflow:hidden;
+    border:1px solid rgba(255,255,255,.42);box-shadow:0 13px 29px rgba(33,39,68,.12),inset 0 1px 0 rgba(255,255,255,.22);
+    cursor:grab;transition:box-shadow .22s,transform .22s;outline:0;isolation:isolate;
+  }
+  .clock-widget:hover{box-shadow:0 17px 35px rgba(33,39,68,.16),inset 0 1px 0 rgba(255,255,255,.28)}
+  .clock-widget:active{cursor:grabbing}
+  .clock-widget.dragging{opacity:.42;transform:scale(.985)}
+  .size-2x2{grid-column:span 2;grid-row:span 2}
+  .size-4x2{grid-column:span 4;grid-row:span 2}
+  .size-4x4{grid-column:span 4;grid-row:span 4}
+  .widget-actions{position:absolute;z-index:20;right:10px;top:10px;display:flex;gap:6px;opacity:0;transform:translateY(-4px);transition:.2s}
+  .clock-widget:hover .widget-actions,.clock-widget:focus-within .widget-actions{opacity:1;transform:none}
+  .widget-action{
+    min-width:29px;height:28px;padding:0 8px;border:1px solid rgba(255,255,255,.27);border-radius:9px;
+    background:rgba(24,27,44,.5);backdrop-filter:blur(12px);color:#fff;display:flex;align-items:center;justify-content:center;gap:5px;
+    cursor:pointer;font-size:10px;font-weight:750;line-height:1;box-shadow:0 3px 8px rgba(0,0,0,.08);
+  }
+  .widget-action:hover{background:rgba(24,27,44,.82)}
+  .widget-action.delete{font-size:17px;font-weight:400;width:28px;padding:0}
+  .widget-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:10px;font-weight:800;letter-spacing:.025em;position:relative;z-index:2}
+  .widget-head span:last-child{font-size:9px;font-weight:650;opacity:.68}
+
+  /* 经典指针：深海蓝灰、金属刻度与纤细秒针 */
+  .analog-widget{background:radial-gradient(circle at 82% 5%,#586382 0,#303954 34%,#1b2339 78%);color:#fff;padding:15px 16px 13px;display:flex;flex-direction:column}
+  .analog-widget:before{content:"";position:absolute;inset:0;background:linear-gradient(135deg,rgba(255,255,255,.1),transparent 38%);pointer-events:none;z-index:0}
+  .analog-widget:after{content:"";position:absolute;width:210px;height:210px;border:1px solid rgba(255,255,255,.075);border-radius:50%;right:-120px;top:-35px;box-shadow:0 0 0 18px rgba(255,255,255,.018),0 0 0 42px rgba(255,255,255,.012);pointer-events:none}
+  .analog-widget .widget-head{color:#dbe1f4}
+  .analog-bottom{display:flex;align-items:flex-end;justify-content:space-between;margin-top:auto;gap:8px;position:relative;z-index:2}
+  .analog-date{font-size:10px;line-height:1.5;color:#b8c1d9}.analog-date strong{display:block;color:#fff;font-size:12px;font-weight:700}
+  .analog-zone{font-size:9px;color:#9da9c8;white-space:nowrap}
+  .clock-face{
+    position:relative;width:clamp(88px,48%,116px);aspect-ratio:1;border-radius:50%;margin:5px auto 1px;
+    background:radial-gradient(circle at 34% 25%,#56617f,#29334f 66%,#202941);border:1px solid rgba(255,255,255,.36);
+    box-shadow:inset 0 0 0 5px rgba(255,255,255,.045),inset 0 -8px 20px rgba(0,0,0,.16),0 8px 22px rgba(0,0,0,.19);flex:none;z-index:1;
+  }
+  .clock-face:before{content:"";position:absolute;inset:8%;border-radius:50%;background:repeating-conic-gradient(from 0deg,rgba(255,255,255,.8) 0deg 1deg,transparent 1deg 6deg);mask:radial-gradient(circle,transparent 0 86%,#000 87% 100%);opacity:.52}
+  .clock-face:after{content:"";position:absolute;inset:15%;border-radius:50%;border:1px solid rgba(255,255,255,.075)}
+  .dial-number{position:absolute;color:#e4e8f5;font-size:8px;font-weight:700;z-index:1;transform:translate(-50%,-50%);opacity:.85}
+  .dial-number.n12{left:50%;top:18%}.dial-number.n3{left:81%;top:50%}.dial-number.n6{left:50%;top:82%}.dial-number.n9{left:19%;top:50%}
+  .hand{position:absolute;left:50%;bottom:50%;width:2px;border-radius:5px;transform-origin:bottom center;z-index:3}
+  .hand.hour{height:25%;background:linear-gradient(#fff,#d7dced);width:4px;margin-left:-2px;box-shadow:0 0 5px rgba(255,255,255,.2)}
+  .hand.minute{height:34%;background:#e9edf8;width:2px;margin-left:-1px}
+  .hand.second{height:37%;background:#ff8c83;width:1.5px;margin-left:-.75px;box-shadow:0 0 5px rgba(255,140,131,.55)}
+  .clock-pin{position:absolute;width:8px;height:8px;background:#ff9188;border:2px solid #f5f6ff;border-radius:50%;left:50%;top:50%;transform:translate(-50%,-50%);z-index:4;box-shadow:0 1px 4px rgba(0,0,0,.2)}
+  .size-4x2.analog-widget{display:grid;grid-template-columns:1fr 1.05fr;grid-template-rows:auto 1fr;column-gap:12px;padding:17px 19px}
+  .size-4x2.analog-widget .widget-head{grid-column:1/-1}
+  .size-4x2.analog-widget .clock-face{grid-column:1;grid-row:2;width:clamp(100px,39%,145px);align-self:center;margin:0 auto}
+  .size-4x2.analog-widget .analog-bottom{grid-column:2;grid-row:2;align-self:center;display:block;margin:0}
+  .size-4x2.analog-widget .analog-zone{display:inline-block;margin-top:9px}
+  .size-4x4.analog-widget .clock-face{width:min(62%,205px);margin:26px auto 12px}
+  .size-4x4.analog-widget{padding:21px 23px}
+  .size-4x4.analog-widget .analog-bottom{padding-top:10px}
+
+  /* 轻盈数字：高对比字阶、柔和紫雾和清爽信息侧栏 */
+  .digital-widget{background:linear-gradient(125deg,#f7f5ff 0%,#eeedff 48%,#e7edff 100%);color:#292b49;padding:18px 21px;display:flex;flex-direction:column;isolation:isolate}
+  .digital-widget:before{content:"";position:absolute;width:260px;height:260px;border-radius:50%;right:-95px;bottom:-185px;background:rgba(255,255,255,.58);filter:blur(1px);z-index:-1}
+  .digital-widget:after{content:"";position:absolute;width:170px;height:170px;border-radius:50%;right:8%;top:-130px;border:1px solid rgba(111,105,194,.1);box-shadow:0 0 0 18px rgba(111,105,194,.025),0 0 0 36px rgba(111,105,194,.018);z-index:-1}
+  .digital-widget .widget-head{color:#7772a8}
+  .digital-content{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:1;position:relative;z-index:1}
+  .digital-time{font-size:clamp(42px,5.1vw,68px);line-height:1;font-weight:760;letter-spacing:-.085em;font-variant-numeric:tabular-nums;white-space:nowrap;color:#292b49}
+  .digital-time .colon{display:inline-block;opacity:.7;animation:colonPulse 1.8s ease-in-out infinite}
+  @keyframes colonPulse{50%{opacity:.28}}
+  .digital-right{display:flex;flex-direction:column;align-items:flex-end;gap:5px;min-width:92px}
+  .digital-seconds{font-size:10px;font-weight:800;color:#7771b8;background:rgba(255,255,255,.64);border:1px solid rgba(128,120,201,.1);border-radius:9px;padding:5px 8px;font-variant-numeric:tabular-nums}
+  .digital-date{font-size:11px;color:#777991;white-space:nowrap}
+  .digital-greeting{font-size:10px;color:#aaa9c1}
+  .size-2x2.digital-widget{padding:14px 15px}
+  .size-2x2.digital-widget .digital-content{align-items:flex-start;justify-content:center;flex-direction:column;gap:10px}
+  .size-2x2.digital-widget .digital-time{font-size:clamp(34px,4vw,46px)}
+  .size-2x2.digital-widget .digital-right{flex-direction:row;align-items:center;gap:7px;min-width:0;flex-wrap:wrap}
+  .size-2x2.digital-widget .digital-greeting{display:none}
+  .size-4x4.digital-widget .digital-content{flex-direction:column;align-items:flex-start;justify-content:center;gap:20px}
+  .size-4x4.digital-widget .digital-time{font-size:clamp(70px,8vw,104px)}
+  .size-4x4.digital-widget .digital-right{align-items:flex-start;flex-direction:row;flex-wrap:wrap;gap:10px}
+  .size-4x4.digital-widget .digital-greeting{display:block;font-size:12px}
+
+  /* 世界时钟：分栏信息卡，城市、当地时间和日期一目了然 */
+  .world-widget{background:linear-gradient(145deg,#f7faff,#edf3ff 68%,#e6edfc);color:#34415f;padding:17px 19px;display:flex;flex-direction:column}
+  .world-widget:before{content:"";position:absolute;inset:0;background:radial-gradient(circle at 100% 0%,rgba(255,255,255,.95),transparent 36%);pointer-events:none}
+  .world-widget .widget-head{color:#7d8bab}
+  .world-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;flex:1;position:relative;z-index:1;align-items:center;margin-top:9px}
+  .world-city{min-width:0;padding:2px 12px 2px 0;display:grid;grid-template-columns:1fr;gap:4px;position:relative}
+  .world-city+.world-city{padding-left:15px;border-left:1px solid rgba(123,145,188,.19)}
+  .city-name{font-size:11px;color:#4b5c7e;font-weight:800}
+  .city-zone{font-size:9px;color:#9aa8c4}
+  .city-time{font-size:clamp(19px,2.2vw,28px);font-weight:750;letter-spacing:-.065em;line-height:1.05;color:#34435f;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .city-day{font-size:9px;color:#8d9ab3;white-space:nowrap}
+  .size-2x2.world-widget{padding:14px 15px}
+  .size-2x2.world-widget .world-list{grid-template-columns:1fr;gap:8px;margin-top:7px}
+  .size-2x2.world-widget .world-city{display:grid;grid-template-columns:1fr auto;grid-template-rows:auto auto;gap:2px 6px;padding:0;border:0;align-items:center}
+  .size-2x2.world-widget .world-city:nth-child(n+3){display:none}
+  .size-2x2.world-widget .city-zone{display:none}
+  .size-2x2.world-widget .city-name{grid-column:1;grid-row:1;font-size:10px}
+  .size-2x2.world-widget .city-time{grid-column:2;grid-row:1/3;font-size:20px}
+  .size-2x2.world-widget .city-day{grid-column:1;grid-row:2;font-size:8px}
+  .size-4x4.world-widget{padding:22px 24px}
+  .size-4x4.world-widget .world-list{grid-template-columns:1fr;gap:0;margin-top:13px}
+  .size-4x4.world-widget .world-city{display:grid;grid-template-columns:1fr auto;grid-template-rows:auto auto;align-items:center;gap:4px 10px;padding:13px 0}
+  .size-4x4.world-widget .world-city+.world-city{border-left:0;border-top:1px solid rgba(123,145,188,.19);padding-left:0}
+  .size-4x4.world-widget .city-zone{display:block;grid-column:1;grid-row:2}
+  .size-4x4.world-widget .city-time{grid-column:2;grid-row:1/3;font-size:37px}
+  .size-4x4.world-widget .city-day{display:none}
+
+  /* 翻页数字：深色机械翻牌与细微分割线 */
+  .flip-widget{padding:16px 17px;background:linear-gradient(145deg,#39425f,#252e49 58%,#1b2238);color:#fff;display:flex;flex-direction:column}
+  .flip-widget:before{content:"";position:absolute;inset:0;background:linear-gradient(130deg,rgba(255,255,255,.09),transparent 42%);pointer-events:none}
+  .flip-widget .widget-head{color:#d9def1}
+  .flip-body{flex:1;display:flex;align-items:center;justify-content:center;gap:5px;position:relative;z-index:1}
+  .flip-digit{
+    font-size:clamp(30px,3.65vw,45px);font-weight:780;letter-spacing:-.07em;
+    background:linear-gradient(180deg,#28314d 0 49.2%,#161e34 49.5% 100%);
+    border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:10px 8px;min-width:43px;text-align:center;
+    box-shadow:0 8px 16px rgba(0,0,0,.25),inset 0 1px 0 rgba(255,255,255,.08);font-variant-numeric:tabular-nums;position:relative;
+  }
+  .flip-digit:after{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:rgba(5,10,24,.5);box-shadow:0 1px 0 rgba(255,255,255,.055)}
+  .flip-colon{font-size:27px;color:#9da8c8;margin:0 1px 5px}
+  .flip-foot{display:flex;justify-content:space-between;color:#a7b1d0;font-size:9px;letter-spacing:.02em;position:relative;z-index:1}
+  .size-4x2.flip-widget{padding:18px 20px}
+  .size-4x2.flip-widget .flip-digit{font-size:57px;min-width:74px;padding:12px 13px}
+  .size-4x4.flip-widget{padding:23px 25px}
+  .size-4x4.flip-widget .flip-body{gap:13px}
+  .size-4x4.flip-widget .flip-digit{font-size:clamp(78px,9vw,112px);min-width:130px;padding:21px 20px;border-radius:16px}
+  .size-4x4.flip-widget .flip-colon{font-size:58px}
+  .size-4x4.flip-widget .flip-foot{font-size:12px}
+
+  /* 日历时钟：暖纸感底色、日期主视觉与时间陪衬 */
+  .calendar-widget{padding:16px 17px;background:linear-gradient(145deg,#fff9f4 0%,#ffefe7 62%,#fbe4dc 100%);color:#795447;display:flex;flex-direction:column}
+  .calendar-widget:before{content:"";position:absolute;width:150px;height:150px;border-radius:50%;right:-72px;top:33px;background:rgba(255,255,255,.36);filter:blur(1px)}
+  .calendar-widget .widget-head{color:#b7806d}
+  .calendar-main{display:flex;align-items:center;justify-content:space-between;flex:1;gap:8px;position:relative;z-index:1}
+  .calendar-number{font-size:clamp(49px,5.1vw,67px);font-weight:820;letter-spacing:-.09em;line-height:.96;color:#d67e61;font-variant-numeric:tabular-nums}
+  .calendar-detail{text-align:right}
+  .calendar-month{font-size:12px;font-weight:800;color:#a86e58}
+  .calendar-week{font-size:10px;color:#ba8b7b;margin-top:5px}
+  .calendar-time{font-size:11px;color:#9d766c;font-variant-numeric:tabular-nums;margin-top:6px}
+  .calendar-bottom{font-size:9px;color:#c09686;letter-spacing:.015em;position:relative;z-index:1}
+  .size-4x2.calendar-widget{padding:18px 21px}
+  .size-4x2.calendar-widget .calendar-main{justify-content:flex-start;gap:25px}
+  .size-4x2.calendar-widget .calendar-number{font-size:76px}
+  .size-4x2.calendar-widget .calendar-detail{text-align:left}
+  .size-4x4.calendar-widget{padding:23px 25px}
+  .size-4x4.calendar-widget .calendar-main{justify-content:flex-start;gap:35px}
+  .size-4x4.calendar-widget .calendar-number{font-size:clamp(100px,12vw,150px)}
+  .size-4x4.calendar-widget .calendar-month{font-size:20px}
+  .size-4x4.calendar-widget .calendar-week{font-size:14px}
+  .size-4x4.calendar-widget .calendar-time{font-size:18px}
+  .size-4x4.calendar-widget .calendar-bottom{font-size:11px}
+
+  /* 极光时刻：蓝紫渐层、柔光与抽象光环 */
+  .aurora-widget{
+    padding:18px 22px;background:
+      radial-gradient(ellipse at 80% 115%,rgba(244,157,192,.76),transparent 46%),
+      radial-gradient(ellipse at 12% -15%,rgba(121,187,210,.58),transparent 44%),
+      linear-gradient(118deg,#263e64 0%,#4d508b 59%,#70629c 100%);
+    color:#fff;display:flex;flex-direction:column;
+  }
+  .aurora-widget:before{content:"";position:absolute;inset:-30% -10%;background:linear-gradient(112deg,transparent 22%,rgba(255,255,255,.075) 43%,transparent 59%);transform:rotate(-8deg);pointer-events:none}
+  .aurora-widget:after{content:"";position:absolute;width:220px;height:220px;border:1px solid rgba(255,255,255,.1);border-radius:50%;right:-72px;bottom:-160px;box-shadow:0 0 0 18px rgba(255,255,255,.025),0 0 0 38px rgba(255,255,255,.02),0 0 0 62px rgba(255,255,255,.015)}
+  .aurora-widget .widget-head{color:rgba(255,255,255,.8)}
+  .aurora-content{display:flex;justify-content:space-between;align-items:center;gap:15px;flex:1;position:relative;z-index:1}
+  .aurora-time{font-size:clamp(43px,5.1vw,65px);font-weight:680;letter-spacing:-.085em;line-height:1;font-variant-numeric:tabular-nums;text-shadow:0 4px 18px rgba(16,22,56,.12)}
+  .aurora-date{font-size:11px;color:rgba(255,255,255,.76);margin-top:9px}
+  .aurora-orb{width:76px;height:76px;border-radius:50%;background:radial-gradient(circle at 34% 27%,#fff 0,#e6efff 9%,#b3b7ed 30%,#7776c4 61%,rgba(112,100,178,.12) 73%);box-shadow:0 0 36px rgba(201,204,255,.42),inset -10px -12px 18px rgba(26,31,75,.34);flex:none;margin-right:10px;position:relative}
+  .aurora-orb:after{content:"";position:absolute;inset:-18px;border:1px solid rgba(255,255,255,.13);border-radius:50%;transform:rotate(-25deg) scaleY(.38)}
+  .size-2x2.aurora-widget{padding:14px 15px}
+  .size-2x2.aurora-widget .aurora-content{align-items:flex-end}
+  .size-2x2.aurora-widget .aurora-time{font-size:clamp(33px,4vw,44px)}
+  .size-2x2.aurora-widget .aurora-orb{width:40px;height:40px;margin:0 3px 8px 0}
+  .size-4x4.aurora-widget{padding:23px 25px}
+  .size-4x4.aurora-widget .aurora-content{align-items:center}
+  .size-4x4.aurora-widget .aurora-time{font-size:clamp(74px,8vw,104px)}
+  .size-4x4.aurora-widget .aurora-date{font-size:14px;margin-top:13px}
+  .size-4x4.aurora-widget .aurora-orb{width:130px;height:130px;margin-right:25px}
+
+  .empty-state{grid-column:1/-1;grid-row:1/-1;min-height:560px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#a0a3b4;pointer-events:none}
+  .empty-icon{width:72px;height:72px;border-radius:24px;background:linear-gradient(145deg,#f0eeff,#e8e7fb);color:#8178d4;display:grid;place-items:center;margin-bottom:17px;box-shadow:inset 0 1px 0 #fff,0 8px 18px rgba(103,96,177,.08)}
+  .empty-icon svg{width:30px;height:30px}
+  .empty-state strong{font-size:14px;color:#6f7285;margin-bottom:7px}
+  .empty-state span{font-size:11px;line-height:1.8;color:#a1a3b0}
+  .footer-note{display:flex;align-items:center;justify-content:space-between;color:#9b9eaa;font-size:10px;margin:14px 3px 0;gap:12px}
+  .keycap{display:inline-block;padding:3px 6px;border:1px solid #e5e4e7;border-radius:5px;background:rgba(255,255,255,.83);color:#888b9b;font-size:9px;margin:0 2px}
+  .standalone-shell{max-width:1220px;margin:0 auto;padding:32px 24px 48px}
+  .standalone-head{display:flex;justify-content:space-between;align-items:center;margin:0 2px 18px;color:#626579;font-size:12px}
+  .standalone-head strong{font-size:15px;color:#292c42}
+  .standalone-shell .canvas{min-height:260px}
+  .standalone-shell .widget-grid{min-height:220px}
+  .export-mode{background:var(--paper)}
+
+  @media(max-width:1120px){
+    .app{padding:25px 22px 38px}
+    .workspace{grid-template-columns:270px minmax(0,1fr);gap:17px}
+    .widget-grid{grid-auto-rows:84px;gap:11px}
+    .canvas{padding:15px}
+  }
+  @media(max-width:850px){
+    .workspace{grid-template-columns:1fr}
+    .library{position:static}
+    .library-list{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .tip{display:none}
+    .widget-grid{grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:88px}
+    .size-4x2,.size-4x4{grid-column:span 4}
+    .stage-toolbar{margin-top:12px}
+    .canvas{min-height:500px}
+  }
+  @media(max-width:560px){
+    .app{padding:17px 12px 27px}
+    .topbar{margin-bottom:28px;gap:10px}
+    .brand-mark{width:39px;height:39px;border-radius:13px}
+    .brand-name{font-size:14px}
+    .brand-sub{font-size:10px}
+    .top-actions{gap:6px}
+    .top-actions .btn{padding:10px 11px;font-size:11px}
+    .top-actions .btn-quiet{display:none}
+    h1{font-size:29px}
+    .intro{margin-bottom:22px}
+    .intro p{font-size:12px}
+    .library{padding:16px 12px}
+    .library-list{gap:7px}
+    .library-item{padding:7px;gap:7px;min-height:63px}
+    .mini-preview{width:43px;height:40px;border-radius:10px}
+    .item-title{font-size:11px}
+    .item-meta{font-size:9px}
+    .item-add{width:23px;height:23px}
+    .widget-grid{grid-auto-rows:82px;gap:9px}
+    .canvas{min-height:480px;padding:9px;border-radius:19px}
+    .clock-widget{border-radius:18px}
+    .analog-widget,.flip-widget,.calendar-widget,.digital-widget,.world-widget,.aurora-widget{padding:13px}
+    .clock-face{width:clamp(80px,45%,105px)}
+    .digital-time{font-size:clamp(30px,8.5vw,44px)}
+    .digital-right{min-width:0}
+    .digital-seconds{font-size:9px;padding:4px 6px}
+    .digital-date{font-size:9px}
+    .world-list{gap:6px}
+    .city-time{font-size:clamp(16px,4.8vw,21px)}
+    .city-name{font-size:9px}
+    .city-zone,.city-day{font-size:8px}
+    .flip-digit{font-size:clamp(23px,7vw,32px);min-width:31px;padding:8px 5px}
+    .calendar-number{font-size:45px}
+    .aurora-time{font-size:36px}
+    .aurora-orb{width:49px;height:49px}
+    .today-label{display:none}
+    .grid-note{font-size:9px;padding:7px 8px}
+    .widget-actions{opacity:1;transform:none;right:7px;top:7px}
+    .widget-action{height:24px;min-width:25px;padding:0 6px;font-size:9px}
+    .widget-action.delete{width:24px;height:24px}
+    .footer-note{font-size:9px}
+    .size-4x2.analog-widget{padding:13px}
+    .size-4x2.analog-widget .clock-face{width:105px}
+    .size-4x4.analog-widget .clock-face{width:min(65%,180px)}
+    .size-4x2.flip-widget .flip-digit{font-size:43px;min-width:53px}
+    .size-4x4.flip-widget .flip-digit{font-size:64px;min-width:88px}
+    .size-4x4.flip-widget .flip-colon{font-size:38px}
+    .size-4x4.calendar-widget .calendar-number{font-size:90px}
+    .size-4x4.aurora-widget .aurora-time{font-size:66px}
+    .size-4x4.aurora-widget .aurora-orb{width:90px;height:90px;margin-right:10px}
+  }
+  @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8.4" stroke="currentColor" stroke-width="1.6"/><path d="M12 6.8v5.4l3.4 2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.5 4.8 4 6.3M18.5 4.8 20 6.3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></div>
+      <div><div class="brand-name">时光组件</div><div class="brand-sub">网页时钟设计器 · 自由组合你的时间面板</div></div>
+    </div>
+    <div class="top-actions">
+      <button class="btn btn-quiet" id="resetBtn" title="恢复初始示例布局"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3.5 11a8.5 8.5 0 1 1 2.3 5.8M3.5 4.8V11h6.2" stroke-linecap="round" stroke-linejoin="round"/></svg>恢复示例</button>
+      <button class="btn btn-primary" id="exportBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v11m0 0 4-4m-4 4-4-4M5 16v4h14v-4" stroke-linecap="round" stroke-linejoin="round"/></svg>导出网页</button>
+    </div>
+  </header>
+
+  <section class="intro">
+    <div class="eyebrow">把时间，设计成一道风景</div>
+    <h1>让每一刻，都有自己的样子。</h1>
+    <p>挑选喜欢的时钟，拖入画布，自由调整尺寸与顺序。小尺寸专注显示时间，大尺寸展开日期、城市与更多细节。</p>
+  </section>
+
+  <main class="workspace">
+    <aside class="panel library">
+      <div class="panel-heading"><h2>时钟组件库</h2><span class="count">共 06 款</span></div>
+      <p class="panel-desc">拖动卡片到右侧，或点击卡片上的加号快速添加。</p>
+      <div class="library-list" id="libraryList">
+        <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加经典指针时钟" data-type="analog"><div class="mini-preview analog"><div class="mini-dial"></div></div><div class="item-copy"><div class="item-title">经典指针</div><div class="item-meta">方形 · 金属刻度</div></div><span class="item-add" aria-hidden="true">+</span></div>
+        <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加轻盈数字时钟" data-type="digital"><div class="mini-preview digital"><div class="mini-time">09:41</div></div><div class="item-copy"><div class="item-title">轻盈数字</div><div class="item-meta">横向 · 柔雾渐变</div></div><span class="item-add" aria-hidden="true">+</span></div>
+        <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加世界时钟" data-type="world"><div class="mini-preview world"><div class="mini-world"><i></i><i></i><i></i></div></div><div class="item-copy"><div class="item-title">世界时钟</div><div class="item-meta">横向 · 多地时间</div></div><span class="item-add" aria-hidden="true">+</span></div>
+        <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加翻页数字时钟" data-type="flip"><div class="mini-preview flip"><div class="mini-flip"><span>09</span><span>41</span></div></div><div class="item-copy"><div class="item-title">翻页数字</div><div class="item-meta">方形 · 复古机械</div></div><span class="item-add" aria-hidden="true">+</span></div>
+        <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加日历时钟" data-type="calendar"><div class="mini-preview calendar"><div class="mini-date">14<small>日期</small></div></div><div class="item-copy"><div class="item-title">日历时钟</div><div class="item-meta">方形 · 暖纸质感</div></div><span class="item-add" aria-hidden="true">+</span></div>
+        <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加极光时刻时钟" data-type="aurora"><div class="mini-preview aurora"><div class="mini-aurora">09:41</div></div><div class="item-copy"><div class="item-title">极光时刻</div><div class="item-meta">横向 · 蓝紫光影</div></div><span class="item-add" aria-hidden="true">+</span></div>
+      </div>
+      <div class="tip"><strong>排版小贴士</strong>悬停组件可切换尺寸或删除。尺寸按 2×2 → 4×2 → 4×4 循环；大尺寸会自动调整信息布局。</div>
+    </aside>
+
+    <section class="stage">
+      <div class="stage-toolbar">
+        <div class="stage-label"><span class="live-dot"></span><div><strong>我的时间面板</strong><div class="stage-sub">实时预览 · 拖动组件可重新排序</div></div></div>
+        <div class="stage-tools"><span class="today-label" id="todayLabel">正在读取本地时间</span><span class="grid-note">8 列自由网格</span></div>
+      </div>
+      <div class="canvas" id="canvas">
+        <div class="widget-grid" id="widgetGrid"></div>
+      </div>
+      <div class="footer-note"><span>将左侧组件拖入画布 · 使用组件右上角按钮调整尺寸</span><span id="widgetCount">4 个组件</span></div>
+    </section>
+  </main>
+</div>
+<script>
+(() => {
+  const grid = document.getElementById('widgetGrid');
+  const canvas = document.getElementById('canvas');
+  const library = document.getElementById('libraryList');
+  const countLabel = document.getElementById('widgetCount');
+  const todayLabel = document.getElementById('todayLabel');
+  let draggedType = null;
+  let draggedWidget = null;
+  let nextId = 1;
+
+  const configs = {
+    analog: {
+      name:'经典指针', w:2, h:2, cls:'analog-widget',
+      html:`<div class="widget-head"><span>本地时间</span><span>● 实时走时</span></div><div class="clock-face"><span class="dial-number n12">12</span><span class="dial-number n3">3</span><span class="dial-number n6">6</span><span class="dial-number n9">9</span><span class="hand hour"></span><span class="hand minute"></span><span class="hand second"></span><span class="clock-pin"></span></div><div class="analog-bottom"><div class="analog-date"><strong class="date-long"></strong><span class="date-week"></span></div><span class="analog-zone">24 小时制</span></div>`
+    },
+    digital: {
+      name:'轻盈数字', w:4, h:2, cls:'digital-widget',
+      html:`<div class="widget-head"><span>每日时刻</span><span>此刻 · 正在发生</span></div><div class="digital-content"><div class="digital-time"><span class="hhmm">--:--</span></div><div class="digital-right"><div class="digital-seconds"><span class="ss">00</span> 秒</div><div class="digital-date"></div><div class="digital-greeting">今天也要闪闪发光</div></div></div>`
+    },
+    world: {
+      name:'世界时钟', w:4, h:2, cls:'world-widget',
+      html:`<div class="widget-head"><span>世界时间</span><span>三座城市 · 同步更新</span></div><div class="world-list"><div class="world-city" data-zone="America/Los_Angeles"><div class="city-name">洛杉矶</div><div class="city-zone">美国 · 西海岸</div><div class="city-time">--:--</div><div class="city-day">当地日期</div></div><div class="world-city" data-zone="Europe/London"><div class="city-name">伦敦</div><div class="city-zone">英国 · 格林威治</div><div class="city-time">--:--</div><div class="city-day">当地日期</div></div><div class="world-city" data-zone="Asia/Tokyo"><div class="city-name">东京</div><div class="city-zone">日本 · 标准时间</div><div class="city-time">--:--</div><div class="city-day">当地日期</div></div></div>`
+    },
+    flip: {
+      name:'翻页数字', w:2, h:2, cls:'flip-widget',
+      html:`<div class="widget-head"><span>翻页时钟</span><span>24 小时制</span></div><div class="flip-body"><span class="flip-digit hh">09</span><span class="flip-colon">:</span><span class="flip-digit mm">41</span></div><div class="flip-foot"><span class="flip-date"></span><span>每一秒都在前进</span></div>`
+    },
+    calendar: {
+      name:'日历时钟', w:2, h:2, cls:'calendar-widget',
+      html:`<div class="widget-head"><span>今天的日期</span><span>日历时钟</span></div><div class="calendar-main"><div class="calendar-number">14</div><div class="calendar-detail"><div class="calendar-month">十二月</div><div class="calendar-week"></div><div class="calendar-time">--:--:--</div></div></div><div class="calendar-bottom">把平凡的日子，过得有光。</div>`
+    },
+    aurora: {
+      name:'极光时刻', w:4, h:2, cls:'aurora-widget',
+      html:`<div class="widget-head"><span>此刻 · 正好</span><span>让时间慢一点</span></div><div class="aurora-content"><div><div class="aurora-time">--:--</div><div class="aurora-date"></div></div><div class="aurora-orb"></div></div>`
+    }
+  };
+
+  function formatDate(date, options) {
+    return new Intl.DateTimeFormat('zh-CN', options).format(date);
+  }
+
+  function updateWidget(el, now) {
+    const type = el.dataset.type;
+    const h = now.getHours(), m = now.getMinutes(), s = now.getSeconds();
+    const hh = String(h).padStart(2,'0'), mm = String(m).padStart(2,'0'), ss = String(s).padStart(2,'0');
+    const set = (selector, value) => {
+      const node = el.querySelector(selector);
+      if(node) node.textContent = value;
+    };
+    if(type === 'analog') {
+      const face = el.querySelector('.clock-face');
+      if(face){
+        face.querySelector('.hour').style.transform = `rotate(${(h%12)*30+m*.5}deg)`;
+        face.querySelector('.minute').style.transform = `rotate(${m*6+s*.1}deg)`;
+        face.querySelector('.second').style.transform = `rotate(${s*6}deg)`;
+      }
+      set('.date-long', formatDate(now,{month:'long',day:'numeric'}));
+      set('.date-week', formatDate(now,{weekday:'long'}));
+    } else if(type === 'digital') {
+      const timeNode = el.querySelector('.hhmm');
+      if(timeNode) timeNode.innerHTML = `${hh}<span class="colon">:</span>${mm}`;
+      set('.ss', ss);
+      set('.digital-date', formatDate(now,{weekday:'short',month:'numeric',day:'numeric'}));
+      set('.digital-greeting', h < 6 ? '夜深了，记得休息' : h < 11 ? '早上好，开启新一天' : h < 14 ? '午间好好享受生活' : h < 18 ? '愿下午也有好心情' : '晚上好，放松一下');
+    } else if(type === 'world') {
+      el.querySelectorAll('.world-city').forEach(city => {
+        const zone = city.dataset.zone;
+        const time = new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:zone}).format(now);
+        const day = new Intl.DateTimeFormat('zh-CN',{weekday:'short',month:'numeric',day:'numeric',timeZone:zone}).format(now);
+        city.querySelector('.city-time').textContent = time;
+        city.querySelector('.city-day').textContent = day;
+      });
+    } else if(type === 'flip') {
+      set('.hh',hh);set('.mm',mm);
+      set('.flip-date',formatDate(now,{month:'long',day:'numeric',weekday:'short'}));
+    } else if(type === 'calendar') {
+      set('.calendar-number',String(now.getDate()).padStart(2,'0'));
+      set('.calendar-month',formatDate(now,{month:'long'}));
+      set('.calendar-week',formatDate(now,{weekday:'long'}));
+      set('.calendar-time',`${hh}:${mm}:${ss}`);
+    } else if(type === 'aurora') {
+      set('.aurora-time',`${hh}:${mm}`);
+      set('.aurora-date',formatDate(now,{weekday:'long',month:'long',day:'numeric'}));
+    }
+  }
+
+  function setSize(widget, w, h) {
+    widget.dataset.w = String(w);
+    widget.dataset.h = String(h);
+    widget.classList.remove('size-2x2','size-4x2','size-4x4');
+    const sizeClass = w === 2 ? 'size-2x2' : h === 2 ? 'size-4x2' : 'size-4x4';
+    widget.classList.add(sizeClass);
+    widget.style.gridColumn = `span ${w}`;
+    widget.style.gridRow = `span ${h}`;
+    const label = widget.querySelector('.size-label');
+    if(label) label.textContent = `${w}×${h}`;
+    const sizeButton = widget.querySelector('[data-action="resize"]');
+    if(sizeButton) sizeButton.title = `当前 ${w}×${h}，点击切换尺寸`;
+  }
+
+  function makeWidget(type, size) {
+    const cfg = configs[type];
+    if(!cfg) return null;
+    const el = document.createElement('article');
+    el.className = `clock-widget ${cfg.cls}`;
+    el.dataset.type = type;
+    el.dataset.id = `clock-${nextId++}`;
+    el.draggable = true;
+    el.setAttribute('aria-label',`${cfg.name}时钟组件`);
+    el.innerHTML = `<div class="widget-actions"><button class="widget-action" data-action="resize" title="切换组件尺寸"><span class="size-label">2×2</span><span aria-hidden="true">↗</span></button><button class="widget-action delete" data-action="delete" title="删除组件" aria-label="删除组件">×</button></div>${cfg.html}`;
+    setSize(el,size?.w || cfg.w,size?.h || cfg.h);
+    updateWidget(el,new Date());
+    return el;
+  }
+
+  function refreshCount() {
+    const n = grid.querySelectorAll('.clock-widget').length;
+    countLabel.textContent = `${n} 个组件`;
+    const empty = grid.querySelector('.empty-state');
+    if(n === 0 && !empty) {
+      grid.innerHTML = `<div class="empty-state"><div class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2" stroke-linecap="round" stroke-linejoin="round"/></svg></div><strong>画布还是空的</strong><span>从左侧挑选一款喜欢的时钟，<br>拖到这里，开始搭建你的专属时间面板。</span></div>`;
+    } else if(n > 0 && empty) {
+      empty.remove();
+    }
+  }
+
+  function addWidget(type) {
+    const widget = makeWidget(type);
+    if(!widget) return;
+    const empty = grid.querySelector('.empty-state');
+    if(empty) empty.remove();
+    grid.appendChild(widget);
+    refreshCount();
+  }
+
+  library.addEventListener('click', event => {
+    const item = event.target.closest('.library-item');
+    if(item) addWidget(item.dataset.type);
+  });
+  library.addEventListener('keydown', event => {
+    if(event.key !== 'Enter' && event.key !== ' ') return;
+    const item = event.target.closest('.library-item');
+    if(!item) return;
+    event.preventDefault();
+    addWidget(item.dataset.type);
+  });
+  library.addEventListener('dragstart', event => {
+    const item = event.target.closest('.library-item');
+    if(!item) return;
+    draggedType = item.dataset.type;
+    draggedWidget = null;
+    event.dataTransfer.effectAllowed = 'copy';
+    event.dataTransfer.setData('text/plain',draggedType);
+  });
+  grid.addEventListener('dragstart', event => {
+    const widget = event.target.closest('.clock-widget');
+    if(!widget || event.target.closest('button')) { event.preventDefault(); return; }
+    draggedWidget = widget;
+    draggedType = null;
+    widget.classList.add('dragging');
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain',widget.dataset.id);
+  });
+  document.addEventListener('dragend', () => {
+    if(draggedWidget) draggedWidget.classList.remove('dragging');
+    draggedWidget = null;
+    draggedType = null;
+    canvas.classList.remove('drag-over');
+  });
+  canvas.addEventListener('dragover', event => {
+    event.preventDefault();
+    canvas.classList.add('drag-over');
+    event.dataTransfer.dropEffect = draggedWidget ? 'move' : 'copy';
+  });
+  canvas.addEventListener('dragleave', event => {
+    if(!canvas.contains(event.relatedTarget)) canvas.classList.remove('drag-over');
+  });
+  canvas.addEventListener('drop', event => {
+    event.preventDefault();
+    canvas.classList.remove('drag-over');
+    const target = event.target.closest('.clock-widget');
+    if(draggedWidget) {
+      if(target && target !== draggedWidget) grid.insertBefore(draggedWidget,target);
+      else if(!target) grid.appendChild(draggedWidget);
+      draggedWidget.classList.remove('dragging');
+      draggedWidget = null;
+    } else {
+      const type = draggedType || event.dataTransfer.getData('text/plain');
+      if(configs[type]) {
+        const widget = makeWidget(type);
+        const empty = grid.querySelector('.empty-state');
+        if(empty) empty.remove();
+        if(target) grid.insertBefore(widget,target);
+        else grid.appendChild(widget);
+      }
+    }
+    draggedType = null;
+    refreshCount();
+  });
+  grid.addEventListener('click', event => {
+    const action = event.target.closest('[data-action]');
+    if(!action) return;
+    const widget = action.closest('.clock-widget');
+    if(!widget) return;
+    if(action.dataset.action === 'delete') {
+      widget.remove();
+      refreshCount();
+    }
+    if(action.dataset.action === 'resize') {
+      const w = Number(widget.dataset.w), h = Number(widget.dataset.h);
+      if(w === 2 && h === 2) setSize(widget,4,2);
+      else if(w === 4 && h === 2) setSize(widget,4,4);
+      else setSize(widget,2,2);
+    }
+  });
+
+  function addDefaults() {
+    grid.innerHTML = '';
+    addWidget('analog');
+    addWidget('digital');
+    addWidget('world');
+    addWidget('calendar');
+  }
+
+  function exportBoard() {
+    const widgetMarkup = [...grid.querySelectorAll('.clock-widget')].map(widget => {
+      const clone = widget.cloneNode(true);
+      clone.querySelector('.widget-actions')?.remove();
+      clone.classList.remove('dragging');
+      clone.draggable = false;
+      return clone.outerHTML;
+    }).join('\n');
+    const css = document.querySelector('style').textContent;
+    const runtime = `(() => {
+      ${formatDate.toString()}
+      ${updateWidget.toString()}
+      const grid = document.getElementById('widgetGrid');
+      const tick = () => { const now = new Date(); grid.querySelectorAll('.clock-widget').forEach(widget => updateWidget(widget, now)); };
+      tick(); setInterval(tick, 1000);
+    })();`;
+    const exported = `<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="theme-color" content="#f4f3ef"><title>我的时钟面板</title><style>${css}</style></head><body class="export-mode"><main class="standalone-shell"><header class="standalone-head"><strong>我的时钟面板</strong><span>时间，正在此刻发生</span></header><section class="canvas"><div class="widget-grid" id="widgetGrid">${widgetMarkup}</div></section></main><script>${runtime}<\/script></body></html>`;
+    const blob = new Blob([exported],{type:'text/html;charset=utf-8'});
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = '我的时钟面板.html';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url),1000);
+  }
+
+  document.getElementById('resetBtn').addEventListener('click',addDefaults);
+  document.getElementById('exportBtn').addEventListener('click',exportBoard);
+
+  const tick = () => {
+    const now = new Date();
+    grid.querySelectorAll('.clock-widget').forEach(widget => updateWidget(widget,now));
+    todayLabel.textContent = formatDate(now,{year:'numeric',month:'long',day:'numeric',weekday:'long'});
+  };
+  if(grid.querySelectorAll('.clock-widget').length === 0) addDefaults();
+  else refreshCount();
+  tick();
+  setInterval(tick,1000);
+})();
+</script>
+</body>
+</html>
