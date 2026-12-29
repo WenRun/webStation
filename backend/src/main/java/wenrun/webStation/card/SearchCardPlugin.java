@@ -24,7 +24,7 @@ final class SearchCardPlugin implements CardPlugin {
     private static final CardDefinition DEFINITION = new CardDefinition("search", "1.0.0", 1,
             "搜索框", "简约搜索输入，预置四引擎与网址直达", "search",
             List.of(new CardDefinition.Style("light", "浅色")), "light",
-            new CardDefinition.Size(12, 2), new CardDefinition.Size(8, 2));
+            new CardDefinition.Size(12, 2), new CardDefinition.Size(8, 1));
 
     @Override
     public CardDefinition definition() {

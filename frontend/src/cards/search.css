@@ -22,6 +22,15 @@
 .search-submit:hover { background: #e7ebf5; color: #4c5d80; transform: scale(1.04); }
 .search-submit svg { width: 19px; height: 19px; display: block; }
 
+/* 单行档（最小 8×1）：按原型窄屏数值收紧，一行高度内完整容纳字段。 */
+.tile.search[data-tier='compact'] { padding: 10px 12px; }
+.tile.search[data-tier='compact'] .search-field { height: 48px; padding-left: 13px; gap: 10px; }
+.tile.search[data-tier='compact'] .search-field input { font-size: 12px; }
+.tile.search[data-tier='compact'] .search-engine-icon,
+.tile.search[data-tier='compact'] .search-engine-badge { width: 22px; height: 22px; }
+.tile.search[data-tier='compact'] .search-engine-icon svg { width: 20px; height: 20px; }
+.tile.search[data-tier='compact'] .search-submit { width: 34px; height: 34px; }
+
 /* 高档（对应原型 4×2）：字段、图标与按钮整体放大一档。 */
 .tile.search[data-tier='tall'] { padding: 24px 32px; }
 .tile.search[data-tier='tall'] .search-field { height: 60px; border-radius: 18px; }

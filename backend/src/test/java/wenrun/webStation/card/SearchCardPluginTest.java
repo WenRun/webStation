@@ -25,7 +25,7 @@ class SearchCardPluginTest {
         assertThat(definition.name()).isEqualTo("搜索框");
         assertThat(definition.icon()).isEqualTo("search");
         assertThat(definition.defaultSize()).isEqualTo(new CardDefinition.Size(12, 2));
-        assertThat(definition.minSize()).isEqualTo(new CardDefinition.Size(8, 2));
+        assertThat(definition.minSize()).isEqualTo(new CardDefinition.Size(8, 1));
         assertThat(definition.styles()).hasSize(1);
         assertThat(definition.styles().getFirst().id()).isEqualTo("light");
         assertThat(definition.defaultStyle()).isEqualTo("light");

@@ -21,14 +21,14 @@ const root = ref<HTMLElement | null>(null)
 const query = ref('')
 const input = ref<HTMLInputElement | null>(null)
 // 卡片是容器查询容器，容器查询不能作用于容器本身，宽度档交给 @container 处理；
-// 高度档（矮/高两档，对应原型 4×1 与 4×2）由这里测量并标到 data-tier 上。
+// 高度档（单行/矮/高）由这里测量并标到 data-tier 上。
 // 与时钟卡同因弃用 ResizeObserver（本机 WebView 不触发其回调）：
 // 挂载即测一次，之后随低频定时重测，跟随画布里的拖拽缩放。
-const tier = ref<'row' | 'tall'>('row')
+const tier = ref<'compact' | 'row' | 'tall'>('row')
 function measureTier() {
   const height = root.value?.offsetHeight ?? 0
-  // 首页两行卡约 157px 高，四行约 326px：240px 以上才算高档（对应原型 4×2）。
-  tier.value = height >= 240 ? 'tall' : 'row'
+  // 首页一行约 72px、两行约 157px、四行约 324px：120 以下单行档，240 以上高档（对应原型 4×2）。
+  tier.value = height >= 240 ? 'tall' : height >= 120 ? 'row' : 'compact'
 }
 let timer: number | undefined
 onMounted(() => {
