@@ -213,6 +213,8 @@
 /* ---------- 布局配置：组件库、画布、属性抽屉 ---------- */
 /* 卡片属性是侧拉抽屉，不再是常驻第三栏；画布占满其余空间。横向裁剪让关闭态抽屉平移出可视区时不再撑宽文档。 */
 .builder { display: grid; gap: 11px; grid-template-columns: 178px minmax(0, 1fr); align-items: start; position: relative; overflow-x: clip; }
+/* 左列自成一格：站点配置入口与组件库顺序堆叠，行高互不牵连。 */
+.side-col { display: grid; gap: 11px; align-items: start; align-content: start; min-width: 0; }
 .library-items { padding: 8px; display: grid; gap: 6px; }
 .lib-heading { margin: 4px 2px 0; color: var(--muted); font-size: 11px; font-weight: 730; }
 .lib-row { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 5px 6px; border-radius: 8px; border: 1px solid #e5ece6; }
@@ -293,14 +295,12 @@
 .inspector-close { display: grid; place-items: center; width: 26px; height: 26px; flex: 0 0 auto; padding: 0; border: 1px solid var(--line); border-radius: 7px; background: #ffffffc9; color: var(--ink); font-size: 15px; line-height: 1; cursor: pointer; }
 .inspector-close:hover { background: #eef5f0; }
 .inspector-inner { padding: 11px; display: grid; gap: 8px; justify-items: start; min-width: 0; }
-/* 站点配置抽屉的入口按钮（组件库上方，同列第一行）与内容排版。 */
-.site-config-entry { display: flex; align-items: center; gap: 9px; width: 100%; padding: 10px 11px; border: 1px solid #e5ece6; border-radius: 10px; background: #fff; color: var(--ink); cursor: pointer; text-align: start; grid-column: 1; grid-row: 1; }
+/* 站点配置抽屉的入口按钮（组件库正上方）与内容排版。 */
+.site-config-entry { display: flex; align-items: center; gap: 9px; width: 100%; padding: 10px 11px; border: 1px solid #e5ece6; border-radius: 10px; background: #fff; color: var(--ink); cursor: pointer; text-align: start; }
 .site-config-entry .ico { width: 16px; height: 16px; color: #1b654c; flex: 0 0 auto; }
 .site-config-entry span { display: block; line-height: 1.2; font-size: 12px; font-weight: 720; }
 .site-config-entry small { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; font-weight: 500; }
 .site-config-entry:hover { background: #f2f8f4; border-color: #d6e7da; }
-.builder > .library { grid-column: 1; grid-row: 2; }
-.board-panel { grid-column: 2; grid-row: 1 / 3; }
 .site-config-body { padding: 0 11px 12px; }
 .appearance-editor { display: grid; gap: 9px; }
 .appearance-lead { color: var(--muted); font-size: 12px; }
@@ -354,7 +354,6 @@
   .page-heading h1 { font-size: 28px; }
   .form-pair { grid-template-columns: minmax(0, 1fr); }
   .builder { grid-template-columns: minmax(0, 1fr); }
-  .site-config-entry, .board-panel, .builder > .library { grid-column: 1; grid-row: auto; }
   .board-scroll { max-height: 440px; max-height: min(58svh, 440px); }
   .lib-row .editor-handle, .lib-row .lib-add { width: 34px; height: 34px; }
   .lib-row .editor-handle .ico { width: 16px; height: 16px; }

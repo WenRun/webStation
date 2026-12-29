@@ -565,12 +565,13 @@ function closePreview() {
       </section>
 
       <div class="builder">
-        <!-- 站点配置入口：组件库上方，点击弹出右侧半透明抽屉（内容与站点配置一致，原独立页面已移除）。 -->
-        <button class="site-config-entry" type="button" :aria-expanded="siteConfigOpen" @click="siteConfigOpen ? closeSiteConfig() : openSiteConfig()">
-          <StationIcon name="sliders" />
-          <span>站点配置<small>站名、Logo、备案与背景</small></span>
-        </button>
-        <section class="panel library" aria-labelledby="library-title">
+        <!-- 左列：站点配置入口紧贴组件库上方，堆叠在自己的容器里，不被右侧画布的行高撑开。 -->
+        <div class="side-col">
+          <button class="site-config-entry" type="button" :aria-expanded="siteConfigOpen" @click="siteConfigOpen ? closeSiteConfig() : openSiteConfig()">
+            <StationIcon name="sliders" />
+            <span>站点配置<small>站名、Logo、备案与背景</small></span>
+          </button>
+          <section class="panel library" aria-labelledby="library-title">
           <div class="panel-head">
             <h2 id="library-title">组件库</h2>
             <p>拖入画布或点「＋」放入草稿。</p>
@@ -609,7 +610,8 @@ function closePreview() {
           <div class="panel-tail">
             <RouterLink :to="{ name: 'cards' }">管理我的卡片 <StationIcon name="arrow" /></RouterLink>
           </div>
-        </section>
+          </section>
+        </div>
 
         <section class="panel board-panel" aria-label="网格画布">
           <!-- 操作说明只提供给读屏：画布底部的图例已经向看得见的用户说明拖柄和缩放角标。 -->
