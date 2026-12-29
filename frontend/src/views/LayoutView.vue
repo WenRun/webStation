@@ -579,14 +579,7 @@ function closePreview() {
           </div>
         </section>
 
-        <section class="panel board-panel" aria-labelledby="board-title">
-          <div class="panel-head board-head">
-            <div>
-              <h2 id="board-title">网格画布</h2>
-              <p id="board-count">{{ currentGrid.items.length }} 张卡片</p>
-            </div>
-            <span class="pill"><StationIcon name="grid" />24 列网格</span>
-          </div>
+        <section class="panel board-panel" aria-label="网格画布">
           <!-- 操作说明只提供给读屏：画布底部的图例已经向看得见的用户说明拖柄和缩放角标。 -->
           <p id="board-help" class="sr-only">拖手柄移动、拖右下角改尺寸；也可点选卡片后在属性表单里精确调整。</p>
           <p v-if="scrollableBoard" id="board-mobile-tip" class="board-mobile-tip">
@@ -595,10 +588,9 @@ function closePreview() {
             <div ref="viewport" class="board-scroll" role="region" aria-label="可滚动的 24 列画布"
               :aria-describedby="scrollableBoard ? 'board-help board-mobile-tip' : 'board-help'" tabindex="0">
               <div class="board-pad" :style="boardVars">
-                <div class="board-ruler" aria-hidden="true"><span v-for="column in COLUMNS" :key="column">{{ String(column).padStart(2, '0') }}</span></div>
                 <!-- 画布近真实渲染：缩放间隔层撑出滚动高度，虚拟外壳按当前窗口的首页桌面宽度复刻，
                      内容在其中以首页比例排版后整体缩小；容器查询按未缩放的虚拟宽度计算，观感与首页一致。
-                     虚线格子只在拖动时出现，背景取与首页相同的当前背景图。 -->
+                     虚线格子只在拖动时出现，背景取与首页相同的当前背景图；头部描述与列标数字不显示，空间留给内容。 -->
                 <div class="board-scale">
                   <div class="board-virtual" :style="boardBackground ? { backgroundImage: boardBackground } : undefined">
                     <div class="board-content">
@@ -633,14 +625,17 @@ function closePreview() {
           </footer>
         </section>
 
-        <section class="panel inspector" aria-labelledby="inspector-title">
+        <!-- 卡片属性是半透明侧拉抽屉：点选画布卡片才滑出，平时完全让位给画布；inert 保证关闭态不可聚焦。 -->
+        <section class="panel inspector" :class="{ open: !!selected }" :inert="!selected" aria-label="卡片属性">
           <div class="panel-head">
-            <h2 id="inspector-title" tabindex="-1">卡片属性</h2>
-            <p>精确调整位置和大小。</p>
+            <div>
+              <h2 id="inspector-title" tabindex="-1">卡片属性</h2>
+              <p>精确调整位置和大小。</p>
+            </div>
+            <button class="inspector-close" type="button" aria-label="关闭卡片属性" @click="selectedId = ''">×</button>
           </div>
           <div class="inspector-inner">
-            <p v-if="!selected || !selectedPosition" class="small-note">选中卡片后，可修改内容、样式和位置。</p>
-            <template v-else>
+            <template v-if="selected && selectedPosition">
               <div class="inspector-title"><StationIcon :name="typeIcon(definition(selected.type)?.icon)" /><strong>{{ selected.title }}</strong></div>
               <p class="small-note">{{ definition(selected.type)?.name ?? selected.type }} · {{ selectedStyle }}</p>
               <button class="button subtle compact block" type="button" :disabled="boardBlocked || !cardEditor(selected.type)" @click="openEdit">卡片设置</button>

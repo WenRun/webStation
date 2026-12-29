@@ -210,8 +210,9 @@
 .template-option strong, .template-option small { display: block; }
 .template-option small { color: var(--muted); font-size: 11px; margin-top: 3px; }
 
-/* ---------- 布局配置：组件库、画布、属性面板 ---------- */
-.builder { display: grid; gap: 11px; grid-template-columns: 178px minmax(0, 1fr) 195px; align-items: start; }
+/* ---------- 布局配置：组件库、画布、属性抽屉 ---------- */
+/* 卡片属性是侧拉抽屉，不再是常驻第三栏；画布占满其余空间。 */
+.builder { display: grid; gap: 11px; grid-template-columns: 178px minmax(0, 1fr); align-items: start; position: relative; }
 .library-items { padding: 8px; display: grid; gap: 6px; }
 .lib-heading { margin: 4px 2px 0; color: var(--muted); font-size: 11px; font-weight: 730; }
 .lib-row { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 5px 6px; border-radius: 8px; border: 1px solid #e5ece6; }
@@ -225,7 +226,6 @@
 .library-items .search input { font-size: 12px; min-height: 32px; }
 .lib-row .editor-handle { color: #416557; background: #eff5f0; }
 
-.board-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .board-scroll { overflow: auto; max-width: 100%; overscroll-behavior: contain; }
 .board-scroll:focus-visible { outline-offset: -2px; }
 /*
@@ -233,13 +233,9 @@
  * --board-vw 是当前窗口下首页外壳的模拟宽度，--board-row/--board-gap-h 是首页行高与间隙（layout/canvasScale），
  * --board-scale 是适配板面的缩放系数（板面装不下时最小 0.5，交给滚动区横向滚动）。
  * 虚拟外壳里的容器查询按未缩放的虚拟宽度计算，卡片密度档、字号和间距与首页一致。
+ * 头部描述与列标数字已去掉，画布内边距归零，首页背景铺满内容区。
  */
-.board-pad { --board-scale: 1; padding: 8px 10px 10px; background: #f4f8f5; }
-.board-ruler { position: sticky; top: 0; z-index: 5; display: grid; grid-template-columns: repeat(var(--grid-columns), minmax(0, 1fr));
-  gap: calc(var(--board-gap-h) * var(--board-scale)); width: calc(min(var(--board-vw) - 56px, 1280px) * var(--board-scale));
-  margin-inline-start: calc((var(--board-vw) - min(var(--board-vw) - 56px, 1280px)) / 2 * var(--board-scale)); margin-bottom: calc(5px * var(--board-scale));
-  padding-block: 2px; text-align: center; color: var(--muted); background: #f4f8f5; font-size: calc(10px / var(--board-scale)); font-variant-numeric: tabular-nums; line-height: 1.25; }
-.board-ruler > span:nth-child(4n) { color: var(--accent-dark); font-weight: 720; }
+.board-pad { --board-scale: 1; padding: 0; background: #f4f8f5; }
 .board-mobile-tip { padding: 7px 12px; background: #f0f7f2; color: var(--muted); font-size: 12px; }
 .board-mobile-tip a { color: var(--accent-dark); text-decoration: underline; text-underline-offset: 2px; }
 /* 缩放间隔层用解析式撑出滚动高度：transform 不参与布局，容器外的占位高度按缩放系数折算。 */
@@ -284,6 +280,16 @@
 .board-pad .editor-handle .ico, .board-pad .resizer .ico { width: calc(15px / var(--board-scale)); height: calc(15px / var(--board-scale)); }
 .board-pad .resizer { width: calc(23px / var(--board-scale)); height: calc(23px / var(--board-scale)); right: calc(3px / var(--board-scale)); bottom: calc(3px / var(--board-scale)); }
 
+/* 卡片属性是半透明侧拉抽屉：点选卡片才滑出（.open），平时移出可视区且 inert，把空间留给画布。 */
+.inspector { position: absolute; top: 0; right: 0; bottom: 0; z-index: 6; width: min(300px, 94%);
+  transform: translateX(calc(100% + 16px)); visibility: hidden; opacity: 0;
+  transition: transform .22s ease, opacity .22s ease, visibility .22s;
+  background: rgba(255, 255, 255, .88); backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px);
+  border-radius: 12px 0 0 12px; overflow: auto; }
+.inspector.open { transform: none; visibility: visible; opacity: 1; }
+.inspector .panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 11px 11px 9px; }
+.inspector-close { display: grid; place-items: center; width: 26px; height: 26px; flex: 0 0 auto; padding: 0; border: 1px solid var(--line); border-radius: 7px; background: #ffffffc9; color: var(--ink); font-size: 15px; line-height: 1; cursor: pointer; }
+.inspector-close:hover { background: #eef5f0; }
 .inspector-inner { padding: 11px; display: grid; gap: 8px; justify-items: start; min-width: 0; }
 .inspector-title { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 13px; font-weight: 730; overflow-wrap: anywhere; }
 .inspector-title .ico { width: 16px; height: 16px; flex: 0 0 auto; }
@@ -312,11 +318,10 @@
 @media (max-width: 1250px) {
   .admin-screen { grid-template-columns: 158px minmax(0, 1fr); }
   .admin-content { padding-inline: 15px; }
-  .builder { grid-template-columns: 147px minmax(0, 1fr) 161px; gap: 8px; }
+  .builder { grid-template-columns: 147px minmax(0, 1fr); gap: 8px; }
 }
 @media (max-width: 1160px) {
   .builder { grid-template-columns: 147px minmax(0, 1fr); }
-  .inspector { grid-column: 1 / -1; }
 }
 @media (max-width: 1000px) {
   .admin-screen { grid-template-columns: 132px minmax(0, 1fr); }
@@ -335,7 +340,6 @@
   .page-heading h1 { font-size: 28px; }
   .form-pair { grid-template-columns: minmax(0, 1fr); }
   .builder { grid-template-columns: minmax(0, 1fr); }
-  .inspector { grid-column: auto; }
   .board-scroll { max-height: 440px; max-height: min(58svh, 440px); }
   .lib-row .editor-handle, .lib-row .lib-add { width: 34px; height: 34px; }
   .lib-row .editor-handle .ico { width: 16px; height: 16px; }
