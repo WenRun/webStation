@@ -540,7 +540,6 @@ function closePreview() {
           <span class="pill" :class="{ warn: dirty || pendingLocalInput }">{{ pendingLocalInput ? '表单待处理' : dirty ? '草稿未保存' : '已保存' }}</span>
           <button ref="previewOpen" class="button" type="button" :disabled="boardBlocked" @click="openPreview">预览首页</button>
           <button class="button subtle" type="button" :disabled="locked || !(dirty || pendingLocalInput)" @click="confirming = 'reset'">还原草稿</button>
-          <button class="button subtle" type="button" :disabled="locked" @click="checkLatest">检查最新版本</button>
           <button class="button primary" type="button" :disabled="!dirty || boardBlocked || revisionConflict" @click="save">保存到首页</button>
         </template>
       </PageHeading>
