@@ -5,6 +5,7 @@ import { lazyCardComponent } from './componentLoader'
 const views = new Map<string, Component>([
   ['link', lazyCardComponent(() => import('./LinkCardView.vue'))],
   ['clock', lazyCardComponent(() => import('./ClockCardView.vue'))],
+  ['search', lazyCardComponent(() => import('./SearchCardView.vue'))],
 ])
 
 export const cardView = (type: string) => views.get(type)

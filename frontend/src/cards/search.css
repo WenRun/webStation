@@ -1,0 +1,39 @@
+/*
+ * 搜索框卡，取自 docs/plugin/clock-widget-studio.html 的简约搜索框设计。
+ * 首页、访客页、编辑画布共用；卡片本身是容器查询容器（网格外壳已设 inline-size），
+ * 宽度档用 @container 处理，高度档由 SearchCardView 写在 data-tier 上。
+ */
+.tile.search { background: linear-gradient(135deg, #f7f8fc, #edf0f7); border-color: #e7eaf1; justify-content: center; }
+/* 带样式类的规则（0,3,0）压过 tile.css 的 .tile.style-light 与网格外壳的内边距。 */
+.tile.search.style-light { background: linear-gradient(135deg, #f7f8fc, #edf0f7); border-color: #e7eaf1; padding: 12px 20px; }
+.search-form { display: flex; align-items: center; width: 100%; min-width: 0; margin: 0; }
+.search-field { height: 54px; min-width: 0; flex: 1; display: flex; align-items: center; gap: 14px; padding: 0 10px 0 17px; border-radius: 16px; background: #fff; border: 1px solid #e7eaf1; box-shadow: 0 4px 12px rgb(42 52 78 / 4.5%); transition: border-color .2s, box-shadow .2s; }
+.search-field:focus-within { border-color: #a9b5d4; box-shadow: 0 0 0 4px rgb(116 137 184 / 11%), 0 4px 12px rgb(42 52 78 / 4.5%); }
+.search-engine-icon { width: 25px; height: 25px; flex: none; display: grid; place-items: center; }
+.search-engine-icon svg { width: 23px; height: 23px; display: block; }
+.search-engine-badge { width: 25px; height: 25px; border-radius: 8px; display: grid; place-items: center; color: #fff; font-size: 14px; font-weight: 800; line-height: 1; }
+.search-engine-badge.engine-bing { background: #0067b8; }
+.search-engine-badge.engine-baidu { background: #2932e1; font-size: 12px; }
+.search-engine-badge.engine-duck { background: #de5833; }
+.search-field input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: #333b4d; font: inherit; font-size: 14px; letter-spacing: .01em; }
+.search-field input::placeholder { color: #a5aab6; }
+.search-field input::-webkit-search-cancel-button { display: none; }
+.search-submit { width: 38px; height: 38px; flex: none; display: grid; place-items: center; border: 0; border-radius: 12px; background: #f1f3f8; color: #66738e; cursor: pointer; transition: background .2s, color .2s, transform .2s; }
+.search-submit:hover { background: #e7ebf5; color: #4c5d80; transform: scale(1.04); }
+.search-submit svg { width: 19px; height: 19px; display: block; }
+
+/* 高档（对应原型 4×2）：字段、图标与按钮整体放大一档。 */
+.tile.search[data-tier='tall'] { padding: 24px 32px; }
+.tile.search[data-tier='tall'] .search-field { height: 60px; border-radius: 18px; }
+.tile.search[data-tier='tall'] .search-field input { font-size: 15px; }
+.tile.search[data-tier='tall'] .search-engine-icon { width: 28px; height: 28px; }
+.tile.search[data-tier='tall'] .search-engine-icon svg { width: 26px; height: 26px; }
+.tile.search[data-tier='tall'] .search-engine-badge { width: 28px; height: 28px; font-size: 15px; }
+.tile.search[data-tier='tall'] .search-submit { width: 42px; height: 42px; }
+
+/* 窄卡按自身宽度收紧内边距与字号（对应原型窄屏档）。 */
+@container (max-width: 300px) {
+  .tile.search { padding: 10px 12px; }
+  .search-field { height: 48px; padding-left: 13px; gap: 10px; }
+  .search-field input { font-size: 12px; }
+}

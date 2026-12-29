@@ -165,9 +165,10 @@ class WebStationMysqlIT {
                 SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()
                   AND table_name = 'site_settings' AND column_name = 'lan_origins'
                 """, Long.class)).isOne();
-        // 最后一步同时执行 V11 与 V12：前者删除内网入口列，后者只补种时钟目录行，均不覆盖既有数据。
-        assertThat(DatabaseMigration.migrate(dataSource).migrationsExecuted).isEqualTo(2);
+        // 最后一步同时执行 V11、V12 与 V13：删除内网入口列、补种时钟与搜索框目录行，均不覆盖既有数据。
+        assertThat(DatabaseMigration.migrate(dataSource).migrationsExecuted).isEqualTo(3);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM plugin_catalog WHERE type='link' AND listed=FALSE AND name_override='保留的运营名称'", Long.class)).isOne();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM plugin_catalog WHERE type='search'", Long.class)).isOne();
         // V11 删除已停用的内网入口列，同一行上的注册开关保持原值。
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()
@@ -724,7 +725,7 @@ class WebStationMysqlIT {
         var b = cardOwner("CardOwnerB");
         var templates = successData(api("GET", "/api/me/plugins", a.cookie(), null, null));
         assertThat(templates).isEqualTo(successData(api("GET", "/api/me/plugins", b.cookie(), null, null)));
-        assertThat(templates.size()).isEqualTo(2);
+        assertThat(templates.size()).isEqualTo(3);
         JsonNode linkTemplate = null;
         for (JsonNode template : templates) {
             if ("link".equals(template.path("type").stringValue())) linkTemplate = template;
@@ -1817,10 +1818,11 @@ class WebStationMysqlIT {
             assertThat(removed.path("listed").asBoolean()).isFalse();
             rev = removed.path("revision").asLong();
             for (var user : List.of(publisher, owner)) {
-                // 链接插件下架后不再出现在可用模板里；时钟仍上架，不能被链接的下架波及。
+                // 链接插件下架后不再出现在可用模板里；时钟与搜索框仍上架，不能被链接的下架波及。
                 var remaining = successData(api("GET", "/api/me/plugins", user.cookie(), null, null));
-                assertThat(remaining.size()).isOne();
+                assertThat(remaining.size()).isEqualTo(2);
                 assertThat(remaining.get(0).path("type").stringValue()).isEqualTo("clock");
+                assertThat(remaining.get(1).path("type").stringValue()).isEqualTo("search");
                 assertError(postLink(user, 1, "旧新增表单", Map.of("wanUrl", "https://example.test/") ), 409, "PLUGIN_NOT_LISTED");
             }
             var previousOwnerLayout = layout(owner);
@@ -1894,7 +1896,7 @@ class WebStationMysqlIT {
 
     private JsonNode adminPlugin(CardOwner admin) throws Exception {
         var items = successData(api("GET", "/api/admin/plugins", admin.cookie(), null, null));
-        assertThat(items.size()).isEqualTo(2);
+        assertThat(items.size()).isEqualTo(3);
         JsonNode link = null;
         for (JsonNode item : items) {
             if ("link".equals(item.path("template").path("type").stringValue())) link = item;
@@ -2239,6 +2241,7 @@ class WebStationMysqlIT {
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V10__add_workspace_import_jobs.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V11__remove_lan_origins.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V12__add_clock_plugin_catalog.sql")).isNotNull();
+            assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V13__add_search_plugin_catalog.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/mapper/MediaAssetMapper.xml")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/static/index.html")).isNotNull();
         }

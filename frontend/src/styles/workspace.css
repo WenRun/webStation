@@ -196,6 +196,8 @@
 .clock-city-option:has(input:disabled) { opacity: .55; cursor: default; }
 /* 时钟预览保持卡片自身的宽高比例，不用链接卡的固定 72px 高度。 */
 .card-preview .tile.clock { height: auto; min-height: 128px; }
+/* 搜索框预览同理：54px 输入字段需要比 72px 更高的展示空间。 */
+.card-preview .tile.search { height: auto; min-height: 96px; }
 .card-style-options input:checked + .card-swatch { outline: 2px solid #358260; outline-offset: -2px; }
 .card-style-options input:focus-visible + .card-swatch { outline: 2px solid var(--focus); outline-offset: 2px; }
 .card-preview { display: grid; gap: 6px; }
