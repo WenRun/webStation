@@ -3,7 +3,7 @@
 const readonlyUser = Station.user;
 const usernamePattern = /^[a-z0-9_]{3,32}$/;
 const LOCAL_TEST_PASSWORD = '123123';
-const passwordOK = password => [...password].length >= 15 && [...password].length <= 128;
+const passwordOK = password => [...password].length >= 6 && [...password].length <= 128;
 function reportForm(form, message = '') {
   const error = form.querySelector('[data-form-error]');
   if (!error) return;
@@ -156,7 +156,7 @@ if (Station.page === 'setup') {
       const admin = initial();
       if (!admin || admin.password) return closeSetup();
       const value = fields.get('password');
-      if (!passwordOK(value) || value !== fields.get('confirm')) return reportForm(form, '请使用 15–128 个字符的密码，并确保两次输入一致。');
+      if (!passwordOK(value) || value !== fields.get('confirm')) return reportForm(form, '请使用 6–128 个字符的密码，并确保两次输入一致。');
       const password = await passwordHash(value);
       if (initial()?.password) return closeSetup();
       const updated = changeAccount(admin.name, row => { row.password = password; });
@@ -171,7 +171,7 @@ if (Station.page === 'setup') {
     const name = fields.get('username').trim().toLowerCase();
     const value = fields.get('password');
     if (!usernamePattern.test(name)) return reportForm(form, '用户名格式不正确。');
-    if (!passwordOK(value) || value !== fields.get('confirm')) return reportForm(form, '请使用 15–128 个字符的密码，并确保两次输入一致。');
+    if (!passwordOK(value) || value !== fields.get('confirm')) return reportForm(form, '请使用 6–128 个字符的密码，并确保两次输入一致。');
     const accounts = Station.accounts();
     if (accounts.some(row => row.name === name)) return reportForm(form, '该用户名已被使用。');
     const record = { name, password: await passwordHash(value), role: 'member', enabled: true, revision: 0, created: new Date().toISOString().slice(0, 10) };

@@ -108,7 +108,7 @@ public class AccountLifecycleService {
 
     private static void validateNewPassword(String password, String confirmation) {
         if (!AccountCredentials.hasValidPasswordLength(password)) {
-            throw new RequestFailure(HttpStatus.BAD_REQUEST, "INVALID_PASSWORD", "密码须为 15–128 个字符。");
+            throw new RequestFailure(HttpStatus.BAD_REQUEST, "INVALID_PASSWORD", "密码须为 6–128 个字符。");
         }
         if (!password.equals(confirmation)) {
             throw new RequestFailure(HttpStatus.BAD_REQUEST, "PASSWORD_MISMATCH", "两次输入的密码不一致。");

@@ -27,8 +27,8 @@ public final class AccountCredentials {
         }
         // 按 Unicode 码点计数，不修剪密码中的空格。
         int length = Character.codePointCount(password, 0, password.length);
-        if (length < 15 || length > 128) {
-            throw new IllegalArgumentException("密码须为 15–128 个字符。");
+        if (length < 6 || length > 128) {
+            throw new IllegalArgumentException("密码须为 6–128 个字符。");
         }
         if (!Arrays.equals(password, confirmation)) {
             throw new IllegalArgumentException("两次输入的密码不一致。");
@@ -43,7 +43,7 @@ public final class AccountCredentials {
     public static boolean hasValidPasswordLength(String password) {
         if (password == null) return false;
         int length = password.codePointCount(0, password.length());
-        return length >= 15 && length <= 128;
+        return length >= 6 && length <= 128;
     }
 
     public record Username(String display, String key) {

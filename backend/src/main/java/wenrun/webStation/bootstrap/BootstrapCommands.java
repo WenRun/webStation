@@ -46,7 +46,7 @@ public final class BootstrapCommands {
                 System.err.println("管理员初始化需要交互终端；不接受命令行参数、环境变量或管道传递管理员口令。");
                 return 2;
             }
-            password = console.readPassword("首个管理员密码（15–128 个字符）：");
+            password = console.readPassword("首个管理员密码（6–128 个字符）：");
             confirmation = console.readPassword("再次输入密码：");
             AccountCredentials.validatePassword(password, confirmation);
             String hash = AccountCredentials.passwordEncoder().encode(CharBuffer.wrap(password));

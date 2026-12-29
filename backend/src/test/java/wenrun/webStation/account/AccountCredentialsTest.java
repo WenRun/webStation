@@ -20,8 +20,10 @@ class AccountCredentialsTest {
     void validatesPasswordConfirmationAndUnicodeLengthWithoutTrimming() {
         char[] withSpaces = " ".repeat(15).toCharArray();
         AccountCredentials.validatePassword(withSpaces, withSpaces.clone());
-        char[] unicode = "🪴".repeat(14).toCharArray();
-        assertThatIllegalArgumentException().isThrownBy(() -> AccountCredentials.validatePassword(unicode, unicode));
+        char[] unicode = "🪴".repeat(6).toCharArray();
+        AccountCredentials.validatePassword(unicode, unicode);
+        char[] tooShort = "🪴".repeat(5).toCharArray();
+        assertThatIllegalArgumentException().isThrownBy(() -> AccountCredentials.validatePassword(tooShort, tooShort));
         char[] tooLong = "x".repeat(129).toCharArray();
         assertThatIllegalArgumentException().isThrownBy(() -> AccountCredentials.validatePassword(tooLong, tooLong));
         assertThatIllegalArgumentException().isThrownBy(() -> AccountCredentials.validatePassword(withSpaces, null));
