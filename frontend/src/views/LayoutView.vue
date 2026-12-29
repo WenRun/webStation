@@ -540,6 +540,7 @@ function closePreview() {
           <span class="pill" :class="{ warn: dirty || pendingLocalInput }">{{ pendingLocalInput ? '表单待处理' : dirty ? '草稿未保存' : '已保存' }}</span>
           <button ref="previewOpen" class="button" type="button" :disabled="boardBlocked" @click="openPreview">预览首页</button>
           <button class="button subtle" type="button" :disabled="locked || !(dirty || pendingLocalInput)" @click="confirming = 'reset'">还原草稿</button>
+          <button class="button subtle" type="button" :disabled="locked" @click="checkLatest">检查最新版本</button>
           <button class="button primary" type="button" :disabled="!dirty || boardBlocked || revisionConflict" @click="save">保存到首页</button>
         </template>
       </PageHeading>
@@ -614,7 +615,7 @@ function closePreview() {
         </div>
 
         <section class="panel board-panel" aria-label="网格画布">
-          <!-- 操作说明只提供给读屏：画布底部的图例已经向看得见的用户说明拖柄和缩放角标。 -->
+          <!-- 操作说明只提供给读屏：拖柄和缩放角标的功能没有可见图例说明。 -->
           <p id="board-help" class="sr-only">拖手柄移动、拖右下角改尺寸；也可点选卡片后在属性表单里精确调整。</p>
             <div ref="viewport" class="board-scroll" role="region" aria-label="可滚动的 24 列画布"
               aria-describedby="board-help" tabindex="0">
@@ -655,10 +656,6 @@ function closePreview() {
                 </div>
               </div>
             </div>
-          <footer class="board-foot">
-            <span><StationIcon name="move" />拖手柄移动</span>
-            <span><StationIcon name="resize" />拖右下角改尺寸</span>
-          </footer>
         </section>
 
         <!-- 卡片属性是半透明侧拉抽屉：点选画布卡片才滑出，平时完全让位给画布；inert 保证关闭态不可聚焦。 -->
@@ -700,7 +697,7 @@ function closePreview() {
           <div class="panel-head">
             <div>
               <h2 id="site-config-title" tabindex="-1">站点配置</h2>
-              <p>内容与「站点配置」页一致，保存后首页画布立即更新。</p>
+              <p>站名、Logo、备案与背景，保存后首页画布立即更新。</p>
             </div>
             <button class="inspector-close" type="button" aria-label="关闭站点配置" @click="closeSiteConfig">×</button>
           </div>
@@ -708,10 +705,6 @@ function closePreview() {
             <AppearanceEditor ref="siteEditor" @saved="onAppearanceSaved" />
           </div>
         </section>
-      </div>
-      <div class="layout-endnote">
-        <StationIcon name="shield" /><span>首页只显示已放置并保存的卡片。移出布局不会删除卡片资料。</span>
-        <button class="text-button" type="button" :disabled="boardBlocked" @click="checkLatest">检查最新版本</button>
       </div>
     </template>
   </div>

@@ -263,9 +263,6 @@
 .cells.cells-on { opacity: 1; }
 .cells.large-grid { display: block; background-image: linear-gradient(to right, #c7dbcf 1px, transparent 1px), linear-gradient(to bottom, #c7dbcf 1px, transparent 1px); background-size: calc((100% + var(--gap)) / var(--grid-columns)) 100%, 100% calc(var(--row) + var(--gap)); }
 .cells span { border: 1px dashed #c7dbcf; border-radius: 5px; background: #ecf4ee; }
-.board-foot { display: flex; flex-wrap: wrap; gap: 4px 13px; padding: 8px 11px; color: var(--muted); font-size: 11px; }
-.board-foot .ico { width: 14px; height: 14px; }
-.board-foot span { display: inline-flex; align-items: center; gap: 4px; }
 
 /* 卡片上的编辑层：整块用于选中，左上是移动手柄，右下是缩放手柄；都不参与卡片盒子的尺寸。 */
 .tile-controls { position: absolute; inset: 0; border-radius: 14px; pointer-events: none; }
