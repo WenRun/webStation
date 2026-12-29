@@ -46,14 +46,12 @@ const failed = computed(() => session.error.value !== undefined && !(session.err
         </nav>
         <p class="side-caption">设置</p>
         <nav class="side-nav settings-nav" aria-label="工作区设置">
-          <RouterLink v-if="!admin" :to="{ name: 'appearance' }"><StationIcon name="sliders" />站点配置</RouterLink>
           <RouterLink :to="{ name: 'backup' }"><StationIcon name="external" />导入与导出</RouterLink>
           <RouterLink :to="{ name: 'account' }"><StationIcon name="user" />账号设置</RouterLink>
         </nav>
         <template v-if="admin">
           <p class="side-caption">站点</p>
           <nav class="side-nav" aria-label="站点设置">
-            <RouterLink :to="{ name: 'appearance' }"><StationIcon name="sliders" />站点配置</RouterLink>
             <RouterLink :to="{ name: 'plugins' }"><StationIcon name="grid" />组件库</RouterLink>
             <RouterLink :to="{ name: 'admin' }"><StationIcon name="shield" />站点管理</RouterLink>
           </nav>

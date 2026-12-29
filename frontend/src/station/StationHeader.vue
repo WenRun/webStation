@@ -104,7 +104,6 @@ onUnmounted(() => document.removeEventListener('pointerdown', outside))
           <nav v-show="open === 'account'" :id="accountId" class="header-menu-panel" aria-label="账号操作">
             <RouterLink to="/workspace/layout" @click="close()">布局配置</RouterLink>
             <RouterLink to="/workspace/cards" @click="close()">数据管理</RouterLink>
-            <RouterLink to="/workspace/appearance" @click="close()">站点配置</RouterLink>
             <RouterLink to="/workspace/account" @click="close()">账号设置</RouterLink>
             <RouterLink v-if="canPublish" to="/?view=public" target="_blank" rel="noopener" @click="close(true)">查看访客页</RouterLink>
             <button type="button" :disabled="signingOut" @click="close(true); emit('logout')">退出登录</button>

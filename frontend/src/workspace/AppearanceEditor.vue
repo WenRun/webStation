@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 站点配置编辑器：站点配置页与布局配置页的「站点配置」抽屉共用同一份内容与逻辑。
+// 站点配置编辑器：布局配置页「站点配置」抽屉的唯一实现（原独立配置页面已移除）。
 // 保存成功后把生效外观交给父级（emit saved），父级可据此即时更新画布复刻等展示。
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
