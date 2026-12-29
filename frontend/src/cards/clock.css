@@ -12,7 +12,8 @@
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   font-size: 10px; font-weight: 800; letter-spacing: .025em; position: relative; z-index: 2; min-width: 0;
 }
-.widget-head .head-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* 左侧是样式固定标签（不入实例名称），超窄档可省略，右侧标语始终完整。 */
+.widget-head span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .widget-head span:last-child { font-size: 9px; font-weight: 650; opacity: .68; white-space: nowrap; }
 
 /* 经典指针：深海蓝灰、金属刻度与纤细秒针 */

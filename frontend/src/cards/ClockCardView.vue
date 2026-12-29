@@ -10,6 +10,7 @@ import './clock.css'
 import '../styles/tile.css'
 
 // 首页、访客页和编辑画布共用的时钟卡片；时间按访问设备时区在浏览器端计算。
+// title 是卡片名称，只进 aria 标识，管理界面（编辑弹窗、数据管理列表）另行直接取名称。
 // navigation 由链接卡使用，时钟卡声明仅为避免它被透传成 DOM 属性。
 const props = defineProps<{ title: string; variant: string; config?: Record<string, unknown>; navigation?: CardNavigation }>()
 
@@ -64,12 +65,24 @@ const calendarTime = computed(() =>
   format.value === '12' ? `${parts.value.meridiem} ${parts.value.hh}:${parts.value.mm}:${parts.value.ss}` : `${parts.value.hh}:${parts.value.mm}:${parts.value.ss}`)
 const auroraLongDate = computed(() => auroraDate(now.value))
 const worldHead = computed(() => `${cities.value.length} 座城市 · 同步更新`)
+
+// 卡片名称只用于管理界面与无障碍标识，不渲染在卡面上；头部左侧按视觉基线显示样式固定标签。
+const headLabel = computed(() => {
+  switch (props.variant) {
+    case 'analog': return '本地时间'
+    case 'world': return '世界时间'
+    case 'flip': return '翻页时钟'
+    case 'calendar': return '今天的日期'
+    case 'aurora': return '此刻 · 正好'
+    default: return '每日时刻'
+  }
+})
 </script>
 
 <template>
   <article ref="root" class="tile clock" :class="`style-${variant}`" :data-tier="tier" :aria-label="`${title}时钟组件`">
     <template v-if="variant === 'analog'">
-      <div class="widget-head"><span class="head-name">{{ title }}</span><span>● 实时走时</span></div>
+      <div class="widget-head"><span class="head-label">{{ headLabel }}</span><span>● 实时走时</span></div>
       <div class="clock-face">
         <span class="dial-number n12">12</span><span class="dial-number n3">3</span><span class="dial-number n6">6</span><span class="dial-number n9">9</span>
         <span class="hand hour" :style="{ transform: `rotate(${hourAngle}deg)` }" />
@@ -84,7 +97,7 @@ const worldHead = computed(() => `${cities.value.length} 座城市 · 同步更�
     </template>
 
     <template v-else-if="variant === 'world'">
-      <div class="widget-head"><span class="head-name">{{ title }}</span><span>{{ worldHead }}</span></div>
+      <div class="widget-head"><span class="head-label">{{ headLabel }}</span><span>{{ worldHead }}</span></div>
       <div class="world-list">
         <div v-for="city in cities" :key="city.id" class="world-city">
           <div class="city-name">{{ city.name }}</div>
@@ -96,7 +109,7 @@ const worldHead = computed(() => `${cities.value.length} 座城市 · 同步更�
     </template>
 
     <template v-else-if="variant === 'flip'">
-      <div class="widget-head"><span class="head-name">{{ title }}</span><span>{{ format === '12' ? '12 小时制' : '24 小时制' }}</span></div>
+      <div class="widget-head"><span class="head-label">{{ headLabel }}</span><span>{{ format === '12' ? '12 小时制' : '24 小时制' }}</span></div>
       <div class="flip-body">
         <span v-if="format === '12'" class="flip-meridiem">{{ parts.meridiem }}</span>
         <span class="flip-digit">{{ parts.hh }}</span><span class="flip-colon">:</span><span class="flip-digit">{{ parts.mm }}</span>
@@ -105,7 +118,7 @@ const worldHead = computed(() => `${cities.value.length} 座城市 · 同步更�
     </template>
 
     <template v-else-if="variant === 'calendar'">
-      <div class="widget-head"><span class="head-name">{{ title }}</span><span>日历时钟</span></div>
+      <div class="widget-head"><span class="head-label">{{ headLabel }}</span><span>日历时钟</span></div>
       <div class="calendar-main">
         <div class="calendar-number">{{ calendarDay }}</div>
         <div class="calendar-detail">
@@ -118,7 +131,7 @@ const worldHead = computed(() => `${cities.value.length} 座城市 · 同步更�
     </template>
 
     <template v-else-if="variant === 'aurora'">
-      <div class="widget-head"><span class="head-name">{{ title }}</span><span>让时间慢一点</span></div>
+      <div class="widget-head"><span class="head-label">{{ headLabel }}</span><span>让时间慢一点</span></div>
       <div class="aurora-content">
         <div>
           <div class="aurora-time">{{ parts.hh }}<span class="colon">:</span>{{ parts.mm }}</div>
@@ -130,7 +143,7 @@ const worldHead = computed(() => `${cities.value.length} 座城市 · 同步更�
 
     <!-- 轻盈数字是默认样式，未知变体也回退到这里，避免空卡片。 -->
     <template v-else>
-      <div class="widget-head"><span class="head-name">{{ title }}</span><span>此刻 · 正在发生</span></div>
+      <div class="widget-head"><span class="head-label">{{ headLabel }}</span><span>此刻 · 正在发生</span></div>
       <div class="digital-content">
         <div class="digital-time">{{ parts.hh }}<span class="colon">:</span>{{ parts.mm }}</div>
         <div class="digital-right">
