@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import {
   ApiError, loadCardTemplates, loadPersonalLayout, loadSession, savePersonalLayout,
@@ -17,6 +17,7 @@ import { cardEditor, cardView } from '../cards/registry'
 import { existingPlacementSize, knownTemplates } from '../cards/catalog'
 import { changed, compareDraft, draftFrom, saveBody, savedSnapshot, type LayoutDraft } from '../layout/draft'
 import { firstSlot, placementProblem } from '../layout/geometry'
+import { fitScale, homeContentWidth, homeGap, homeRow, virtualShellWidth } from '../layout/canvasScale'
 import { useLayoutDrag } from '../layout/useLayoutDrag'
 import { COLUMNS, MAX_ROWS } from '../station/grid'
 import StationGrid from '../station/StationGrid.vue'
@@ -104,8 +105,23 @@ const available = computed(() => {
 })
 // 画布高度跟随已放置的卡片：至少 5 行，末尾留 1 行空位，上限是服务端给的最大行数。
 const rows = computed(() => Math.min(maxRows.value, Math.max(5, ...currentGrid.value.items.map(p => p.y + p.h + 1))))
+// 画布近真实渲染：内容按「当前窗口下首页的桌面宽度」排版（layout/canvasScale），再整体缩小适配板面。
+// shellWidth 是窗口宽度（钳到首页桌面档），boardWidth 是板面可用内容宽；两者量到之前按 1:1 渲染。
+const shellWidth = ref(0)
+const boardWidth = ref(0)
+const boardScale = computed(() => fitScale(boardWidth.value, homeContentWidth(virtualShellWidth(shellWidth.value))))
+const boardVars = computed(() => {
+  const shell = virtualShellWidth(shellWidth.value)
+  return {
+    '--board-vw': `${shell}px`,
+    '--board-scale': boardScale.value.toFixed(4),
+    '--board-row': `${homeRow(shell).toFixed(3)}px`,
+    '--board-gap-h': `${homeGap(shell).toFixed(3)}px`,
+    '--canvas-rows': rows.value,
+  }
+})
 const drag = useLayoutDrag(() => grid.value?.element, () => viewport.value, () => currentGrid.value.items,
-  () => maxRows.value, reportFailure)
+  () => maxRows.value, reportFailure, () => boardScale.value)
 const { ghost } = drag
 
 function clearPrivate() {
@@ -142,20 +158,30 @@ watch(selectedPosition, resetCoordinates)
 watch(libraryQuery, () => { libraryLimit.value = 16 })
 watch([preview, () => base.value?.siteName], ([active, name]) => { document.title = `${active ? '首页草稿预览' : '布局配置'} · ${name ?? 'webStation'}` }, { immediate: true })
 
+// 量取驱动缩放的两个宽度：窗口宽（钳到首页桌面档）与板面可用内容宽（滚动区内衬减去 board-pad 左右各 10px 内边距）。
+function measureBoard() {
+  shellWidth.value = document.documentElement.clientWidth
+  boardWidth.value = Math.max(0, (viewport.value?.clientWidth ?? 0) - 20)
+}
 // 画布需要横向滚动时才显示手机提示，并把它加入滚动区域的无障碍描述。
 function syncBoardTip() {
   const element = viewport.value
   scrollableBoard.value = !!element && element.scrollWidth > element.clientWidth + 1
 }
+function syncBoard() {
+  measureBoard()
+  syncBoardTip()
+}
 watch(viewport, (element) => {
   boardObserver?.disconnect()
   if (element && typeof ResizeObserver !== 'undefined') {
-    boardObserver ??= new ResizeObserver(syncBoardTip)
+    boardObserver ??= new ResizeObserver(syncBoard)
     boardObserver.observe(element)
   }
-  syncBoardTip()
+  syncBoard()
 }, { flush: 'post' })
-watch([rows, () => draft.value?.items.length], () => { requestAnimationFrame(syncBoardTip) }, { flush: 'post' })
+watch([rows, () => draft.value?.items.length], () => { requestAnimationFrame(syncBoard) }, { flush: 'post' })
+onMounted(() => { window.addEventListener('resize', syncBoard) })
 
 const locked = computed(() => busy.value || verifying.value || identityRetry.value)
 const boardBlocked = computed(() => locked.value || pendingLocalInput.value)
@@ -201,7 +227,7 @@ function shouldLeave() { return !guard.value || window.confirm('布局有未保�
 function unload(event: BeforeUnloadEvent) { if (guard.value) { event.preventDefault(); event.returnValue = '' } }
 onBeforeRouteLeave(shouldLeave)
 watch(guard, enabled => enabled ? window.addEventListener('beforeunload', unload) : window.removeEventListener('beforeunload', unload))
-onUnmounted(() => { window.removeEventListener('beforeunload', unload); boardObserver?.disconnect(); clearPrivate() })
+onUnmounted(() => { window.removeEventListener('resize', syncBoard); window.removeEventListener('beforeunload', unload); boardObserver?.disconnect(); clearPrivate() })
 
 // 拖放、放置等操作的瞬时结果用轻提示：手机上操作位置离页顶很远，写在页顶的提示看不到。
 function reportFailure(message: string) { if (message) notify(message) }
@@ -553,32 +579,40 @@ function closePreview() {
           <p v-if="scrollableBoard" id="board-mobile-tip" class="board-mobile-tip">
             可左右滑动画布。点组件的「＋」添加，再在<a href="#inspector-title">卡片属性</a>中精确调整位置和大小。
           </p>
-          <div ref="viewport" class="board-scroll" role="region" aria-label="可滚动的 24 列画布"
-            :aria-describedby="scrollableBoard ? 'board-help board-mobile-tip' : 'board-help'" tabindex="0">
-            <div class="board-pad">
-              <div class="board-ruler" aria-hidden="true"><span v-for="column in COLUMNS" :key="column">{{ String(column).padStart(2, '0') }}</span></div>
-              <div class="board-area">
-                <div class="cells" :class="{ 'large-grid': rows > 48 }" aria-hidden="true">
-                  <span v-for="cell in rows > 48 ? 0 : COLUMNS * rows" :key="cell" />
-                </div>
-                <StationGrid ref="grid" :layout="currentGrid" :cards="draft.cards" :rows="rows" :candidate="ghost" :selected-id="selectedId"
-                  :held-id="drag.held.value" label="编辑网格" canvas>
-                  <template #controls="{ item, card }">
-                    <div class="tile-controls">
-                      <button class="pick-tile" type="button" :aria-label="`选择 ${card.title}`" :aria-pressed="selectedId === item.cardId"
-                        :disabled="boardBlocked" @click="select(item.cardId)" />
-                      <span class="editor-handle tile-grip" aria-hidden="true" @pointerdown="dragPlaced($event, item, card as SavedCard, 'move')">
-                        <StationIcon name="move" />
-                      </span>
-                      <span class="resizer" aria-hidden="true" @pointerdown="dragPlaced($event, item, card as SavedCard, 'resize')">
-                        <StationIcon name="resize" />
-                      </span>
+            <div ref="viewport" class="board-scroll" role="region" aria-label="可滚动的 24 列画布"
+              :aria-describedby="scrollableBoard ? 'board-help board-mobile-tip' : 'board-help'" tabindex="0">
+              <div class="board-pad" :style="boardVars">
+                <div class="board-ruler" aria-hidden="true"><span v-for="column in COLUMNS" :key="column">{{ String(column).padStart(2, '0') }}</span></div>
+                <!-- 画布近真实渲染：缩放间隔层撑出滚动高度，虚拟外壳按当前窗口的首页桌面宽度复刻，
+                     内容在其中以首页比例排版后整体缩小；容器查询按未缩放的虚拟宽度计算，观感与首页一致。 -->
+                <div class="board-scale">
+                  <div class="board-virtual">
+                    <div class="board-content">
+                      <div class="board-area">
+                        <div class="cells" :class="{ 'large-grid': rows > 48 }" aria-hidden="true">
+                          <span v-for="cell in rows > 48 ? 0 : COLUMNS * rows" :key="cell" />
+                        </div>
+                        <StationGrid ref="grid" :layout="currentGrid" :cards="draft.cards" :rows="rows" :candidate="ghost" :selected-id="selectedId"
+                          :held-id="drag.held.value" label="编辑网格" canvas>
+                          <template #controls="{ item, card }">
+                            <div class="tile-controls">
+                              <button class="pick-tile" type="button" :aria-label="`选择 ${card.title}`" :aria-pressed="selectedId === item.cardId"
+                                :disabled="boardBlocked" @click="select(item.cardId)" />
+                              <span class="editor-handle tile-grip" aria-hidden="true" @pointerdown="dragPlaced($event, item, card as SavedCard, 'move')">
+                                <StationIcon name="move" />
+                              </span>
+                              <span class="resizer" aria-hidden="true" @pointerdown="dragPlaced($event, item, card as SavedCard, 'resize')">
+                                <StationIcon name="resize" />
+                              </span>
+                            </div>
+                          </template>
+                        </StationGrid>
+                      </div>
                     </div>
-                  </template>
-                </StationGrid>
+                  </div>
+                </div>
               </div>
             </div>
-          </div>
           <footer class="board-foot">
             <span><StationIcon name="move" />拖手柄移动</span>
             <span><StationIcon name="resize" />拖右下角改尺寸</span>

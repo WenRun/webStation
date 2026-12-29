@@ -228,28 +228,35 @@
 .board-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .board-scroll { overflow: auto; max-width: 100%; overscroll-behavior: contain; }
 .board-scroll:focus-visible { outline-offset: -2px; }
-.board-pad { --board-gap: 6px; --gap: var(--board-gap); min-width: 620px; padding: 8px 10px 10px; background: #f4f8f5; }
-.board-ruler { position: sticky; top: 0; z-index: 5; display: grid; grid-template-columns: repeat(var(--grid-columns), minmax(0, 1fr)); gap: var(--board-gap); margin-bottom: 5px; padding-block: 2px; text-align: center; color: var(--muted); background: #f4f8f5; font-size: 10px; font-variant-numeric: tabular-nums; line-height: 1.25; }
+/*
+ * 画布近真实渲染：变量由 LayoutView 写入 .board-pad——
+ * --board-vw 是当前窗口下首页外壳的模拟宽度，--board-row/--board-gap-h 是首页行高与间隙（layout/canvasScale），
+ * --board-scale 是适配板面的缩放系数（板面装不下时最小 0.5，交给滚动区横向滚动）。
+ * 虚拟外壳里的容器查询按未缩放的虚拟宽度计算，卡片密度档、字号和间距与首页一致。
+ */
+.board-pad { --board-scale: 1; padding: 8px 10px 10px; background: #f4f8f5; }
+.board-ruler { position: sticky; top: 0; z-index: 5; display: grid; grid-template-columns: repeat(var(--grid-columns), minmax(0, 1fr));
+  gap: calc(var(--board-gap-h) * var(--board-scale)); width: calc(min(var(--board-vw) - 56px, 1280px) * var(--board-scale));
+  margin-inline-start: calc((var(--board-vw) - min(var(--board-vw) - 56px, 1280px)) / 2 * var(--board-scale)); margin-bottom: calc(5px * var(--board-scale));
+  padding-block: 2px; text-align: center; color: var(--muted); background: #f4f8f5; font-size: calc(10px / var(--board-scale)); font-variant-numeric: tabular-nums; line-height: 1.25; }
 .board-ruler > span:nth-child(4n) { color: var(--accent-dark); font-weight: 720; }
 .board-mobile-tip { padding: 7px 12px; background: #f0f7f2; color: var(--muted); font-size: 12px; }
 .board-mobile-tip a { color: var(--accent-dark); text-decoration: underline; text-underline-offset: 2px; }
-/* .board-area 同时作为容器查询的基准：行高按它的内容宽度换算，卡片层和虚线格子层是兄弟节点，共用的变量放在这里。 */
-.board-area { --gap: var(--board-gap, 6px); --row: calc((100cqi + var(--gap)) / var(--grid-columns) - var(--gap)); position: relative; container-type: inline-size; }
-/* 编辑画布始终保持 24 列坐标；行高等于列宽，格子是正方形。虚线格子铺在卡片下方，行数很多时改用背景线以控制节点数量。 */
+/* 缩放间隔层用解析式撑出滚动高度：transform 不参与布局，容器外的占位高度按缩放系数折算。 */
+.board-scale { position: relative; height: calc((var(--canvas-rows) * var(--board-row) + (var(--canvas-rows) - 1) * var(--board-gap-h)) * var(--board-scale)); }
+/* 虚拟外壳是首页 .station-shell 的等宽复刻（无边距，cqi 以它为基准）；内容层复刻 home-screen 的 28px 边距与 1280px 上限。 */
+.board-virtual { width: var(--board-vw); container: boardsim / inline-size; transform: scale(var(--board-scale)); transform-origin: 0 0; }
+.board-content { width: min(100% - 56px, 1280px); margin-inline: auto; --gap: var(--board-gap-h); --row: var(--board-row); position: relative; }
+.board-area { position: relative; }
+/* 编辑画布始终保持 24 列坐标；行高与间隙取首页公式，虚线格子铺在卡片下方，行数很多时改用背景线以控制节点数量。 */
 .edit-grid { min-height: 0; grid-template-rows: repeat(var(--canvas-rows), var(--row)); isolation: isolate; }
 .edit-grid .station-tile { z-index: 1; container: tilebox / size; }
-.edit-grid .tile { container-type: inline-size; padding: 7px 8px; border-radius: 8px; }
-.edit-grid .tile.selected { outline: 2px solid #27815d; outline-offset: -2px; }
-/* 拖动中的卡片变淡，落点由虚影表示。 */
+/* 卡片内边距与首页 .home-grid .tile 相同（cqi 以虚拟外壳为基准，与首页一致）；圆角沿用 tile.css 基础样式。 */
+.edit-grid .tile { container-type: inline-size; padding: clamp(8px, 1.1cqi, 16px); }
+.edit-grid .tile.selected { outline: calc(2px / var(--board-scale)) solid #27815d; outline-offset: calc(-2px / var(--board-scale)); }
+/* 拖动中的卡片变淡，落点由虚影表示；虚影描边按缩放系数反向加粗，视觉粗细不随缩放变化。 */
 .edit-grid .tile.held { opacity: .4; }
-/* 单行卡片只有一格高，多数宽度下放不下 40px 图标：按卡片自身高度判断，矮卡片只显示名称，并让开左上的手柄和右下的缩放角标。 */
-@container tilebox (max-height: 55px) {
-  /* 优先级要高于文件后部窄屏规则里的 .edit-grid .tile 内边距。 */
-  .edit-grid .station-tile .tile { padding: 0 29px 0 30px; }
-  .edit-grid .tile-icon { display: none; }
-  .edit-grid .tile-name { font-size: 12px; }
-  .edit-grid .editor-handle, .edit-grid .resizer { width: 24px; height: min(24px, 100cqh - 6px); }
-}
+.board-pad .station-ghost { border-width: calc(2px / var(--board-scale)); }
 .cells { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(var(--grid-columns), minmax(0, 1fr)); grid-template-rows: repeat(var(--canvas-rows), minmax(0, 1fr)); gap: var(--gap); pointer-events: none; }
 .cells.large-grid { display: block; background-image: linear-gradient(to right, #c7dbcf 1px, transparent 1px), linear-gradient(to bottom, #c7dbcf 1px, transparent 1px); background-size: calc((100% + var(--gap)) / var(--grid-columns)) 100%, 100% calc(var(--row) + var(--gap)); }
 .cells span { border: 1px dashed #c7dbcf; border-radius: 5px; background: #ecf4ee; }
@@ -258,7 +265,7 @@
 .board-foot span { display: inline-flex; align-items: center; gap: 4px; }
 
 /* 卡片上的编辑层：整块用于选中，左上是移动手柄，右下是缩放手柄；都不参与卡片盒子的尺寸。 */
-.tile-controls { position: absolute; inset: 0; border-radius: 8px; pointer-events: none; }
+.tile-controls { position: absolute; inset: 0; border-radius: 14px; pointer-events: none; }
 .pick-tile { position: absolute; inset: 0; width: 100%; padding: 0; border: 0; border-radius: inherit; background: none; pointer-events: auto; cursor: pointer; }
 .pick-tile:focus-visible { outline-offset: -3px; }
 .editor-handle { display: grid; place-items: center; flex: 0 0 auto; width: 25px; height: 24px; padding: 0; border: 0; border-radius: 5px; background: #ffffffd9; color: inherit; cursor: grab; touch-action: none; user-select: none; }
@@ -266,6 +273,11 @@
 .tile-grip { position: absolute; top: 2px; left: 2px; pointer-events: auto; color: #416557; }
 .resizer { position: absolute; right: 3px; bottom: 3px; display: grid; place-items: center; width: 23px; height: 23px; padding: 0; border: 0; border-radius: 5px; background: #ffffffd9; color: #28634b; pointer-events: auto; cursor: nwse-resize; touch-action: none; user-select: none; }
 .resizer .ico { width: 15px; height: 15px; }
+/* 手柄随画布内容一起被缩小，按缩放系数反向放大保持视觉尺寸不变；限定在板面内，组件库里的同名类不受影响。 */
+.board-pad .tile-grip { top: calc(2px / var(--board-scale)); left: calc(2px / var(--board-scale)); }
+.board-pad .editor-handle { width: calc(25px / var(--board-scale)); height: calc(24px / var(--board-scale)); }
+.board-pad .editor-handle .ico, .board-pad .resizer .ico { width: calc(15px / var(--board-scale)); height: calc(15px / var(--board-scale)); }
+.board-pad .resizer { width: calc(23px / var(--board-scale)); height: calc(23px / var(--board-scale)); right: calc(3px / var(--board-scale)); bottom: calc(3px / var(--board-scale)); }
 
 .inspector-inner { padding: 11px; display: grid; gap: 8px; justify-items: start; min-width: 0; }
 .inspector-title { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 13px; font-weight: 730; overflow-wrap: anywhere; }
@@ -320,11 +332,8 @@
   .builder { grid-template-columns: minmax(0, 1fr); }
   .inspector { grid-column: auto; }
   .board-scroll { max-height: 440px; max-height: min(58svh, 440px); }
-  .board-pad { --board-gap: 5px; }
-  .edit-grid .tile { padding: 5px; }
-  .editor-handle, .resizer { width: 34px; height: 34px; }
-  .lib-row .lib-add { width: 34px; height: 34px; }
-  .editor-handle .ico, .resizer .ico { width: 16px; height: 16px; }
+  .lib-row .editor-handle, .lib-row .lib-add { width: 34px; height: 34px; }
+  .lib-row .editor-handle .ico { width: 16px; height: 16px; }
   .geometry-form .field input { min-height: 40px; font-size: 16px; }
   .library-items { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .library-items > :is(.lib-heading, .search, .small-note, .text-button) { grid-column: 1 / -1; }

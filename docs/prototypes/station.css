@@ -139,7 +139,7 @@ a { color: inherit; text-decoration: none; }
 .board-ruler > span:nth-child(4n) { color: var(--accent-dark); font-weight: 720; }
 .board-mobile-tip { padding: 7px 12px; background: #f0f7f2; color: var(--muted); font-size: 12px; }
 .board-mobile-tip a { color: var(--accent-dark); text-decoration: underline; text-underline-offset: 2px; }
-/* 行高等于列宽，格子是正方形；与正式应用一致。 */
+/* 行高等于列宽，格子是正方形；自 PLAT-18 起正式应用改为按首页比例的等比缩放画布，原型此处的画布观感不再是现行依据。 */
 .edit-grid { --row: calc((100cqi + var(--gap)) / var(--grid-columns) - var(--gap)); --gap: var(--board-gap); min-height: 0; grid-template-rows: repeat(var(--rows, 5), var(--row)); isolation: isolate; }
 .cells { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(var(--grid-columns), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows, 5), minmax(0, 1fr)); gap: var(--gap); pointer-events: none; }
 .cells.large-grid { display: block; background-image: linear-gradient(to right, #c7dbcf 1px, transparent 1px), linear-gradient(to bottom, #c7dbcf 1px, transparent 1px); background-size: calc((100% + var(--gap)) / var(--grid-columns)) 100%, 100% calc(var(--row) + var(--gap)); }

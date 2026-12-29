@@ -22,7 +22,7 @@ interface ActiveDrag extends DragSource {
 
 export function useLayoutDrag(grid: () => HTMLElement | undefined, viewport: () => HTMLElement | undefined,
                               positions: () => readonly GridPosition[], maxRows: () => number,
-                              feedback: (notice: string) => void) {
+                              feedback: (notice: string) => void, scale: () => number = () => 1) {
   const ghost = shallowRef<{ rect: GridRect; valid: boolean }>()
   // 最近一次按在把手上的指针手势是否移动到了拖动距离；组件库把手据此区分「点按添加」和拖动结束后浏览器补发的 click。
   const dragged = shallowRef(false)
@@ -62,14 +62,17 @@ export function useLayoutDrag(grid: () => HTMLElement | undefined, viewport: () 
       issue = '请把卡片拖到画布内。'
       return
     }
-    const gap = parseFloat(css.columnGap), stepX = (bounds.width + gap) / COLUMNS
-    // 行高是随画布宽度变化的算式，读不出数值；取已排版的首行高度。
+    const gap = parseFloat(css.columnGap), s = scale()
+    // 画布内容被整体缩小显示：包围盒和指针位移都是屏幕像素，先除以缩放系数换算回虚拟坐标，
+    // 再根据真正渲染的网格反推步长；滚动容器移动后仍保留拖动起点和手柄偏移。
+    const stepX = (bounds.width / s + gap) / COLUMNS
+    // 行高是随画布宽度变化的算式，读不出数值；取已排版的首行高度。排版值不受 transform 缩放影响，无需换算。
     const stepY = parseFloat(css.gridTemplateRows) + parseFloat(css.rowGap)
-    // 根据真正渲染的网格计算列距和行距；滚动容器移动后仍保留拖动起点和手柄偏移。
-    const dx = Math.round((x - current.originX + current.gridLeft - bounds.left) / stepX)
-    const dy = Math.round((y - current.originY + current.gridTop - bounds.top) / stepY)
+    const dx = Math.round(((x - current.originX) + (current.gridLeft - bounds.left)) / (s * stepX))
+    const dy = Math.round(((y - current.originY) + (current.gridTop - bounds.top)) / (s * stepY))
     const rect = current.rect
-    candidate = current.kind === 'add' ? { ...rect, x: Math.floor((x - bounds.left) / stepX), y: Math.floor((y - bounds.top) / stepY) }
+    candidate = current.kind === 'add'
+      ? { ...rect, x: Math.floor((x - bounds.left) / (s * stepX)), y: Math.floor((y - bounds.top) / (s * stepY)) }
       : current.kind === 'move' ? { ...rect, x: rect.x + dx, y: rect.y + dy }
         : { ...rect, w: rect.w + dx, h: rect.h + dy }
     issue = placementProblem(candidate, current.minimum, positions(), current.currentId, maxRows())
