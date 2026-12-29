@@ -90,7 +90,7 @@ public class WorkspaceBackupCodec {
         var normalizedCards = new ArrayList<WorkspaceArchive.Card>();
         var wantedIcons = new HashSet<String>();
         for (var item : items) {
-            fields(item, "ref", "type", "configVersion", "title", "style", "config", "iconRef");
+            fields(item, "ref", "type", "configVersion", "title", "style", "config", "appearance", "iconRef");
             String ref = reference(item.path("ref"));
             String type = string(item.path("type"));
             var plugin = plugins.find(type).orElseThrow(WorkspaceBackupCodec::unsupportedPlugin);
@@ -99,11 +99,13 @@ public class WorkspaceBackupCodec {
             if (knownCards.containsKey(ref)) throw invalid("备份中的卡片标识重复。");
             String iconRef = item.has("iconRef") ? reference(item.path("iconRef")) : null;
             if (iconRef != null) wantedIcons.add(iconRef);
-            // 恢复与新增入口分离：已编译的下架类型仍可恢复，实例一律重新分配 ID、标为私有。
+            // 恢复与新增入口分离：已编译的下架类型仍可恢复，实例一律重新分配 ID、标为私有；
+            // 外观定制随卡片恢复，仍按平台白名单重新校验。
             var row = rules.prepareNew(workspaceId, new CardService.Create(type, string(item.path("title")),
-                    string(item.path("style")), item.get("config"), null), definition.defaultStyle());
+                    string(item.path("style")), item.get("config"), item.get("appearance")), definition.defaultStyle());
             knownCards.put(ref, new RestorableCard(row, iconRef));
-            normalizedCards.add(new WorkspaceArchive.Card(ref, type, definition.configVersion(), row.getTitle(), row.getStyle(), row.getConfig(), iconRef));
+            normalizedCards.add(new WorkspaceArchive.Card(ref, type, definition.configVersion(), row.getTitle(), row.getStyle(),
+                    row.getConfig(), row.getAppearance(), iconRef));
         }
         long cardBytes = knownCards.values().stream().mapToLong(card -> card.row().getDataBytes()).sum();
         rules.checkQuota(knownCards.size(), cardBytes);

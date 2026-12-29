@@ -63,13 +63,13 @@ class CardController {
         return cards.read(identity, id);
     }
 
-    /** 用锁定的上架模板创建未放置卡片，默认私有；发布授权仍需在创建事务内校验。 */
+    /** 用锁定的上架模板创建未放置卡片，一律私有；不提供创建即公开，外观定制按平台白名单校验。 */
     @PostMapping(value = "/cards", consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<CardService.CardSnapshot> create(@AuthenticationPrincipal SessionIdentity identity,
                                                     HttpServletRequest request) throws IOException {
-        var body = JsonRequest.read(request, json, MAX_CARD_REQUEST_BYTES, "baseRevision", "type", "title", "style", "config", "isPublic");
+        var body = JsonRequest.read(request, json, MAX_CARD_REQUEST_BYTES, "baseRevision", "type", "title", "style", "config", "appearance");
         var snapshot = cards.create(identity, baseRevision(body), new CardService.Create(JsonRequest.requiredText(body, "type"),
-                JsonRequest.requiredText(body, "title"), optionalText(body, "style"), body.get("config"), JsonRequest.optionalBoolean(body, "isPublic")));
+                JsonRequest.requiredText(body, "title"), optionalText(body, "style"), body.get("config"), body.get("appearance")));
         return ResponseEntity.status(HttpStatus.CREATED).body(snapshot);
     }
 
@@ -77,10 +77,10 @@ class CardController {
     @PatchMapping(value = "/cards/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
     CardService.CardSnapshot update(@AuthenticationPrincipal SessionIdentity identity, @PathVariable String id,
                                     HttpServletRequest request) throws IOException {
-        var body = JsonRequest.read(request, json, MAX_CARD_REQUEST_BYTES, "baseRevision", "title", "style", "config", "isPublic");
+        var body = JsonRequest.read(request, json, MAX_CARD_REQUEST_BYTES, "baseRevision", "title", "style", "config", "isPublic", "appearance");
         if (body.size() < 2) throw new RequestFailure(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "请提供需要修改的卡片字段。");
         return cards.update(identity, id, baseRevision(body), new CardService.Edit(optionalText(body, "title"),
-                optionalText(body, "style"), body.get("config"), JsonRequest.optionalBoolean(body, "isPublic")));
+                optionalText(body, "style"), body.get("config"), JsonRequest.optionalBoolean(body, "isPublic"), body.get("appearance")));
     }
 
     /** 按工作区修订号删除本人卡片资料并推进修订号；成功返回无正文的 204。 */

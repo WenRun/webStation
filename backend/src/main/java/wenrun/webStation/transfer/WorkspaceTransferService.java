@@ -83,9 +83,9 @@ public class WorkspaceTransferService {
                 cardRefs.put(row.getId(), cardRef);
                 String iconRef = row.getIconAssetId() == null ? null
                         : iconRefs.computeIfAbsent(row.getIconAssetId(), key -> "icon-" + (iconRefs.size() + 1));
-                // 只投影备份白名单，不写实体、公开许可、帐号、草稿或任何站点设置。
+                // 只投影备份白名单，不写实体、公开许可、帐号、草稿或任何站点设置；外观定制是卡片的一部分，随备份携带。
                 contents.add(new WorkspaceArchive.Card(cardRef, row.getType(), row.getConfigVersion(), row.getTitle(),
-                        row.getStyle(), row.getConfig(), iconRef));
+                        row.getStyle(), row.getConfig(), row.getAppearance(), iconRef));
             }
             var positions = layout.findSavedPositions(workspaceId).stream().map(item -> new WorkspaceArchive.Position(
                     cardRefs.get(item.cardId()), item.x(), item.y(), item.w(), item.h())).toList();

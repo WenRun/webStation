@@ -89,7 +89,11 @@ export interface CardDraft {
   style: string
   config: Record<string, unknown>
   isPublic?: boolean
+  appearance?: CardAppearance
 }
+
+/** 本人卡片的外观定制；仅本人视图生效，不投影访客。 */
+export type CardAppearance = import('../cards/appearance').CardAppearance
 
 /** 本人卡片摘要；lanUrl、wanUrl 只出现在本人的列表里，供数据管理页展示，未配置时为 null。 */
 export interface CardSummary {

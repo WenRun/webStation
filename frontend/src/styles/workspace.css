@@ -294,6 +294,13 @@
 .inspector-close { display: grid; place-items: center; width: 26px; height: 26px; flex: 0 0 auto; padding: 0; border: 1px solid var(--line); border-radius: 7px; background: #ffffffc9; color: var(--ink); font-size: 15px; line-height: 1; cursor: pointer; }
 .inspector-close:hover { background: #eef5f0; }
 .inspector-inner { padding: 11px; display: grid; gap: 8px; justify-items: start; min-width: 0; }
+/* 卡片属性抽屉的「配置 / 样式」页签与外观定制控件。 */
+.inspector-tabs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; width: 100%; margin: 0 0 2px; padding: 3px; background: #eef3ee; border: 1px solid var(--line); border-radius: 9px; }
+.inspector-tabs button { border: 0; background: transparent; color: var(--muted); border-radius: 7px; padding: 7px 0; font-weight: 720; font-size: 12px; cursor: pointer; }
+.inspector-tabs button:hover { color: #1b654c; }
+.inspector-tabs button.active { background: #fff; color: var(--ink); box-shadow: 0 2px 6px rgba(44, 43, 79, .08); }
+.appearance-inline { display: flex; align-items: center; gap: 8px; }
+.appearance-inline input[type="color"] { width: 42px; height: 30px; padding: 2px; border: 1px solid var(--line); border-radius: 7px; background: #fff; cursor: pointer; }
 /* 站点配置抽屉的入口按钮（组件库正上方）与内容排版。 */
 .site-config-entry { display: flex; align-items: center; gap: 9px; width: 100%; padding: 10px 11px; border: 1px solid #e5ece6; border-radius: 10px; background: #fff; color: var(--ink); cursor: pointer; text-align: start; }
 .site-config-entry .ico { width: 16px; height: 16px; color: #1b654c; flex: 0 0 auto; }

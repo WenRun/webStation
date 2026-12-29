@@ -70,8 +70,8 @@ public class LayoutService {
 
     @Transactional
     public Saved save(SessionIdentity identity, Save input) {
-        boolean changesPublication = input.newCards().stream().anyMatch(card -> card.input().isPublic() != null)
-                || input.cardUpdates().stream().anyMatch(card -> card.input().isPublic() != null);
+        // 新建一律私有，不带公开字段；公开变更只可能来自已有卡片的 cardUpdates。
+        boolean changesPublication = input.cardUpdates().stream().anyMatch(card -> card.input().isPublic() != null);
         if (input.items().size() > CardRules.MAX_CARDS || input.newCards().size() > CardRules.MAX_CARDS
                 || input.cardUpdates().size() > CardRules.MAX_CARDS) throw tooMany();
         workspaces.lockWriterAccount(identity, changesPublication);

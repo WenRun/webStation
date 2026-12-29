@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import {
   ApiError, loadCardTemplates, loadPersonalLayout, loadSession, savePersonalLayout,
-  type CardDraft, type CardTemplate, type GridPosition, type GridRect, type PersonalLayout, type SavedCard, type StationAppearance,
+  type CardAppearance, type CardDraft, type CardTemplate, type GridPosition, type GridRect, type PersonalLayout, type SavedCard, type StationAppearance,
 } from '../app/api'
 import { useSessionRead } from '../app/session'
 import AppDialog from '../app/dialog/AppDialog.vue'
@@ -11,13 +11,13 @@ import ConfirmDialog from '../app/dialog/ConfirmDialog.vue'
 import StationIcon from '../app/StationIcon.vue'
 import { typeIcon } from '../app/icons'
 import { notify } from '../app/toast'
-import CardPublication from '../cards/CardPublication.vue'
 import { publicationLabel } from '../cards/publication'
 import { cardEditor, cardView } from '../cards/registry'
 import { existingPlacementSize, knownTemplates } from '../cards/catalog'
 import { changed, compareDraft, draftFrom, saveBody, savedSnapshot, type LayoutDraft } from '../layout/draft'
 import { firstSlot, placementProblem } from '../layout/geometry'
 import { fitScale, homeGap, homeRow, virtualShellWidth } from '../layout/canvasScale'
+import CardInspector from '../layout/CardInspector.vue'
 import { useLayoutDrag } from '../layout/useLayoutDrag'
 import { COLUMNS, MAX_ROWS } from '../station/grid'
 import { initialBackgroundIndex } from '../station/background'
@@ -41,8 +41,7 @@ const latest = shallowRef<PersonalLayout>()
 const selectedId = ref('')
 const preview = ref(false)
 const previewWidth = ref<'current' | 'tablet' | 'phone'>('current')
-const form = shallowRef<{ definition: CardTemplate; initial: CardDraft; rect?: GridRect; cardId?: string }>()
-const formPublic = ref(false)
+const form = shallowRef<{ definition: CardTemplate; initial: CardDraft; rect: GridRect }>()
 const formProblem = ref('')
 // 保存、检查版本等请求的失败原因留在页面里直到下一次操作；拖放等瞬时反馈走右下角提示。
 const failure = ref('')
@@ -70,23 +69,13 @@ const currentGrid = computed(() => ({ columns: 24 as const, items: draft.value?.
 const dirty = computed(() => !!base.value && !!draft.value && changed(base.value, draft.value))
 const selectedPosition = computed(() => draft.value?.items.find(item => item.cardId === selectedId.value))
 const selected = computed(() => draft.value?.cards.find(card => card.id === selectedId.value))
-const selectedStyle = computed(() => {
-  const card = selected.value
-  return card && definition(card.type)?.styles.find(style => style.id === card.style)?.label || card?.style || ''
-})
 const savedPublication = computed(() => {
   const card = base.value?.cards.find(card => card.id === selectedId.value)
   return publicationLabel(card?.isPublic ?? false, !!base.value?.layout.items.some(item => item.cardId === selectedId.value))
 })
-const coordinates = reactive<{ [Key in keyof GridRect]: number | string }>({ x: '', y: '', w: '', h: '' })
-const coordinateFields = [
-  { key: 'x', label: '起始列' }, { key: 'y', label: '起始行' }, { key: 'w', label: '宽 · 列数' }, { key: 'h', label: '高 · 行数' },
-] as const
-const geometryDirty = computed(() => {
-  const p = selectedPosition.value
-  return !!p && (coordinates.x !== p.x + 1 || coordinates.y !== p.y + 1 || coordinates.w !== p.w || coordinates.h !== p.h)
-})
-const pendingLocalInput = computed(() => !!form.value || geometryDirty.value)
+// 卡片属性抽屉里未应用的坐标输入也属于未保存内容，离开页面前要确认。
+const inspectorPending = ref(false)
+const pendingLocalInput = computed(() => !!form.value || inspectorPending.value)
 const guard = computed(() => dirty.value || pendingLocalInput.value || busy.value)
 const editor = computed(() => form.value && cardEditor(form.value.definition.type))
 const definitions = computed(() => knownTemplates(templates.value, seenDefinitions.value, base.value?.installed ?? [], latest.value?.installed ?? []))
@@ -162,7 +151,7 @@ function clearPrivate() {
   seenDefinitions.value = []
   selectedId.value = ''
   siteConfigOpen.value = false
-  preview.value = formPublic.value = false
+  preview.value = false
   busy.value = verifying.value = identityRetry.value = revisionConflict.value = false
   failure.value = formProblem.value = libraryQuery.value = ''
   confirming.value = undefined
@@ -182,7 +171,6 @@ watch(loaded, value => {
 // 快照清空（换号、退出）时一并撤下顶栏的「查看访客页」，不等新的快照到达。
 watch(() => base.value?.canPublish, (value) => { canPublish.value = value === true }, { immediate: true })
 watch(error, cause => { if (cause instanceof ApiError && cause.status === 401) expireSession() })
-watch(selectedPosition, resetCoordinates)
 watch(libraryQuery, () => { libraryLimit.value = 16 })
 watch([preview, () => base.value?.siteName], ([active, name]) => { document.title = `${active ? '首页草稿预览' : '布局配置'} · ${name ?? 'webStation'}` }, { immediate: true })
 
@@ -267,12 +255,6 @@ function adopt(snapshot: PersonalLayout, next: LayoutDraft) {
   latest.value = undefined
   revisionConflict.value = false
   if (!next.items.some(item => item.cardId === selectedId.value)) selectedId.value = ''
-  resetCoordinates()
-}
-
-function resetCoordinates() {
-  const p = selectedPosition.value
-  Object.assign(coordinates, p ? { x: p.x + 1, y: p.y + 1, w: p.w, h: p.h } : { x: '', y: '', w: '', h: '' })
 }
 
 function select(cardId: string) {
@@ -319,41 +301,27 @@ function openNew(template: CardTemplate, proposed?: GridRect) {
   if (draft.value.cards.length >= 1000) { notify('已达 1000 张卡片上限。'); return }
   const rect = slotFor(template, proposed)
   if (rect) {
-    formPublic.value = false
+    // 新建一律私有：表单不提供公开选项，卡片创建后由发布管理员在属性抽屉决定是否公开。
     formProblem.value = ''
     form.value = { definition: template, rect, initial: { title: '', style: template.defaultStyle, config: {} } }
   }
 }
 
-function openEdit() {
-  const card = selected.value
-  const template = card && definition(card.type)
-  if (boardBlocked.value || !card || !template || !cardEditor(template.type)) return
-  if (card.configVersion !== template.configVersion) { notify('当前组件版本不能编辑这张卡片。'); return }
-  formPublic.value = card.isPublic
-  formProblem.value = ''
-  form.value = { definition: template, cardId: card.id, initial: card }
-}
-
+// 新建弹窗只负责创建；已放置卡片的资料编辑在属性抽屉的配置页签完成。
 function applyDetails(details: CardDraft) {
   const active = form.value, current = draft.value
   if (!active || !current || locked.value) return
-  if (!active.cardId && !templates.value.some(template => template.type === active.definition.type)) {
+  if (!templates.value.some(template => template.type === active.definition.type)) {
     formProblem.value = '该组件已不在新增目录中，请取消新建表单。'
     return
   }
-  if (active.cardId) {
-    draft.value = { ...current, cards: current.cards.map(card => card.id === active.cardId
-      ? { ...card, ...details, isPublic: base.value?.canPublish ? formPublic.value : card.isPublic } : card) }
-  } else if (active.rect) {
-    const rect = slotFor(active.definition, active.rect)
-    if (!rect) { formProblem.value = '预留的位置已被占用或不再有效，请关闭表单后重新放置。'; return }
-    const id = `tmp-${++tempId}`
-    draft.value = { items: [...current.items, { ...rect, cardId: id }], cards: [...current.cards,
-      { id, ...details, type: active.definition.type, configVersion: active.definition.configVersion, isPublic: base.value?.canPublish === true && formPublic.value }] }
-    selectedId.value = id
-    revealSelected(id)
-  }
+  const rect = slotFor(active.definition, active.rect)
+  if (!rect) { formProblem.value = '预留的位置已被占用或不再有效，请关闭表单后重新放置。'; return }
+  const id = `tmp-${++tempId}`
+  draft.value = { items: [...current.items, { ...rect, cardId: id }], cards: [...current.cards,
+    { id, ...details, type: active.definition.type, configVersion: active.definition.configVersion, isPublic: false }] }
+  selectedId.value = id
+  revealSelected(id)
   form.value = undefined
   notify('资料已应用到草稿，尚未保存到首页。')
 }
@@ -361,9 +329,26 @@ function applyDetails(details: CardDraft) {
 function setDraftPublication(value: boolean) {
   const current = draft.value, id = selectedId.value
   if (!current || !base.value?.canPublish || boardBlocked.value || !selectedPosition.value) return
-  // 属性区只修改草稿。访客页不读此处状态，仍以一次完整布局保存为准。
+  // 属性抽屉只修改草稿，且是发布卡片的唯一界面入口。访客页不读此处状态，仍以一次完整布局保存为准。
   draft.value = { ...current, cards: current.cards.map(card => card.id === id ? { ...card, isPublic: value } : card) }
   notify('公开设置已应用到草稿，保存布局后生效。')
+}
+
+// 属性抽屉配置页签的卡片设置表单：整体替换资料，外观定制不随表单变化。
+function applyCardDetails(details: CardDraft) {
+  const current = draft.value, id = selectedId.value
+  if (!current || locked.value || !selectedPosition.value) return
+  draft.value = { ...current, cards: current.cards.map(card => card.id === id
+    ? { ...card, title: details.title, style: details.style, config: details.config } : card) }
+  notify('资料已应用到草稿，尚未保存到首页。')
+}
+
+// 属性抽屉样式页签：外观定制实时写草稿（已是规范化后的值），保存布局后生效。
+// 空对象也要随卡提交：服务端把省略的 appearance 解释为保持原值，只有显式空对象才表示恢复平台样式。
+function applyCardAppearance(value: CardAppearance) {
+  const current = draft.value, id = selectedId.value
+  if (!current || locked.value || !selectedPosition.value) return
+  draft.value = { ...current, cards: current.cards.map(card => card.id === id ? { ...card, appearance: value } : card) }
 }
 
 function moveCard(id: string, rect: GridRect) {
@@ -374,15 +359,6 @@ function moveCard(id: string, rect: GridRect) {
   draft.value = { ...current, items: current.items.map(item => item.cardId === id ? { ...rect, cardId: id } : item) }
   selectedId.value = id
   reportStatus('位置和尺寸已应用到草稿。')
-}
-
-function applyCoordinates() {
-  const { x, y, w, h } = coordinates
-  if ([x, y, w, h].some(value => typeof value !== 'number' || !Number.isSafeInteger(value))) {
-    notify('起始列、行、宽和高都必须填写整数。')
-    return
-  }
-  moveCard(selectedId.value, { x: Number(x) - 1, y: Number(y) - 1, w: Number(w), h: Number(h) })
 }
 
 function removeFromLayout() {
@@ -657,38 +633,21 @@ function closePreview() {
             </div>
         </section>
 
-        <!-- 卡片属性是半透明侧拉抽屉：点选画布卡片才滑出，平时完全让位给画布；inert 保证关闭态不可聚焦。 -->
+        <!-- 卡片属性是半透明侧拉抽屉：点选画布卡片才滑出，平时完全让位给画布；inert 保证关闭态不可聚焦。
+             抽屉分「配置」「样式」两页签：配置承载位置尺寸、卡片设置表单与发布开关，样式承载本人外观定制。 -->
         <section class="panel inspector" :class="{ open: !!selected }" :inert="!selected" aria-label="卡片属性">
           <div class="panel-head">
             <div>
               <h2 id="inspector-title" tabindex="-1">卡片属性</h2>
-              <p>精确调整位置和大小。</p>
+              <p>配置卡片内容，定制本人视觉样式。</p>
             </div>
             <button class="inspector-close" type="button" aria-label="关闭卡片属性" @click="selectedId = ''">×</button>
           </div>
-          <div class="inspector-inner">
-            <template v-if="selected && selectedPosition">
-              <div class="inspector-title"><StationIcon :name="typeIcon(definition(selected.type)?.icon)" /><strong>{{ selected.title }}</strong></div>
-              <p class="small-note">{{ definition(selected.type)?.name ?? selected.type }} · {{ selectedStyle }}</p>
-              <button class="button subtle compact block" type="button" :disabled="boardBlocked || !cardEditor(selected.type)" @click="openEdit">卡片设置</button>
-              <form id="geometry-form" class="geometry-form" novalidate @submit.prevent="applyCoordinates">
-                <div class="inspector-grid">
-                  <label v-for="field in coordinateFields" :key="field.key" class="field" :for="`pos-${field.key}`">{{ field.label }}
-                    <input :id="`pos-${field.key}`" v-model.number="coordinates[field.key]" type="number" step="1" min="1"
-                      :max="field.key === 'x' || field.key === 'w' ? COLUMNS : maxRows" :disabled="locked || !!form" />
-                  </label>
-                </div>
-                <button class="button tint compact block" type="submit" :disabled="locked || !!form || !geometryDirty">应用位置尺寸</button>
-                <button v-if="geometryDirty" class="text-button" type="button" :disabled="locked" @click="resetCoordinates">取消坐标修改</button>
-              </form>
-              <p class="small-note">位置从 1 起算。可用这些数值代替拖拽。</p>
-              <template v-if="base.canPublish">
-                <p class="small-note">已保存状态：{{ savedPublication }}</p>
-                <CardPublication :model-value="selected.isPublic" :disabled="boardBlocked" :type="selected.type" draft @update:model-value="setDraftPublication" />
-              </template>
-              <button class="button danger compact block" type="button" :disabled="boardBlocked" @click="removeFromLayout">移出布局</button>
-            </template>
-          </div>
+          <CardInspector v-if="selected && selectedPosition" :card="selected" :position="selectedPosition"
+            :template="definition(selected.type)" :editor="cardEditor(selected.type)" :preview="cardView(selected.type)"
+            :can-publish="base.canPublish" :saved-publication="savedPublication" :disabled="locked || !!form"
+            @geometry="moveCard(selected.id, $event)" @details="applyCardDetails" @publication="setDraftPublication"
+            @appearance="applyCardAppearance" @pending="inspectorPending = $event" @remove="removeFromLayout" />
         </section>
 
         <!-- 站点配置抽屉：与卡片属性抽屉互斥（点卡片时收起），保存成功后画布顶栏与背景立即更新。 -->
@@ -727,14 +686,10 @@ function closePreview() {
     </div>
   </Teleport>
 
-  <AppDialog v-if="form && editor" :title="form.cardId ? '编辑卡片资料' : `新建${form.definition.name}卡`"
-    description="资料和位置一起保存。现在只将改动应用到草稿。" :locked="locked" @close="form = undefined">
+  <AppDialog v-if="form && editor" :title="`新建${form.definition.name}卡`"
+    description="资料和位置一起保存，卡片以私有创建。现在只将改动应用到草稿。" :locked="locked" @close="form = undefined">
     <component :is="editor" :definition="form.definition" :initial="form.initial" :preview="cardView(form.definition.type)"
-      form-id="layout-card-form" :disabled="locked" :stale="false" @save="applyDetails">
-      <template v-if="base?.canPublish" #platform-options>
-        <CardPublication v-model="formPublic" :disabled="locked" :type="form.definition.type" draft />
-      </template>
-    </component>
+      form-id="layout-card-form" :disabled="locked" :stale="false" @save="applyDetails" />
     <p v-if="formProblem" class="form-error" role="alert">{{ formProblem }}</p>
     <template #actions>
       <button class="button" type="button" :disabled="locked" @click="form = undefined">取消</button>

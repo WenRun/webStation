@@ -61,20 +61,21 @@ class LayoutController {
                 JsonRequest.requiredInt(row, "w"), JsonRequest.requiredInt(row, "h"));
     }
 
-    /** 解析本次布局内的临时实例；配置版本与最终 ID 由服务端决定，公开许可须在事务内重新授权。 */
+    /** 解析本次布局内的临时实例；配置版本与最终 ID 由服务端决定，新建一律私有，不接受公开字段。 */
     private static LayoutService.NewCard newCard(JsonNode row) {
-        JsonRequest.onlyFields(row, "clientId", "type", "title", "style", "config", "isPublic");
+        JsonRequest.onlyFields(row, "clientId", "type", "title", "style", "config", "appearance");
         return new LayoutService.NewCard(reference(row, "clientId"),
                 new CardService.Create(JsonRequest.requiredText(row, "type"), JsonRequest.requiredText(row, "title"),
-                        optionalText(row, "style"), row.get("config"), JsonRequest.optionalBoolean(row, "isPublic")));
+                        optionalText(row, "style"), row.get("config"), row.get("appearance")));
     }
 
-    /** 解析已有卡片的可编辑字段；配置整体替换，省略字段则保留原值；公开设置由服务层授权。 */
+    /** 解析已有卡片的可编辑字段；配置与外观整体替换，省略字段则保留原值；公开设置由服务层授权。 */
     private static LayoutService.Update update(JsonNode row) {
-        JsonRequest.onlyFields(row, "cardId", "title", "style", "config", "isPublic");
+        JsonRequest.onlyFields(row, "cardId", "title", "style", "config", "isPublic", "appearance");
         if (row.size() < 2) throw JsonRequest.invalidRequest();
         return new LayoutService.Update(reference(row, "cardId"),
-                new CardService.Edit(optionalText(row, "title"), optionalText(row, "style"), row.get("config"), JsonRequest.optionalBoolean(row, "isPublic")));
+                new CardService.Edit(optionalText(row, "title"), optionalText(row, "style"), row.get("config"),
+                        JsonRequest.optionalBoolean(row, "isPublic"), row.get("appearance")));
     }
 
     /** 限制批量清单的数量，空位置清单表示清空画布，不删除现有卡片。 */

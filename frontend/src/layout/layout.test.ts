@@ -62,9 +62,10 @@ describe('personal layout draft', () => {
     expect(changed(publish, draft)).toBe(true)
     expect(saveBody(publish, draft).cardUpdates).toEqual([{ cardId: 'a', isPublic: true }])
     expect(saveBody(publish, draftFrom(publish)).cardUpdates).toEqual([])
+    // 新建一律私有：即使草稿里的新卡带着旧公开标记，newCards 也不携带 isPublic。
     const created = { ...card('tmp-1'), isPublic: true }
     expect(saveBody(publish, { items: [...draft.items, pos('tmp-1', 18)], cards: [...draft.cards, created] }).newCards[0])
-      .toMatchObject({ clientId: 'tmp-1', isPublic: true })
+      .toEqual({ clientId: 'tmp-1', type: 'link', title: 'tmp-1', style: 'light', config: { wanUrl: 'https://example.test/' } })
   })
 
   it('does not reapply publication after permissions change or overwrite a remote withdrawal', () => {

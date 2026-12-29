@@ -11,7 +11,9 @@ export const draftFrom = (base: PersonalLayout): LayoutDraft => ({ items: base.l
 const byId = (cards: SavedCard[]) => new Map(cards.map(card => [card.id, card]))
 const positions = (items: GridPosition[]) => new Map(items.map(item => [item.cardId, item]))
 
-function details({ title, style, config }: SavedCard): CardDraft { return { title, style, config } }
+function details({ title, style, config, appearance }: SavedCard): CardDraft {
+  return { title, style, config, ...(appearance ? { appearance } : {}) }
+}
 
 function stableJson(value: unknown) {
   return JSON.stringify(value, (_key, entry: unknown) => entry && typeof entry === 'object' && !Array.isArray(entry)
@@ -20,6 +22,7 @@ function stableJson(value: unknown) {
 
 const sameContent = (a: SavedCard, b: SavedCard) => a.title === b.title && a.style === b.style
   && stableJson(a.config) === stableJson(b.config)
+  && stableJson(a.appearance ?? null) === stableJson(b.appearance ?? null)
 const sameDetails = (a: SavedCard, b: SavedCard) => a.isPublic === b.isPublic && sameContent(a, b)
 
 function samePosition(a?: GridPosition, b?: GridPosition) {
@@ -44,8 +47,9 @@ export function saveBody(base: PersonalLayout, draft: LayoutDraft): LayoutSave {
     items: [...draft.items].sort(readingOrder).map(({ cardId, ...rect }) => ({
       ...rect, ...(initial.has(cardId) ? { cardId } : { clientId: cardId }),
     })),
+    // 新建一律私有：newCards 不携带公开字段；外观定制随 details 一起提交。
     newCards: draft.cards.filter(card => !initial.has(card.id) && used.has(card.id))
-      .map(card => ({ clientId: card.id, type: card.type, ...details(card), ...(card.isPublic ? { isPublic: true } : {}) })),
+      .map(card => ({ clientId: card.id, type: card.type, ...details(card) })),
     cardUpdates: draft.cards.flatMap(card => {
       const before = initial.get(card.id)
       if (!before || sameDetails(before, card)) return []

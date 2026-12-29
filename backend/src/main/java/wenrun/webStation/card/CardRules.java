@@ -28,16 +28,18 @@ public class CardRules {
     public CardRow prepareNew(String workspaceId, CardService.Create input, String effectiveDefaultStyle) {
         CardPlugin plugin = plugins.require(input.type());
         CardDefinition definition = plugin.definition();
+        // 新建一律私有；外观定制由平台级白名单校验，与插件业务配置分开。
         var card = new CardService.Card(UUID.randomUUID().toString(), definition.type(), definition.configVersion(),
                 title(input.title()), style(definition, input.style() == null ? effectiveDefaultStyle : input.style()),
-                Boolean.TRUE.equals(input.isPublic()), plugin.normalize(input.config()));
+                false, plugin.normalize(input.config()), CardAppearance.normalize(input.appearance()));
         return row(workspaceId, card);
     }
 
     public CardRow prepareEdit(CardRow existing, CardService.Edit input) {
         CardService.Card before = existing.toCard();
         // 即使插件类型或旧配置已经不可编辑，也要能单独撤回授权，不重新解释私人资料。
-        if (Boolean.FALSE.equals(input.isPublic()) && input.title() == null && input.style() == null && input.config() == null) {
+        if (Boolean.FALSE.equals(input.isPublic()) && input.title() == null && input.style() == null
+                && input.config() == null && input.appearance() == null) {
             return before.isPublic() ? new CardRow(existing.getWorkspaceId(), privateVersion(before), existing.getDataBytes()) : existing;
         }
         CardPlugin plugin = plugins.require(before.type());
@@ -45,12 +47,13 @@ public class CardRules {
         if (before.configVersion() != definition.configVersion()) {
             throw new RequestFailure(HttpStatus.CONFLICT, "UNSUPPORTED_CARD_CONFIG_VERSION", "当前版本不能编辑这张卡片。");
         }
-        // 配置整体替换，省略某个地址即可清除；类型和归属不随资料编辑变化，未提交公开许可则保持原值。
+        // 配置与外观都是整体替换，省略键即可清除；类型和归属不随资料编辑变化，未提交公开许可则保持原值。
         var card = new CardService.Card(before.id(), before.type(), before.configVersion(),
                 input.title() == null ? before.title() : title(input.title()),
                 input.style() == null ? before.style() : style(definition, input.style()),
                 input.isPublic() == null ? before.isPublic() : input.isPublic(),
-                input.config() == null ? before.config() : plugin.normalize(input.config()));
+                input.config() == null ? before.config() : plugin.normalize(input.config()),
+                input.appearance() == null ? before.appearance() : CardAppearance.normalize(input.appearance()));
         return card.equals(before) ? existing : row(existing.getWorkspaceId(), card);
     }
 
@@ -69,7 +72,8 @@ public class CardRules {
     }
 
     private static CardService.Card privateVersion(CardService.Card card) {
-        return new CardService.Card(card.id(), card.type(), card.configVersion(), card.title(), card.style(), false, card.config());
+        return new CardService.Card(card.id(), card.type(), card.configVersion(), card.title(), card.style(), false, card.config(),
+                card.appearance());
     }
 
     private static String title(String value) {

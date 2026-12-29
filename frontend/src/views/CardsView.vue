@@ -32,7 +32,6 @@ let knownUsername: string | undefined
 const formError = ref('')
 const needsRefresh = ref(false)
 const busy = ref(false)
-const publishChoice = ref(false)
 let operation: AbortController | undefined
 const editor = shallowRef<{ id?: string; definition: CardTemplate; revision: number; initial: CardDraft }>()
 const confirmation = shallowRef<{ card: CardSummary; revision: number }>()
@@ -100,7 +99,6 @@ function clearAction() {
   busy.value = false
   editor.value = undefined
   picking.value = false
-  publishChoice.value = false
   confirmation.value = undefined
   formError.value = ''
   needsRefresh.value = false
@@ -250,7 +248,6 @@ function openEdit(card: CardSummary) {
       return
     }
     // 编辑以详情快照为基准，不用可能早于单卡数据的列表修订号。
-    publishChoice.value = snapshot.card.isPublic
     editor.value = { id: card.id, definition, revision: snapshot.revision, initial: snapshot.card }
   })
 }
@@ -259,12 +256,10 @@ function submitCard(draft: CardDraft) {
   const active = editor.value
   const list = shown.value?.list
   if (!active || !list) return
-  // 省略未改动的公开标志，普通账号始终只提交可编辑的资料字段。
-  const payload = list.canPublish && publishChoice.value !== (active.initial.isPublic ?? false)
-    ? { ...draft, isPublic: publishChoice.value } : draft
+  // 数据管理页不提供公开开关：卡片以私有创建，发布在布局页属性抽屉完成。
   void perform(async (signal) => {
-    if (active.id) await saveCard(list.viewer.username, active.id, active.revision, payload, signal)
-    else await createCard(list.viewer.username, active.definition.type, active.revision, payload, signal)
+    if (active.id) await saveCard(list.viewer.username, active.id, active.revision, draft, signal)
+    else await createCard(list.viewer.username, active.definition.type, active.revision, draft, signal)
     if (signal.aborted) return
     notify(active.id ? '卡片已保存。' : '卡片已新建，尚未放置。')
     // 清除筛选，让新建卡片出现在列表第一页。
@@ -401,11 +396,7 @@ function confirmDelete() {
 
     <AppDialog v-if="editor && activeEditor" :title="`${editor.id ? '编辑' : '新建'}${editor.definition.name}卡`" :locked="blocked" @close="clearAction">
       <component :is="activeEditor" :definition="editor.definition" :initial="editor.initial" :preview="preview" form-id="card-form"
-        :disabled="blocked" :stale="needsRefresh" @save="submitCard">
-        <template v-if="shown.list.canPublish" #platform-options>
-          <CardPublication v-model="publishChoice" :disabled="blocked || needsRefresh" :type="editor.definition.type" />
-        </template>
-      </component>
+        :disabled="blocked" :stale="needsRefresh" @save="submitCard" />
       <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
       <template #actions>
         <button v-if="needsRefresh" class="button" type="button" :disabled="blocked" @click="refresh">取消操作并刷新列表</button>

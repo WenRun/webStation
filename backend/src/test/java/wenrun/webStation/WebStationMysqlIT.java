@@ -165,8 +165,8 @@ class WebStationMysqlIT {
                 SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()
                   AND table_name = 'site_settings' AND column_name = 'lan_origins'
                 """, Long.class)).isOne();
-        // 最后一步同时执行 V11、V12 与 V13：删除内网入口列、补种时钟与搜索框目录行，均不覆盖既有数据。
-        assertThat(DatabaseMigration.migrate(dataSource).migrationsExecuted).isEqualTo(3);
+        // 最后一步同时执行 V11、V12、V13 与 V14：删除内网入口列、补种时钟与搜索框目录行、新增卡片外观列，均不覆盖既有数据。
+        assertThat(DatabaseMigration.migrate(dataSource).migrationsExecuted).isEqualTo(4);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM plugin_catalog WHERE type='link' AND listed=FALSE AND name_override='保留的运营名称'", Long.class)).isOne();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM plugin_catalog WHERE type='search'", Long.class)).isOne();
         // V11 删除已停用的内网入口列，同一行上的注册开关保持原值。
@@ -990,7 +990,7 @@ class WebStationMysqlIT {
     }
 
     private CardService.Card fixtureCard(String title, JsonNode config) {
-        return new CardService.Card(UUID.randomUUID().toString(), "link", 1, title, "light", false, config);
+        return new CardService.Card(UUID.randomUUID().toString(), "link", 1, title, "light", false, config, null);
     }
 
     private void seedCards(CardOwner owner, List<CardService.Card> fixtures) {
@@ -1176,22 +1176,31 @@ class WebStationMysqlIT {
             assertThat(guest(null).path("cards").size()).isZero();
 
             String privateId = cardId(createLink(publisher, 0, "仅本人资料", null, Map.of("wanUrl", "https://private-note.test/")));
-            var stagedRequest = json.readTree(linkRequest(1, "已授权的双地址", "dark", Map.of(
-                    "lanUrl", "http://private-lan.test/secret", "wanUrl", "https://visitor.test/guide"))).asObject().put("isPublic", true);
-            var created = api("POST", "/api/me/cards", publisher.cookie(), publisher.token(), stagedRequest.toString());
+            // 新建一律私有：创建请求携带公开字段被整体拒绝，公开只能走已有卡片的编辑路径。
+            assertError(api("POST", "/api/me/cards", publisher.cookie(), publisher.token(),
+                    json.readTree(linkRequest(1, "带公开字段", "dark", Map.of(
+                            "lanUrl", "http://private-lan.test/secret", "wanUrl", "https://visitor.test/guide")))
+                            .asObject().put("isPublic", true).toString()), 400, "INVALID_REQUEST");
+            var created = api("POST", "/api/me/cards", publisher.cookie(), publisher.token(), linkRequest(1, "已授权的双地址", "dark", Map.of(
+                    "lanUrl", "http://private-lan.test/secret", "wanUrl", "https://visitor.test/guide")));
             assertThat(created.statusCode()).isEqualTo(201);
             String publicId = cardId(successData(created).path("card"));
+            assertThat(successData(api("PATCH", "/api/me/cards/" + publicId, publisher.cookie(), publisher.token(),
+                    "{\"baseRevision\":2,\"isPublic\":true}")).path("revision").asLong()).isEqualTo(3);
             assertThat(guest(null).path("cards").size()).isZero();
             assertThat(placed(publisher, publicId)).isFalse();
             var list = successData(api("GET", "/api/me/cards", publisher.cookie(), null, null));
             assertThat(list.path("canPublish").asBoolean()).isTrue();
             assertThat(list.toString()).contains("\"isPublic\":true");
 
-            var saved = successData(putLayout(publisher, 2,
+            var saved = successData(putLayout(publisher, 3,
                     List.of(position(privateId, 0, 0, 6, 1), position(publicId, 18, 9, 6, 1), temporaryPosition("lan-only", 6, 18, 6, 1)),
-                    List.of(Map.of("clientId", "lan-only", "type", "link", "title", "无外网地址", "config", Map.of("lanUrl", "http://lan-only.test/"), "isPublic", true)), List.of()));
-            assertThat(saved.path("revision").asLong()).isEqualTo(3);
+                    List.of(Map.of("clientId", "lan-only", "type", "link", "title", "无外网地址", "config", Map.of("lanUrl", "http://lan-only.test/"))), List.of()));
+            assertThat(saved.path("revision").asLong()).isEqualTo(4);
             String lanId = saved.path("newCardIds").path("lan-only").stringValue();
+            // lan-only 同样以私有创建，公开走编辑路径。
+            assertThat(successData(api("PATCH", "/api/me/cards/" + lanId, publisher.cookie(), publisher.token(),
+                    "{\"baseRevision\":4,\"isPublic\":true}")).path("revision").asLong()).isEqualTo(5);
             // 模拟历史资料带有附加字段，公开 DTO 仍只构造可见字段，不透传原始 JSON。
             jdbc.update("UPDATE card_instances SET config = JSON_SET(config, '$.privateFixture', 'keep-private') WHERE id = ?", publicId);
             var publicView = guest(null);
@@ -1221,26 +1230,26 @@ class WebStationMysqlIT {
             assignPublishingFixture(jdbc, publisher);
 
             assertError(api("PATCH", "/api/me/cards/" + publicId, publisher.cookie(), publisher.token(),
-                    "{\"baseRevision\":2,\"isPublic\":false}"), 409, "REVISION_CONFLICT");
+                    "{\"baseRevision\":3,\"isPublic\":false}"), 409, "REVISION_CONFLICT");
             assertThat(guest(null)).isEqualTo(publicView);
             // 旧数据即使已超限，也不能阻止撤回这种不新增资料的操作。
             int privateBytes = jdbc.queryForObject("SELECT data_bytes FROM card_instances WHERE id = ?", Integer.class, privateId);
             jdbc.update("UPDATE card_instances SET data_bytes = 2097152 WHERE id = ?", privateId);
             var withdrawn = successData(api("PATCH", "/api/me/cards/" + publicId, publisher.cookie(), publisher.token(),
-                    "{\"baseRevision\":3,\"isPublic\":false}"));
+                    "{\"baseRevision\":5,\"isPublic\":false}"));
             jdbc.update("UPDATE card_instances SET data_bytes = ? WHERE id = ?", privateBytes, privateId);
-            assertThat(withdrawn.path("revision").asLong()).isEqualTo(4);
+            assertThat(withdrawn.path("revision").asLong()).isEqualTo(6);
             assertThat(guest(null).path("cards").size()).isOne();
             assertThat(cardId(guest(null).path("cards").get(0))).isEqualTo(lanId);
             assertThat(home(publisher).toString()).contains(publicId, "private-lan.test");
 
-            successData(putLayout(publisher, 4, List.of(position(privateId, 0, 0, 6, 1)), List.of(), List.of()));
+            successData(putLayout(publisher, 6, List.of(position(privateId, 0, 0, 6, 1)), List.of(), List.of()));
             assertThat(guest(null).path("cards").size()).isZero();
             assertThat(successData(api("GET", "/api/me/cards/" + lanId, publisher.cookie(), null, null))
                     .path("card").path("isPublic").asBoolean()).isTrue();
-            successData(putLayout(publisher, 5, List.of(position(lanId, 18, 20, 6, 1)), List.of(), List.of()));
+            successData(putLayout(publisher, 7, List.of(position(lanId, 18, 20, 6, 1)), List.of(), List.of()));
             assertThat(guest(null).path("cards").size()).isOne();
-            assertThat(api("DELETE", "/api/me/cards/" + lanId + "?baseRevision=6", publisher.cookie(), publisher.token(), null).statusCode()).isEqualTo(204);
+            assertThat(api("DELETE", "/api/me/cards/" + lanId + "?baseRevision=8", publisher.cookie(), publisher.token(), null).statusCode()).isEqualTo(204);
             assertThat(guest(null).path("cards").size()).isZero();
         } finally {
             jdbc.update("UPDATE site_settings SET publishing_workspace_id = ? WHERE id = 1", previousSource);
@@ -1265,8 +1274,9 @@ class WebStationMysqlIT {
                 var before = layout(outsider);
                 String attempted = linkRequest(1, "公开尝试", null, Map.of("wanUrl", "https://example.test/"));
                 for (boolean flag : new boolean[] { true, false }) {
+                    // 新建不再接受公开字段：任何账号（含发布管理员）带 isPublic 的创建请求都按未知字段拒绝。
                     assertError(api("POST", "/api/me/cards", outsider.cookie(), outsider.token(),
-                            json.readTree(attempted).asObject().put("isPublic", flag).toString()), 403, "PUBLISHING_FORBIDDEN");
+                            json.readTree(attempted).asObject().put("isPublic", flag).toString()), 400, "INVALID_REQUEST");
                     assertError(api("PATCH", "/api/me/cards/" + id, outsider.cookie(), outsider.token(),
                             json.writeValueAsString(Map.of("baseRevision", 1, "isPublic", flag))), 403, "PUBLISHING_FORBIDDEN");
                     assertError(putLayout(outsider, 1, List.of(position(id, 0, 0, 6, 1)), List.of(),
@@ -1274,7 +1284,7 @@ class WebStationMysqlIT {
                 }
                 assertError(putLayout(outsider, 1, List.of(temporaryPosition("new", 0, 0, 6, 1)),
                         List.of(Map.of("clientId", "new", "type", "link", "title", "公开尝试", "config", Map.of("wanUrl", "https://example.test/"), "isPublic", true)),
-                        List.of()), 403, "PUBLISHING_FORBIDDEN");
+                        List.of()), 400, "INVALID_REQUEST");
                 for (String malformed : List.of("null", "1", "\"true\"")) {
                     assertError(api("PATCH", "/api/me/cards/" + id, outsider.cookie(), outsider.token(),
                             "{\"baseRevision\":1,\"isPublic\":" + malformed + "}"), 400, "INVALID_REQUEST");
@@ -1805,9 +1815,11 @@ class WebStationMysqlIT {
             var configured = successData(patchTemplate(publisher, "link", Map.of("baseRevision", rev, "defaultStyle", "dark", "defaultWidth", 8)));
             rev = configured.path("revision").asLong();
             var layout = successData(putLayout(publisher, 0, List.of(temporaryPosition("public", 0, 0, 8, 1)),
-                    List.of(Map.of("clientId", "public", "type", "link", "title", "原有公开卡片", "config", Map.of("wanUrl", "https://example.test/"),
-                            "isPublic", true)), List.of()));
+                    List.of(Map.of("clientId", "public", "type", "link", "title", "原有公开卡片", "config", Map.of("wanUrl", "https://example.test/"))), List.of()));
             String pub = layout.path("newCardIds").path("public").stringValue();
+            // 新建一律私有，公开在创建后通过编辑路径设置。
+            assertThat(successData(api("PATCH", "/api/me/cards/" + pub, publisher.cookie(), publisher.token(),
+                    "{\"baseRevision\":1,\"isPublic\":true}")).path("revision").asLong()).isEqualTo(2);
             String own = cardId(createLink(owner, 0, "原有私人卡片", "light", Map.of("wanUrl", "https://example.test/private")));
             successData(putLayout(owner, 1, List.of(position(own, 0, 0, 6, 1)), List.of(), List.of()));
             var previousPublic = guest(null);
@@ -1838,7 +1850,7 @@ class WebStationMysqlIT {
             successData(putLayout(owner, 3, List.of(), List.of(), List.of()));
             successData(putLayout(owner, 4, List.of(position(own, 1, 1, 6, 1)), List.of(), List.of()));
             assertThat(home(owner).toString()).contains(own, "已有卡片仍可编辑");
-            successData(putLayout(publisher, 1, List.of(position(pub, 2, 1, 8, 1)), List.of(), List.of()));
+            successData(putLayout(publisher, 2, List.of(position(pub, 2, 1, 8, 1)), List.of(), List.of()));
             assertThat(guest(null)).isEqualTo(previousPublic);
             var restored = successData(listPlugin(publisher, rev, true, false));
             assertThat(restored.path("template")).isEqualTo(configured.path("template"));
@@ -1930,11 +1942,13 @@ class WebStationMysqlIT {
         String originalPublishing = publishingWorkspace(jdbc);
         try {
             assignPublishingFixture(jdbc, source);
-            var published = json.readTree(linkRequest(0, "导出的私人服务", "dark",
-                    Map.of("lanUrl", "http://source-lan.test/service", "wanUrl", "https://public.test/"))).asObject().put("isPublic", true);
-            String first = cardId(successData(api("POST", "/api/me/cards", source.cookie(), source.token(), published.toString())).path("card"));
-            String second = cardId(createLink(source, 1, "未放置备份", "soft", Map.of("wanUrl", "https://unplaced.test/")));
-            successData(putLayout(source, 2, List.of(position(first, 17, 4, 6, 2)), List.of(), List.of()));
+            // 新建一律私有：先建卡，再通过编辑路径公开后导出。
+            String first = cardId(createLink(source, 0, "导出的私人服务", "dark",
+                    Map.of("lanUrl", "http://source-lan.test/service", "wanUrl", "https://public.test/")));
+            assertThat(successData(api("PATCH", "/api/me/cards/" + first, source.cookie(), source.token(),
+                    "{\"baseRevision\":1,\"isPublic\":true}")).path("revision").asLong()).isEqualTo(2);
+            String second = cardId(createLink(source, 2, "未放置备份", "soft", Map.of("wanUrl", "https://unplaced.test/")));
+            successData(putLayout(source, 3, List.of(position(first, 17, 4, 6, 2)), List.of(), List.of()));
             byte[] png = ImageFixture.raster("png", 40, 30);
             String originalIcon = stageImage(source, "card_icon", "image/png", png).path("id").stringValue();
             jdbc.update("UPDATE media_assets SET state='BOUND', expires_at=NULL WHERE id=?", originalIcon);
@@ -2108,7 +2122,7 @@ class WebStationMysqlIT {
         var layout = doc.putArray("layout");
         String prefix = "https://example.test/";
         var sample = new CardService.Card("00000000-0000-0000-0000-000000000000", "link", 1, "样本-0000", "light", false,
-                json.createObjectNode().put("wanUrl", prefix));
+                json.createObjectNode().put("wanUrl", prefix), null);
         int overhead = json.writeValueAsBytes(sample).length;
         int limit = 2 * 1024 * 1024;
         for (int index = 0; index < 1000; index++) {
@@ -2242,6 +2256,7 @@ class WebStationMysqlIT {
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V11__remove_lan_origins.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V12__add_clock_plugin_catalog.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V13__add_search_plugin_catalog.sql")).isNotNull();
+            assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V14__add_card_appearance.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/mapper/MediaAssetMapper.xml")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/static/index.html")).isNotNull();
         }

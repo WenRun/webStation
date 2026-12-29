@@ -56,8 +56,8 @@ class LinkCardPluginTest {
         var rules = new CardRules(new CardPluginRegistry(List.of(link)), json);
         var config = json.createObjectNode().put("wanUrl", "https://public.test/");
         var draft = rules.prepareNew("fixture", new CardService.Create("link", "示例", null, config, null), link.definition().defaultStyle());
-        var published = rules.prepareEdit(draft, new CardService.Edit(null, null, null, true));
-        var withdrawn = rules.prepareEdit(published, new CardService.Edit(null, null, null, false));
+        var published = rules.prepareEdit(draft, new CardService.Edit(null, null, null, true, null));
+        var withdrawn = rules.prepareEdit(published, new CardService.Edit(null, null, null, false, null));
         assertThat(published.toCard().isPublic()).isTrue();
         assertThat(withdrawn.toCard()).isEqualTo(draft.toCard());
         assertThat(published.getDataBytes()).isEqualTo(draft.getDataBytes()).isEqualTo(withdrawn.getDataBytes());

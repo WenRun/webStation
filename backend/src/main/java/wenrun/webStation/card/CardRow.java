@@ -18,6 +18,8 @@ public class CardRow {
     private boolean isPublic;
     @TableField(typeHandler = CardConfigTypeHandler.class)
     private JsonNode config;
+    @TableField(typeHandler = CardConfigTypeHandler.class)
+    private JsonNode appearance;
     private int dataBytes;
     private String iconAssetId;
 
@@ -32,6 +34,7 @@ public class CardRow {
         this.style = card.style();
         this.isPublic = card.isPublic();
         this.config = card.config();
+        this.appearance = card.appearance();
         this.dataBytes = dataBytes;
     }
 
@@ -43,6 +46,7 @@ public class CardRow {
     public String getStyle() { return style; }
     public boolean getIsPublic() { return isPublic; }
     public JsonNode getConfig() { return config; }
+    public JsonNode getAppearance() { return appearance; }
     public int getDataBytes() { return dataBytes; }
     public String getIconAssetId() { return iconAssetId; }
 
@@ -50,6 +54,6 @@ public class CardRow {
     public void bindRestoredIcon(String assetId) { this.iconAssetId = assetId; }
 
     public CardService.Card toCard() {
-        return new CardService.Card(id, type, configVersion, title, style, isPublic, config);
+        return new CardService.Card(id, type, configVersion, title, style, isPublic, config, appearance);
     }
 }

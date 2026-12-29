@@ -58,7 +58,8 @@ public class CardService {
 
     @Transactional
     public CardSnapshot create(SessionIdentity identity, long baseRevision, Create input) {
-        workspaces.lockWriterAccount(identity, input.isPublic() != null);
+        // 新建一律私有：卡片创建后由展示管理员通过编辑路径决定是否公开。
+        workspaces.lockWriterAccount(identity, false);
         var template = catalog.lockForCreation(List.of(input.type())).get(input.type());
         long revision = workspaces.lockOwnedWorkspace(identity);
         workspaces.requireRevision(revision, baseRevision);
@@ -117,9 +118,10 @@ public class CardService {
         if (affected != 1) throw new IllegalStateException("工作区写入行数异常，撤销本次卡片变更。");
     }
 
-    public record Create(String type, String title, String style, JsonNode config, Boolean isPublic) {}
-    public record Edit(String title, String style, JsonNode config, Boolean isPublic) {}
-    public record Card(String id, String type, int configVersion, String title, String style, boolean isPublic, JsonNode config) {}
+    public record Create(String type, String title, String style, JsonNode config, JsonNode appearance) {}
+    public record Edit(String title, String style, JsonNode config, Boolean isPublic, JsonNode appearance) {}
+    public record Card(String id, String type, int configVersion, String title, String style, boolean isPublic, JsonNode config,
+                       JsonNode appearance) {}
     public record CardSnapshot(long revision, Card card) {}
     /** 列的顺序须与组件顺序一致：MyBatis 按位置和类型把查询列绑定到记录构造器。lanUrl、wanUrl 仅供本人数据管理页展示。 */
     public record Summary(String id, String type, String title, String style, boolean placed, boolean isPublic, String lanUrl, String wanUrl) {}

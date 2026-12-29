@@ -25,16 +25,17 @@
     </select>
     <!-- 在已加锁的布局保存事务内批量创建，避免每个临时 ID 都触发一次 JDBC 往返。 -->
     <insert id="insertNewCards">
-        INSERT INTO card_instances (id, workspace_id, type, config_version, title, style, is_public, config, data_bytes, icon_asset_id) VALUES
+        INSERT INTO card_instances (id, workspace_id, type, config_version, title, style, is_public, config, appearance, data_bytes, icon_asset_id) VALUES
         <foreach collection="rows" item="r" separator=",">
             (#{r.id}, #{r.workspaceId}, #{r.type}, #{r.configVersion}, #{r.title}, #{r.style}, #{r.isPublic},
-             #{r.config,typeHandler=wenrun.webStation.card.CardConfigTypeHandler}, #{r.dataBytes}, #{r.iconAssetId})
+             #{r.config,typeHandler=wenrun.webStation.card.CardConfigTypeHandler},
+             #{r.appearance,typeHandler=wenrun.webStation.card.CardConfigTypeHandler}, #{r.dataBytes}, #{r.iconAssetId})
         </foreach>
     </insert>
     <update id="updateDetails">
         UPDATE card_instances
         SET title = #{title}, style = #{style}, is_public = #{isPublic}, config = #{config,typeHandler=wenrun.webStation.card.CardConfigTypeHandler},
-            data_bytes = #{dataBytes}
+            appearance = #{appearance,typeHandler=wenrun.webStation.card.CardConfigTypeHandler}, data_bytes = #{dataBytes}
         WHERE id = #{id} AND workspace_id = #{workspaceId}
     </update>
 </mapper>
