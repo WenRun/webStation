@@ -280,17 +280,30 @@
 .board-pad .editor-handle .ico, .board-pad .resizer .ico { width: calc(15px / var(--board-scale)); height: calc(15px / var(--board-scale)); }
 .board-pad .resizer { width: calc(23px / var(--board-scale)); height: calc(23px / var(--board-scale)); right: calc(3px / var(--board-scale)); bottom: calc(3px / var(--board-scale)); }
 
-/* 卡片属性是半透明侧拉抽屉：点选卡片才滑出（.open），平时移出可视区且 inert，把空间留给画布。 */
-.inspector { position: absolute; top: 0; right: 0; bottom: 0; z-index: 6; width: min(300px, 94%);
+/* 卡片属性与站点配置是半透明侧拉抽屉：分别点选卡片 / 组件库下方入口滑出（.open），平时移出可视区且 inert，把空间留给画布。 */
+.inspector, .site-config { position: absolute; top: 0; right: 0; bottom: 0; z-index: 6;
   transform: translateX(calc(100% + 16px)); visibility: hidden; opacity: 0;
   transition: transform .22s ease, opacity .22s ease, visibility .22s;
   background: rgba(255, 255, 255, .88); backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px);
   border-radius: 12px 0 0 12px; overflow: auto; }
-.inspector.open { transform: none; visibility: visible; opacity: 1; }
-.inspector .panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 11px 11px 9px; }
+.inspector { width: min(300px, 94%); }
+.site-config { width: min(360px, 96%); }
+.inspector.open, .site-config.open { transform: none; visibility: visible; opacity: 1; }
+.inspector .panel-head, .site-config .panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 11px 11px 9px; }
 .inspector-close { display: grid; place-items: center; width: 26px; height: 26px; flex: 0 0 auto; padding: 0; border: 1px solid var(--line); border-radius: 7px; background: #ffffffc9; color: var(--ink); font-size: 15px; line-height: 1; cursor: pointer; }
 .inspector-close:hover { background: #eef5f0; }
 .inspector-inner { padding: 11px; display: grid; gap: 8px; justify-items: start; min-width: 0; }
+/* 站点配置抽屉的入口按钮（组件库下方）与内容排版。 */
+.site-config-entry { display: flex; align-items: center; gap: 9px; width: 100%; padding: 10px 11px; border: 1px solid #e5ece6; border-radius: 10px; background: #fff; color: var(--ink); cursor: pointer; text-align: start; grid-column: 1; grid-row: 2; }
+.site-config-entry .ico { width: 16px; height: 16px; color: #1b654c; flex: 0 0 auto; }
+.site-config-entry span { display: block; line-height: 1.2; font-size: 12px; font-weight: 720; }
+.site-config-entry small { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; font-weight: 500; }
+.site-config-entry:hover { background: #f2f8f4; border-color: #d6e7da; }
+.board-panel { grid-column: 2; grid-row: 1 / 3; }
+.site-config-body { padding: 0 11px 12px; }
+.appearance-editor { display: grid; gap: 9px; }
+.appearance-lead { color: var(--muted); font-size: 12px; }
+.appearance-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .inspector-title { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 13px; font-weight: 730; overflow-wrap: anywhere; }
 .inspector-title .ico { width: 16px; height: 16px; flex: 0 0 auto; }
 .inspector-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
@@ -340,6 +353,7 @@
   .page-heading h1 { font-size: 28px; }
   .form-pair { grid-template-columns: minmax(0, 1fr); }
   .builder { grid-template-columns: minmax(0, 1fr); }
+  .site-config-entry, .board-panel { grid-column: 1; grid-row: auto; }
   .board-scroll { max-height: 440px; max-height: min(58svh, 440px); }
   .lib-row .editor-handle, .lib-row .lib-add { width: 34px; height: 34px; }
   .lib-row .editor-handle .ico { width: 16px; height: 16px; }

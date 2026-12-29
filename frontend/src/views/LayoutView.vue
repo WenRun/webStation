@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, 
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import {
   ApiError, loadCardTemplates, loadPersonalLayout, loadSession, savePersonalLayout,
-  type CardDraft, type CardTemplate, type GridPosition, type GridRect, type PersonalLayout, type SavedCard,
+  type CardDraft, type CardTemplate, type GridPosition, type GridRect, type PersonalLayout, type SavedCard, type StationAppearance,
 } from '../app/api'
 import { useSessionRead } from '../app/session'
 import AppDialog from '../app/dialog/AppDialog.vue'
@@ -27,6 +27,7 @@ import StationGrid from '../station/StationGrid.vue'
 import StationHeader from '../station/StationHeader.vue'
 import StationView from '../station/StationView.vue'
 import PageHeading from '../workspace/PageHeading.vue'
+import AppearanceEditor from '../workspace/AppearanceEditor.vue'
 import { injectWorkspace } from '../workspace/context'
 
 const router = useRouter()
@@ -47,6 +48,8 @@ const formProblem = ref('')
 const failure = ref('')
 const revisionConflict = ref(false)
 const confirming = ref<'reset' | 'discard'>()
+const siteConfigOpen = ref(false)
+const siteEditor = ref<InstanceType<typeof AppearanceEditor>>()
 const busy = ref(false)
 const verifying = ref(false)
 const identityRetry = ref(false)
@@ -158,6 +161,7 @@ function clearPrivate() {
   templates.value = []
   seenDefinitions.value = []
   selectedId.value = ''
+  siteConfigOpen.value = false
   preview.value = formPublic.value = false
   busy.value = verifying.value = identityRetry.value = revisionConflict.value = false
   failure.value = formProblem.value = libraryQuery.value = ''
@@ -271,7 +275,25 @@ function resetCoordinates() {
   Object.assign(coordinates, p ? { x: p.x + 1, y: p.y + 1, w: p.w, h: p.h } : { x: '', y: '', w: '', h: '' })
 }
 
-function select(cardId: string) { if (!boardBlocked.value) selectedId.value = cardId }
+function select(cardId: string) {
+  if (boardBlocked.value) return
+  // 点选卡片时收起站点配置抽屉，两个侧拉框互斥。
+  siteConfigOpen.value = false
+  selectedId.value = cardId
+}
+
+// 站点配置抽屉：组件库下方入口点开，保存后把生效外观同步给画布复刻（顶栏与背景立即更新）。
+function openSiteConfig() {
+  siteConfigOpen.value = true
+  selectedId.value = ''
+}
+function closeSiteConfig() {
+  if (siteEditor.value?.dirty && !window.confirm('站点配置尚未保存，确定关闭吗？')) return
+  siteConfigOpen.value = false
+}
+function onAppearanceSaved(effective: StationAppearance) {
+  if (base.value) base.value = { ...base.value, appearance: effective }
+}
 
 function slotFor(template: CardTemplate, proposed?: GridRect, except?: string, size = template.defaultSize) {
   const rect = proposed ?? firstSlot(size, currentGrid.value.items, maxRows.value)
@@ -584,6 +606,12 @@ function closePreview() {
           </div>
         </section>
 
+        <!-- 站点配置入口：组件库下方，点击弹出右侧半透明抽屉（内容与站点配置页一致）。 -->
+        <button class="site-config-entry" type="button" :aria-expanded="siteConfigOpen" @click="siteConfigOpen ? closeSiteConfig() : openSiteConfig()">
+          <StationIcon name="sliders" />
+          <span>站点配置<small>站名、Logo、备案与背景</small></span>
+        </button>
+
         <section class="panel board-panel" aria-label="网格画布">
           <!-- 操作说明只提供给读屏：画布底部的图例已经向看得见的用户说明拖柄和缩放角标。 -->
           <p id="board-help" class="sr-only">拖手柄移动、拖右下角改尺寸；也可点选卡片后在属性表单里精确调整。</p>
@@ -597,7 +625,7 @@ function closePreview() {
                   <div class="board-virtual" :style="boardBackground ? { backgroundImage: boardBackground } : undefined">
                     <div class="board-content">
                       <div class="board-header-replica" inert aria-hidden="true">
-                        <StationHeader :name="base?.siteName ?? ''" :logo-url="base?.appearance?.logoUrl ?? null"
+                        <StationHeader :name="base?.appearance?.name ?? base?.siteName ?? ''" :logo-url="base?.appearance?.logoUrl ?? null"
                           :visibility="base?.appearance?.visibility" :viewer="base?.viewer" :network="boardHeaderNetwork"
                           :latency="boardHeaderLatency" :can-publish="base?.canPublish" :pending="false" />
                       </div>
@@ -663,6 +691,20 @@ function closePreview() {
               </template>
               <button class="button danger compact block" type="button" :disabled="boardBlocked" @click="removeFromLayout">移出布局</button>
             </template>
+          </div>
+        </section>
+
+        <!-- 站点配置抽屉：与卡片属性抽屉互斥（点卡片时收起），保存成功后画布顶栏与背景立即更新。 -->
+        <section class="panel site-config" :class="{ open: siteConfigOpen }" :inert="!siteConfigOpen" aria-label="站点配置">
+          <div class="panel-head">
+            <div>
+              <h2 id="site-config-title" tabindex="-1">站点配置</h2>
+              <p>内容与「站点配置」页一致，保存后首页画布立即更新。</p>
+            </div>
+            <button class="inspector-close" type="button" aria-label="关闭站点配置" @click="closeSiteConfig">×</button>
+          </div>
+          <div class="site-config-body">
+            <AppearanceEditor ref="siteEditor" @saved="onAppearanceSaved" />
           </div>
         </section>
       </div>
