@@ -20,6 +20,8 @@ import { firstSlot, placementProblem } from '../layout/geometry'
 import { fitScale, homeContentWidth, homeGap, homeRow, virtualShellWidth } from '../layout/canvasScale'
 import { useLayoutDrag } from '../layout/useLayoutDrag'
 import { COLUMNS, MAX_ROWS } from '../station/grid'
+import { initialBackgroundIndex } from '../station/background'
+import { safeAssetUrl } from '../station/assetUrls'
 import StationGrid from '../station/StationGrid.vue'
 import StationView from '../station/StationView.vue'
 import PageHeading from '../workspace/PageHeading.vue'
@@ -123,6 +125,17 @@ const boardVars = computed(() => {
 const drag = useLayoutDrag(() => grid.value?.element, () => viewport.value, () => currentGrid.value.items,
   () => maxRows.value, reportFailure, () => boardScale.value)
 const { ghost } = drag
+// 拖动组件或调整尺寸时才显示虚线格子，平时画布与首页一致（首页没有格子）。
+const boardDragging = computed(() => !!ghost.value || !!drag.held.value)
+// 内容区背景还原首页：按首页同一逻辑选当前背景图（固定取固定图，轮换/随机取初始一张），叠首页同款蒙版与内置渐变。
+const boardBackground = computed(() => {
+  const background = base.value?.appearance?.background
+  if (!background?.images.length) return undefined
+  const url = safeAssetUrl(background.images[initialBackgroundIndex(background)]?.url)
+  return url
+    ? `linear-gradient(#f0f6f0b5, #f0f6f060), url("${url}"), radial-gradient(ellipse 660px 320px at 51% 10%, #e3f1e8ae, transparent 92%), linear-gradient(160deg, #f9faf7 21%, #eff5ef 75%, #f8f8f0)`
+    : undefined
+})
 
 function clearPrivate() {
   // 离开、跨页换号或退出时释放草稿、输入及异步操作；从不把这些资料写入浏览器存储。
@@ -584,12 +597,13 @@ function closePreview() {
               <div class="board-pad" :style="boardVars">
                 <div class="board-ruler" aria-hidden="true"><span v-for="column in COLUMNS" :key="column">{{ String(column).padStart(2, '0') }}</span></div>
                 <!-- 画布近真实渲染：缩放间隔层撑出滚动高度，虚拟外壳按当前窗口的首页桌面宽度复刻，
-                     内容在其中以首页比例排版后整体缩小；容器查询按未缩放的虚拟宽度计算，观感与首页一致。 -->
+                     内容在其中以首页比例排版后整体缩小；容器查询按未缩放的虚拟宽度计算，观感与首页一致。
+                     虚线格子只在拖动时出现，背景取与首页相同的当前背景图。 -->
                 <div class="board-scale">
-                  <div class="board-virtual">
+                  <div class="board-virtual" :style="boardBackground ? { backgroundImage: boardBackground } : undefined">
                     <div class="board-content">
                       <div class="board-area">
-                        <div class="cells" :class="{ 'large-grid': rows > 48 }" aria-hidden="true">
+                        <div class="cells" :class="{ 'large-grid': rows > 48, 'cells-on': boardDragging }" aria-hidden="true">
                           <span v-for="cell in rows > 48 ? 0 : COLUMNS * rows" :key="cell" />
                         </div>
                         <StationGrid ref="grid" :layout="currentGrid" :cards="draft.cards" :rows="rows" :candidate="ghost" :selected-id="selectedId"

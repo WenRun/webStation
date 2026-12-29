@@ -244,8 +244,11 @@
 .board-mobile-tip a { color: var(--accent-dark); text-decoration: underline; text-underline-offset: 2px; }
 /* 缩放间隔层用解析式撑出滚动高度：transform 不参与布局，容器外的占位高度按缩放系数折算。 */
 .board-scale { position: relative; height: calc((var(--canvas-rows) * var(--board-row) + (var(--canvas-rows) - 1) * var(--board-gap-h)) * var(--board-scale)); }
-/* 虚拟外壳是首页 .station-shell 的等宽复刻（无边距，cqi 以它为基准）；内容层复刻 home-screen 的 28px 边距与 1280px 上限。 */
-.board-virtual { width: var(--board-vw); container: boardsim / inline-size; transform: scale(var(--board-scale)); transform-origin: 0 0; }
+/* 虚拟外壳是首页 .station-shell 的等宽复刻（无边距，cqi 以它为基准）；内容层复刻 home-screen 的 28px 边距与 1280px 上限。
+   背景取首页内置渐变（station-shell 同款）；配置了背景图时由 LayoutView 叠加首页同款蒙版与图片。 */
+.board-virtual { width: var(--board-vw); container: boardsim / inline-size; transform: scale(var(--board-scale)); transform-origin: 0 0;
+  background: radial-gradient(ellipse 660px 320px at 51% 10%, #e3f1e8ae, transparent 92%), linear-gradient(160deg, #f9faf7 21%, #eff5ef 75%, #f8f8f0);
+  background-size: auto, cover, auto, auto; background-position: 0 0, center, 0 0, 0 0; }
 .board-content { width: min(100% - 56px, 1280px); margin-inline: auto; --gap: var(--board-gap-h); --row: var(--board-row); position: relative; }
 .board-area { position: relative; }
 /* 编辑画布始终保持 24 列坐标；行高与间隙取首页公式，虚线格子铺在卡片下方，行数很多时改用背景线以控制节点数量。 */
@@ -257,7 +260,9 @@
 /* 拖动中的卡片变淡，落点由虚影表示；虚影描边按缩放系数反向加粗，视觉粗细不随缩放变化。 */
 .edit-grid .tile.held { opacity: .4; }
 .board-pad .station-ghost { border-width: calc(2px / var(--board-scale)); }
-.cells { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(var(--grid-columns), minmax(0, 1fr)); grid-template-rows: repeat(var(--canvas-rows), minmax(0, 1fr)); gap: var(--gap); pointer-events: none; }
+/* 虚线格子是编辑辅助：只在拖动组件或调整尺寸时显示（cells-on），平时画布与首页一致——首页没有格子。 */
+.cells { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(var(--grid-columns), minmax(0, 1fr)); grid-template-rows: repeat(var(--canvas-rows), minmax(0, 1fr)); gap: var(--gap); pointer-events: none; opacity: 0; }
+.cells.cells-on { opacity: 1; }
 .cells.large-grid { display: block; background-image: linear-gradient(to right, #c7dbcf 1px, transparent 1px), linear-gradient(to bottom, #c7dbcf 1px, transparent 1px); background-size: calc((100% + var(--gap)) / var(--grid-columns)) 100%, 100% calc(var(--row) + var(--gap)); }
 .cells span { border: 1px dashed #c7dbcf; border-radius: 5px; background: #ecf4ee; }
 .board-foot { display: flex; flex-wrap: wrap; gap: 4px 13px; padding: 8px 11px; color: var(--muted); font-size: 11px; }
