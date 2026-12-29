@@ -22,7 +22,9 @@ import { useLayoutDrag } from '../layout/useLayoutDrag'
 import { COLUMNS, MAX_ROWS } from '../station/grid'
 import { initialBackgroundIndex } from '../station/background'
 import { safeAssetUrl } from '../station/assetUrls'
+import { effectiveNetwork, readNetworkPreference, type NetworkStatus } from '../station/network'
 import StationGrid from '../station/StationGrid.vue'
+import StationHeader from '../station/StationHeader.vue'
 import StationView from '../station/StationView.vue'
 import PageHeading from '../workspace/PageHeading.vue'
 import { injectWorkspace } from '../workspace/context'
@@ -45,7 +47,6 @@ const formProblem = ref('')
 const failure = ref('')
 const revisionConflict = ref(false)
 const confirming = ref<'reset' | 'discard'>()
-const scrollableBoard = ref(false)
 const busy = ref(false)
 const verifying = ref(false)
 const identityRetry = ref(false)
@@ -136,6 +137,13 @@ const boardBackground = computed(() => {
     ? `linear-gradient(#f0f6f0b5, #f0f6f060), url("${url}"), radial-gradient(ellipse 660px 320px at 51% 10%, #e3f1e8ae, transparent 92%), linear-gradient(160deg, #f9faf7 21%, #eff5ef 75%, #f8f8f0)`
     : undefined
 })
+// 顶栏的网络状态复刻首页：读同一份用户偏好算出当前生效网络；editable 固定 false 走纯展示态（span 而非按钮）。
+const boardHeaderNetwork = computed<NetworkStatus | undefined>(() => {
+  const viewer = base.value?.viewer
+  if (!viewer) return undefined
+  const choice = readNetworkPreference(viewer.username)
+  return { choice, effective: effectiveNetwork(choice, window.location.hostname, base.value?.clientNetwork), editable: false }
+})
 
 function clearPrivate() {
   // 离开、跨页换号或退出时释放草稿、输入及异步操作；从不把这些资料写入浏览器存储。
@@ -171,19 +179,13 @@ watch(selectedPosition, resetCoordinates)
 watch(libraryQuery, () => { libraryLimit.value = 16 })
 watch([preview, () => base.value?.siteName], ([active, name]) => { document.title = `${active ? '首页草稿预览' : '布局配置'} · ${name ?? 'webStation'}` }, { immediate: true })
 
-// 量取驱动缩放的两个宽度：窗口宽（钳到首页桌面档）与板面可用内容宽（滚动区内衬减去 board-pad 左右各 10px 内边距）。
+// 量取驱动缩放的两个宽度：窗口宽（钳到首页桌面档）与板面可用内容宽（画布内边距已归零，即滚动区内衬宽）。
 function measureBoard() {
   shellWidth.value = document.documentElement.clientWidth
-  boardWidth.value = Math.max(0, (viewport.value?.clientWidth ?? 0) - 20)
-}
-// 画布需要横向滚动时才显示手机提示，并把它加入滚动区域的无障碍描述。
-function syncBoardTip() {
-  const element = viewport.value
-  scrollableBoard.value = !!element && element.scrollWidth > element.clientWidth + 1
+  boardWidth.value = Math.max(0, viewport.value?.clientWidth ?? 0)
 }
 function syncBoard() {
   measureBoard()
-  syncBoardTip()
 }
 watch(viewport, (element) => {
   boardObserver?.disconnect()
@@ -582,18 +584,20 @@ function closePreview() {
         <section class="panel board-panel" aria-label="网格画布">
           <!-- 操作说明只提供给读屏：画布底部的图例已经向看得见的用户说明拖柄和缩放角标。 -->
           <p id="board-help" class="sr-only">拖手柄移动、拖右下角改尺寸；也可点选卡片后在属性表单里精确调整。</p>
-          <p v-if="scrollableBoard" id="board-mobile-tip" class="board-mobile-tip">
-            可左右滑动画布。点组件的「＋」添加，再在<a href="#inspector-title">卡片属性</a>中精确调整位置和大小。
-          </p>
             <div ref="viewport" class="board-scroll" role="region" aria-label="可滚动的 24 列画布"
-              :aria-describedby="scrollableBoard ? 'board-help board-mobile-tip' : 'board-help'" tabindex="0">
+              aria-describedby="board-help" tabindex="0">
               <div class="board-pad" :style="boardVars">
                 <!-- 画布近真实渲染：缩放间隔层撑出滚动高度，虚拟外壳按当前窗口的首页桌面宽度复刻，
                      内容在其中以首页比例排版后整体缩小；容器查询按未缩放的虚拟宽度计算，观感与首页一致。
-                     虚线格子只在拖动时出现，背景取与首页相同的当前背景图；头部描述与列标数字不显示，空间留给内容。 -->
+                     顶栏是首页同一组件的纯展示复刻（inert＋指针穿透）；虚线格子只在拖动时出现，背景取与首页相同的当前背景图。 -->
                 <div class="board-scale">
                   <div class="board-virtual" :style="boardBackground ? { backgroundImage: boardBackground } : undefined">
                     <div class="board-content">
+                      <div class="board-header-replica" inert aria-hidden="true">
+                        <StationHeader :name="base?.siteName ?? ''" :logo-url="base?.appearance?.logoUrl ?? null"
+                          :visibility="base?.appearance?.visibility" :viewer="base?.viewer" :network="boardHeaderNetwork"
+                          :can-publish="base?.canPublish" :pending="false" />
+                      </div>
                       <div class="board-area">
                         <div class="cells" :class="{ 'large-grid': rows > 48, 'cells-on': boardDragging }" aria-hidden="true">
                           <span v-for="cell in rows > 48 ? 0 : COLUMNS * rows" :key="cell" />
