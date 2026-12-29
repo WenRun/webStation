@@ -211,8 +211,8 @@
 .template-option small { color: var(--muted); font-size: 11px; margin-top: 3px; }
 
 /* ---------- 布局配置：组件库、画布、属性抽屉 ---------- */
-/* 卡片属性是侧拉抽屉，不再是常驻第三栏；画布占满其余空间。 */
-.builder { display: grid; gap: 11px; grid-template-columns: 178px minmax(0, 1fr); align-items: start; position: relative; }
+/* 卡片属性是侧拉抽屉，不再是常驻第三栏；画布占满其余空间。横向裁剪让关闭态抽屉平移出可视区时不再撑宽文档。 */
+.builder { display: grid; gap: 11px; grid-template-columns: 178px minmax(0, 1fr); align-items: start; position: relative; overflow-x: clip; }
 .library-items { padding: 8px; display: grid; gap: 6px; }
 .lib-heading { margin: 4px 2px 0; color: var(--muted); font-size: 11px; font-weight: 730; }
 .lib-row { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 5px 6px; border-radius: 8px; border: 1px solid #e5ece6; }

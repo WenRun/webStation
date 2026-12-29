@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CANVAS_SCALE_MIN, fitScale, homeContentWidth, homeGap, homeRow, virtualShellWidth } from './canvasScale'
+import { fitScale, homeContentWidth, homeGap, homeRow, virtualShellWidth } from './canvasScale'
 
 describe('canvasScale', () => {
   it('模拟宽度钳制在首页桌面档', () => {
@@ -19,9 +19,9 @@ describe('canvasScale', () => {
     expect(homeContentWidth(1024)).toBe(968)
   })
 
-  it('缩放在下限与 1:1 之间取值', () => {
+  it('缩放等比缩小到完整显示，上限 1:1', () => {
     expect(fitScale(600, 800)).toBe(0.75)
-    expect(fitScale(400, 1280)).toBe(CANVAS_SCALE_MIN)
+    expect(fitScale(400, 1280)).toBeCloseTo(0.3125)
     expect(fitScale(2000, 1280)).toBe(1)
     expect(fitScale(0, 1280)).toBe(1) // 尚未量得板面宽度时先按原尺寸渲染
   })

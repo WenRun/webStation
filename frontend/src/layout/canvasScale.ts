@@ -7,8 +7,6 @@
 /** 画布模拟的首页外壳宽度范围：下限之内首页保持 24 列桌面档；超过上限后行高与间隙已被首页公式钳住不再变化。 */
 export const CANVAS_SHELL_MIN = 1024
 export const CANVAS_SHELL_MAX = 1600
-/** 板面装不下时缩放的下限；再小就交给画布滚动区横向滚动。 */
-export const CANVAS_SCALE_MIN = 0.5
 
 /** 首页外壳的模拟宽度：窗口在桌面档范围内按真实宽度模拟，过窄钳到桌面档下限，过宽按公式封顶处模拟。 */
 export function virtualShellWidth(viewportWidth: number): number {
@@ -30,8 +28,8 @@ export function homeContentWidth(shellWidth: number): number {
   return Math.min(1280, Math.max(0, shellWidth - 56))
 }
 
-/** 画布缩放：板面装得下就 1:1，装不下等比缩小，最小缩到 CANVAS_SCALE_MIN，再小由滚动区承接。 */
+/** 画布缩放：板面装得下就 1:1，装不下等比缩小到完整显示，不需要横向滚动。 */
 export function fitScale(availableWidth: number, contentWidth: number): number {
   if (contentWidth <= 0 || availableWidth <= 0) return 1
-  return Math.min(1, Math.max(CANVAS_SCALE_MIN, availableWidth / contentWidth))
+  return Math.min(1, availableWidth / contentWidth)
 }

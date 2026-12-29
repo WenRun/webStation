@@ -17,12 +17,12 @@ import { cardEditor, cardView } from '../cards/registry'
 import { existingPlacementSize, knownTemplates } from '../cards/catalog'
 import { changed, compareDraft, draftFrom, saveBody, savedSnapshot, type LayoutDraft } from '../layout/draft'
 import { firstSlot, placementProblem } from '../layout/geometry'
-import { fitScale, homeContentWidth, homeGap, homeRow, virtualShellWidth } from '../layout/canvasScale'
+import { fitScale, homeGap, homeRow, virtualShellWidth } from '../layout/canvasScale'
 import { useLayoutDrag } from '../layout/useLayoutDrag'
 import { COLUMNS, MAX_ROWS } from '../station/grid'
 import { initialBackgroundIndex } from '../station/background'
 import { safeAssetUrl } from '../station/assetUrls'
-import { effectiveNetwork, readNetworkPreference, type NetworkStatus } from '../station/network'
+import { effectiveNetwork, readNetworkPreference, type Latency, type NetworkStatus } from '../station/network'
 import StationGrid from '../station/StationGrid.vue'
 import StationHeader from '../station/StationHeader.vue'
 import StationView from '../station/StationView.vue'
@@ -112,7 +112,8 @@ const rows = computed(() => Math.min(maxRows.value, Math.max(5, ...currentGrid.v
 // shellWidth 是窗口宽度（钳到首页桌面档），boardWidth 是板面可用内容宽；两者量到之前按 1:1 渲染。
 const shellWidth = ref(0)
 const boardWidth = ref(0)
-const boardScale = computed(() => fitScale(boardWidth.value, homeContentWidth(virtualShellWidth(shellWidth.value))))
+// 缩放按虚拟外壳全宽（含首页两侧留白）折算，保证整个复刻页面完整显示、不需要横向滚动。
+const boardScale = computed(() => fitScale(boardWidth.value, virtualShellWidth(shellWidth.value)))
 const boardVars = computed(() => {
   const shell = virtualShellWidth(shellWidth.value)
   return {
@@ -144,6 +145,8 @@ const boardHeaderNetwork = computed<NetworkStatus | undefined>(() => {
   const choice = readNetworkPreference(viewer.username)
   return { choice, effective: effectiveNetwork(choice, window.location.hostname, base.value?.clientNetwork), editable: false }
 })
+// 响应时间角标只为展示显示效果：固定值，不发真实测速请求。
+const boardHeaderLatency: Latency = 21
 
 function clearPrivate() {
   // 离开、跨页换号或退出时释放草稿、输入及异步操作；从不把这些资料写入浏览器存储。
@@ -596,7 +599,7 @@ function closePreview() {
                       <div class="board-header-replica" inert aria-hidden="true">
                         <StationHeader :name="base?.siteName ?? ''" :logo-url="base?.appearance?.logoUrl ?? null"
                           :visibility="base?.appearance?.visibility" :viewer="base?.viewer" :network="boardHeaderNetwork"
-                          :can-publish="base?.canPublish" :pending="false" />
+                          :latency="boardHeaderLatency" :can-publish="base?.canPublish" :pending="false" />
                       </div>
                       <div class="board-area">
                         <div class="cells" :class="{ 'large-grid': rows > 48, 'cells-on': boardDragging }" aria-hidden="true">
