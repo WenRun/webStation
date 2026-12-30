@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { CardNavigation } from './linkNavigation'
-import { readSearchConfig, searchDestination } from './searchNavigate'
+import { nextEngineIndex, readSearchConfig, searchDestination } from './searchNavigate'
 import SearchEngineIcon from './SearchEngineIcon.vue'
 import '../styles/tile.css'
 
@@ -42,6 +42,10 @@ const settings = computed(() => readSearchConfig(props.config))
 const selected = ref(0)
 watch(settings, value => { selected.value = value.defaultEngine }, { immediate: true })
 const engine = computed(() => settings.value.engines[selected.value]!)
+const nextEngine = computed(() => settings.value.engines[nextEngineIndex(selected.value, settings.value.engines.length)]!)
+function cycleEngine() {
+  if (props.interactive) selected.value = nextEngineIndex(selected.value, settings.value.engines.length)
+}
 
 // 空输入只聚焦不跳转；网址直达与引擎映射都在 searchNavigate.ts 纯函数里。
 // 表单提交无法像链接卡那样用 <a rel> 声明式断开 opener，window.open 的
@@ -61,17 +65,11 @@ function onSubmit() {
     <span class="tile-background" aria-hidden="true"></span>
     <component :is="interactive ? 'form' : 'div'" class="search-form" role="search" @submit.prevent="onSubmit">
       <div class="search-field">
-        <div class="engine-switch" :title="engine.name">
+        <button v-if="settings.engines.length > 1" class="engine-switch" type="button" :disabled="!interactive"
+          :title="`当前 ${engine.name}，点击切换至 ${nextEngine.name}`" :aria-label="`当前 ${engine.name}，切换至 ${nextEngine.name}`" @click="cycleEngine">
           <SearchEngineIcon :engine="engine" />
-          <template v-if="settings.engines.length > 1">
-            <svg width="11" height="7" viewBox="0 0 11 7" aria-hidden="true">
-              <path d="m1 1 4.5 4.5L10 1" stroke="currentColor" stroke-width="1.5" fill="none" />
-            </svg>
-            <select v-model="selected" aria-label="切换搜索引擎" :disabled="!interactive">
-              <option v-for="(item, index) in settings.engines" :key="index" :value="index">{{ item.name }}</option>
-            </select>
-          </template>
-        </div>
+        </button>
+        <span v-else class="engine-switch" :title="engine.name"><SearchEngineIcon :engine="engine" /></span>
         <input
           ref="input"
           v-model="query"

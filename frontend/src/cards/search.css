@@ -13,9 +13,11 @@
 .search-engine-icon svg { width: 23px; height: 23px; display: block; }
 .search-engine-badge { width: 25px; height: 25px; border-radius: 8px; display: grid; place-items: center; background: #397363; color: #fff; font-size: 14px; font-weight: 800; line-height: 1; }
 .search-engine-icon canvas { width: 100%; height: 100%; object-fit: contain; }
-.engine-switch { position: relative; display: flex; align-items: center; gap: 5px; color: #748099; }
-.engine-switch select { position: absolute; inset: -5px 0; width: 100%; height: calc(100% + 10px); opacity: 0; cursor: pointer; }
-.engine-switch:focus-within { outline: 2px solid #6585c1; outline-offset: 4px; border-radius: 5px; }
+.engine-switch { display: grid; place-items: center; flex: none; padding: 3px; margin: -3px; border: 0; border-radius: 7px; background: transparent; }
+button.engine-switch { cursor: pointer; }
+button.engine-switch:not(:disabled):hover { background: #edf1f8; }
+button.engine-switch:focus-visible { outline: 2px solid #6585c1; outline-offset: 2px; }
+button.engine-switch:disabled { cursor: default; }
 .search-engine-badge.engine-baidu { background: #2932e1; font-size: 12px; }
 .search-field input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: #333b4d; font: inherit; font-size: 14px; letter-spacing: .01em; }
 .search-field input::placeholder { color: #a5aab6; }

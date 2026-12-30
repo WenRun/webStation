@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { defaultSearchConfig, looksLikeAddress, readSearchConfig, searchDestination, validSearchUrl } from './searchNavigate'
+import { defaultSearchConfig, looksLikeAddress, nextEngineIndex, readSearchConfig, searchDestination, validSearchUrl } from './searchNavigate'
 
 const google = defaultSearchConfig().engines[0]!
 const baidu = defaultSearchConfig().engines[1]!
 
 describe('搜索框跳转', () => {
+  it('按配置顺序循环切换引擎', () => {
+    expect([0, 1, 2].map(index => nextEngineIndex(index, 3))).toEqual([1, 2, 0])
+    expect(nextEngineIndex(0, 1)).toBe(0)
+  })
   it('新卡与损坏配置只显示 Google 和百度，卡片间不共享可编辑列表', () => {
     const a = readSearchConfig()
     expect(a.engines.map(item => item.name)).toEqual(['Google', '百度'])

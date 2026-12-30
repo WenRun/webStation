@@ -15,6 +15,11 @@ export const MAX_ENGINES = 8
 export const ICON_SIZE = 32
 export const QUERY_TOKEN = '{query}'
 
+// 点击按配置顺序切换，最后一项回到第一项。
+export function nextEngineIndex(current: number, count: number): number {
+  return count > 0 ? (current + 1) % count : 0
+}
+
 export function defaultSearchConfig(): SearchConfig {
   return {
     defaultEngine: 0,
