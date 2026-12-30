@@ -1,28 +1,75 @@
 <script setup lang="ts">
-import { computed, reactive, ref, type Component } from 'vue'
+import { nextTick, reactive, ref, type Component } from 'vue'
 import type { CardDraft, CardTemplate } from '../app/api'
 import { CARD_TITLE_LIMIT } from './linkDraft'
-import { DEFAULT_SEARCH_ENGINE, SEARCH_ENGINES } from './searchNavigate'
-import { buildSearchDraft } from './searchDraft'
+import { MAX_ENGINES, readSearchConfig, type SearchEngine } from './searchNavigate'
+import { buildEngine, buildSearchDraft } from './searchDraft'
+import { readEngineIcon } from './searchIcon'
+import SearchEngineIcon from './SearchEngineIcon.vue'
 
 const props = defineProps<{ definition: CardTemplate; initial: CardDraft; preview?: Component; disabled: boolean; stale: boolean; formId: string }>()
 const emit = defineEmits<{ save: [draft: CardDraft] }>()
 
-const text = (value: unknown) => typeof value === 'string' ? value : ''
-const fields = reactive({
-  title: props.initial.title,
-  style: props.initial.style,
-  engine: SEARCH_ENGINES.some(engine => engine.id === text(props.initial.config.engine))
-    ? text(props.initial.config.engine)
-    : DEFAULT_SEARCH_ENGINE,
-})
+const fields = reactive({ title: props.initial.title, style: props.initial.style, ...readSearchConfig(props.initial.config) })
+const editing = ref<{ index: number; item: SearchEngine }>()
+const nameInput = ref<HTMLInputElement>()
+const fileInput = ref<HTMLInputElement>()
+const reading = ref(false)
 const validation = ref('')
 
-// 预览配置与 buildSearchDraft 同规则：只携带引擎选择。
-const previewConfig = computed(() => ({ engine: fields.engine }))
+function edit(index: number) {
+  const engine = fields.engines[index]
+  editing.value = { index, item: engine ? { ...engine } : { name: '', url: '', icon: 'auto' } }
+  validation.value = ''
+  void nextTick(() => {
+    nameInput.value?.closest('.engine-editor')?.scrollIntoView({ block: 'nearest' })
+    nameInput.value?.focus({ preventScroll: true })
+  })
+}
+
+function cancel() {
+  editing.value = undefined
+  validation.value = ''
+}
+
+async function changeIcon() {
+  const file = fileInput.value?.files?.[0], draft = editing.value
+  if (!file || !draft) return
+  fileInput.value!.value = ''
+  reading.value = true
+  validation.value = ''
+  try {
+    draft.item.icon = await readEngineIcon(file)
+  } catch {
+    validation.value = '请选用不超过 256 KiB 的 PNG、JPEG 或 WebP 图片。'
+  } finally {
+    reading.value = false
+  }
+}
+
+function remove(index: number) {
+  if (fields.engines.length === 1) return
+  fields.engines.splice(index, 1)
+  if (fields.defaultEngine === index) fields.defaultEngine = 0
+  else if (fields.defaultEngine > index) fields.defaultEngine--
+}
+
+function applyEngine() {
+  if (!editing.value || reading.value) return false
+  const result = buildEngine(editing.value.item)
+  if ('error' in result) {
+    validation.value = result.error
+    return false
+  }
+  fields.engines[editing.value.index] = result.engine
+  cancel()
+  return true
+}
 
 function save() {
-  if (props.disabled || props.stale) return
+  if (props.disabled || props.stale || reading.value) return
+  // 外层确认按钮也提交正在编辑的行，不能无提示丢掉最后一次修改。
+  if (editing.value && !applyEngine()) return
   const result = buildSearchDraft(fields)
   validation.value = 'error' in result ? result.error : ''
   if ('draft' in result) emit('save', result.draft)
@@ -30,37 +77,69 @@ function save() {
 </script>
 
 <template>
-  <!-- 表单本身不渲染提交按钮：外层把它放在弹窗底栏，并通过 form 属性关联到这里，回车同样可以提交。 -->
   <form :id="formId" class="search-card-form" method="post" @submit.prevent="save">
     <label class="field">卡片名称
       <input id="card-title" v-model="fields.title" :maxlength="CARD_TITLE_LIMIT * 2" required autofocus autocomplete="off"
-        :disabled="disabled" :readonly="stale" aria-describedby="card-title-hint" />
-      <small id="card-title-hint">最多 {{ CARD_TITLE_LIMIT }} 个字符。</small>
+        :disabled="disabled" :readonly="stale" />
     </label>
-    <fieldset class="card-styles" :disabled="disabled || stale">
-      <legend>卡片样式</legend>
-      <div class="card-style-options">
-        <label v-for="option in definition.styles" :key="option.id">
-          <input v-model="fields.style" type="radio" :value="option.id" />
-          <span class="card-swatch" :class="`swatch-${option.id}`">{{ option.label }}</span>
-        </label>
-      </div>
-    </fieldset>
-    <fieldset class="card-styles" :disabled="disabled || stale">
+    <fieldset class="engines" :disabled="disabled || stale || reading">
       <legend>搜索引擎</legend>
-      <div class="card-style-options">
-        <label v-for="engine in SEARCH_ENGINES" :key="engine.id">
-          <input v-model="fields.engine" type="radio" :value="engine.id" />
-          <span class="card-swatch swatch-format">{{ engine.name }}</span>
+      <small v-if="initial.isPublic" class="small-note">此卡已公开，访客可见所有引擎地址和图标。请勿填写私人地址或密钥。</small>
+      <div v-for="(engine, index) in fields.engines" :key="index" class="engine-row" :class="{ chosen: index === fields.defaultEngine }">
+        <label :title="`设为默认引擎：${engine.name}`">
+          <input v-model="fields.defaultEngine" type="radio" name="defaultEngine" :value="index" :aria-label="`默认使用${engine.name}`" />
+          <SearchEngineIcon :engine="engine" />
+          <span>{{ engine.name }}</span>
+          <small v-if="index === fields.defaultEngine">默认</small>
         </label>
+        <button type="button" class="text-button" :aria-label="`编辑${engine.name}`" :disabled="!!editing" @click="edit(index)">编辑</button>
+        <button v-if="fields.engines.length > 1" type="button" class="text-button" :aria-label="`移除${engine.name}`" :disabled="!!editing" @click="remove(index)">移除</button>
       </div>
-      <small class="small-note">关键词与网址直达都在浏览器端提交给所选引擎，不经过本站服务器。</small>
+      <div v-if="editing" class="engine-editor">
+        <strong>{{ editing.index === fields.engines.length ? '添加搜索引擎' : '编辑搜索引擎' }}</strong>
+        <label class="field">引擎名称
+          <input ref="nameInput" v-model="editing.item.name" @keydown.enter.prevent="applyEngine" maxlength="64" autocomplete="off" placeholder="例如：必应" />
+        </label>
+        <label class="field">搜索地址
+          <input v-model="editing.item.url" @keydown.enter.prevent="applyEngine" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://www.bing.com/search?q={query}" />
+          <small>用 {query} 代表关键词，地址以 = 结尾时自动补全。</small>
+        </label>
+        <div class="icon-actions">
+          <SearchEngineIcon :engine="editing.item" />
+          <input ref="fileInput" type="file" hidden accept="image/png,image/jpeg,image/webp" @change="changeIcon" />
+          <button type="button" class="text-button" @click="fileInput?.click()">{{ editing.item.icon === 'auto' ? '添加图标' : '更换图标' }}</button>
+          <button v-if="editing.item.icon !== 'auto'" type="button" class="text-button" @click="editing.item.icon = 'auto'">用首字</button>
+        </div>
+        <small class="small-note">本地图片，PNG、JPEG 或 WebP，最大 256 KiB。</small>
+        <p v-if="validation" class="form-error" role="alert">{{ validation }}</p>
+        <div class="row-actions">
+          <button type="button" class="button tint compact" @click="applyEngine">完成</button>
+          <button type="button" class="button compact" @click="cancel">取消编辑</button>
+        </div>
+      </div>
+      <button v-else-if="fields.engines.length < MAX_ENGINES" type="button" class="button compact" @click="edit(fields.engines.length)">＋ 添加搜索引擎</button>
+      <small v-else class="small-note">最多添加 {{ MAX_ENGINES }} 个搜索引擎。</small>
     </fieldset>
-    <slot name="platform-options" />
-    <div v-if="preview" class="card-preview" role="group" aria-label="样式预览">
-      <small>样式预览（预览内不执行跳转）</small>
-      <component :is="preview" :title="fields.title.trim() || definition.name" :variant="fields.style" :config="previewConfig" :interactive="false" />
+    <p v-if="validation && !editing" class="form-error" role="alert">{{ validation }}</p>
+    <div v-if="preview" class="card-preview" role="group" aria-label="卡片预览">
+      <small>卡片预览</small>
+      <component :is="preview" :title="fields.title.trim() || definition.name" :variant="fields.style"
+        :config="{ engines: fields.engines, defaultEngine: fields.defaultEngine }" :interactive="false" />
     </div>
-    <p v-if="validation" class="form-error" role="alert">{{ validation }}</p>
   </form>
 </template>
+
+<style scoped>
+.engines, .engine-editor { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; color: var(--body); font-size: 12px; }
+.engines legend { font-weight: 670; padding: 0 0 6px; }
+.engine-row, .engine-row label, .icon-actions { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.engine-row, .engine-editor { padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; background: white; }
+.engine-row.chosen { border-color: #80b69b; background: #f2faf5; }
+.engine-row label { flex: 1; cursor: pointer; font-weight: 650; }
+.engine-row label > span:last-of-type { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.engine-row input { margin: 0; accent-color: var(--accent); }
+.engine-row small { color: #216049; white-space: nowrap; }
+.engine-row button { flex-shrink: 0; font-size: 12px; }
+.engine-row button:last-child:not(:only-of-type) { color: var(--muted); }
+.engine-editor { background: #f7faf8; }
+</style>

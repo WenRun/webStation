@@ -78,7 +78,7 @@
 .plugin-icon { display: grid; place-items: center; flex: 0 0 auto; width: 40px; height: 40px; border-radius: 9px; color: #235e4a; background: #e8f1ec; }
 .plugin-icon .ico { width: 21px; height: 21px; }
 /* 卡片资料表单：提交按钮由外层弹窗渲染，并通过 form 属性关联到这里的表单。 */
-.link-form { display: grid; gap: 12px; }
+.link-form, .clock-form, .search-card-form { display: grid; gap: 12px; min-width: 0; }
 .card-preview small { color: var(--muted); font-size: 12px; font-weight: 500; }
 
 /* ---------- 数据管理：统计卡、类型标签页 ---------- */
@@ -168,7 +168,7 @@
 .dialog .plugin-help { color: var(--muted); font-size: 12px; }
 .form-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
 
-/* ---------- 卡片表单（弹窗内）：样式单选、预览和公开设置 ---------- */
+/* ---------- 卡片表单（弹窗内）：时间格式与内容预览 ---------- */
 .card-styles { margin: 0; padding: 0; border: 0; min-width: 0; }
 .card-styles legend { color: var(--body); padding: 0; margin-bottom: 4px; font-size: 12px; font-weight: 670; }
 .card-style-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
@@ -177,15 +177,6 @@
 .card-style-options label:has(input:disabled) { opacity: .6; }
 .card-swatch { display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 36px; padding: 4px; border: 1px solid #dbe6dd; border-radius: 7px; color: #223d32; background: white; font-weight: 650; font-size: 12px; cursor: pointer; }
 .card-style-options label:has(input:disabled) .card-swatch { cursor: default; }
-.card-swatch.swatch-soft { background: #e9f4eb; }
-.card-swatch.swatch-dark { background: #214739; color: #eefaf2; }
-/* 时钟六款的色卡缩比自设计稿迷你预览；swatch-format 是时间格式的中性选项。 */
-.card-swatch.swatch-analog { background: radial-gradient(circle at 32% 20%, #515c7e, #202942 75%); border-color: #3c4560; color: #e8ecfa; }
-.card-swatch.swatch-digital { background: linear-gradient(135deg, #eeeaff, #dfe4ff); border-color: #dbd7f2; color: #55519b; }
-.card-swatch.swatch-world { background: linear-gradient(135deg, #eff5ff, #dce6fa); border-color: #d8e2f2; color: #4b5c7e; }
-.card-swatch.swatch-flip { background: linear-gradient(145deg, #3d4561, #171d31); border-color: #2c3350; color: #e7ebf7; }
-.card-swatch.swatch-calendar { background: linear-gradient(145deg, #fff5ed, #f8ded2); border-color: #f0dccf; color: #a2604c; }
-.card-swatch.swatch-aurora { background: radial-gradient(circle at 80% 90%, #c184bf, transparent 45%), linear-gradient(135deg, #263e62, #6e69b3); border-color: #3f4d7e; color: #f2efff; }
 .card-swatch.swatch-format { background: #f2f7f3; }
 /* 世界时钟的城市多选；勾满上限后未选中的选项置灰。 */
 .clock-city-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
@@ -203,11 +194,6 @@
 .card-preview { display: grid; gap: 6px; }
 .card-preview .tile { height: 72px; }
 .card-preview .tile :is(a, button) { pointer-events: none; }
-.visibility-control { display: flex; align-items: start; gap: 8px; min-width: 0; padding: 9px; border: 1px solid var(--line); border-radius: 8px; background: #f5f9f5; color: var(--ink); cursor: pointer; font-weight: 500; font-size: 13px; }
-.visibility-control input { flex: 0 0 auto; accent-color: var(--accent); margin: 2px 0 0; width: 15px; height: 15px; }
-.visibility-control strong { display: block; font-size: 12px; line-height: 1.35; }
-.visibility-control small { display: block; color: var(--muted); font-size: 11px; margin-top: 3px; }
-.visibility-control:has(input:disabled) { cursor: default; opacity: .7; }
 .template-option { min-height: 57px; justify-content: start; text-align: left; white-space: normal; }
 .template-option strong, .template-option small { display: block; }
 .template-option small { color: var(--muted); font-size: 11px; margin-top: 3px; }
@@ -287,20 +273,13 @@
   transition: transform .22s ease, opacity .22s ease, visibility .22s;
   background: rgba(255, 255, 255, .88); backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px);
   border-radius: 12px 0 0 12px; overflow: auto; }
-.inspector { width: min(300px, 94%); }
+.inspector { width: min(348px, 94%); display: flex; flex-direction: column; background: rgb(255 255 255 / 96%); }
 .site-config { width: min(360px, 96%); }
 .inspector.open, .site-config.open { transform: none; visibility: visible; opacity: 1; }
 .inspector .panel-head, .site-config .panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 11px 11px 9px; }
 .inspector-close { display: grid; place-items: center; width: 26px; height: 26px; flex: 0 0 auto; padding: 0; border: 1px solid var(--line); border-radius: 7px; background: #ffffffc9; color: var(--ink); font-size: 15px; line-height: 1; cursor: pointer; }
 .inspector-close:hover { background: #eef5f0; }
-.inspector-inner { padding: 11px; display: grid; gap: 8px; justify-items: start; min-width: 0; }
-/* 卡片属性抽屉的「配置 / 样式」页签与外观定制控件。 */
-.inspector-tabs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; width: 100%; margin: 0 0 2px; padding: 3px; background: #eef3ee; border: 1px solid var(--line); border-radius: 9px; }
-.inspector-tabs button { border: 0; background: transparent; color: var(--muted); border-radius: 7px; padding: 7px 0; font-weight: 720; font-size: 12px; cursor: pointer; }
-.inspector-tabs button:hover { color: #1b654c; }
-.inspector-tabs button.active { background: #fff; color: var(--ink); box-shadow: 0 2px 6px rgba(44, 43, 79, .08); }
-.appearance-inline { display: flex; align-items: center; gap: 8px; }
-.appearance-inline input[type="color"] { width: 42px; height: 30px; padding: 2px; border: 1px solid var(--line); border-radius: 7px; background: #fff; cursor: pointer; }
+.inspector-inner { padding: 11px; display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; grid-template-rows: auto minmax(0, 1fr) auto; }
 /* 站点配置抽屉的入口按钮（组件库正上方）与内容排版。 */
 .site-config-entry { display: flex; align-items: center; gap: 9px; width: 100%; padding: 10px 11px; border: 1px solid #e5ece6; border-radius: 10px; background: #fff; color: var(--ink); cursor: pointer; text-align: start; }
 .site-config-entry .ico { width: 16px; height: 16px; color: #1b654c; flex: 0 0 auto; }
@@ -313,10 +292,12 @@
 .appearance-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .inspector-title { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 13px; font-weight: 730; overflow-wrap: anywhere; }
 .inspector-title .ico { width: 16px; height: 16px; flex: 0 0 auto; }
-.inspector-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-.inspector-inner .button.block { width: 100%; margin-top: 4px; }
-.geometry-form { width: 100%; margin-top: 5px; display: grid; gap: 6px; }
-.inspector-inner .visibility-control { margin-top: 4px; }
+/* 较短画布也留出确认按钮；长列表只滚动表单，避免提交入口藏在预览下方。 */
+.inspector .panel-head { flex-shrink: 0; }
+.inspector-inner > form { overflow: auto; padding: 5px; margin: -5px; scroll-padding: 6px; }
+.inspector-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-top: 9px; border-top: 1px solid var(--line); }
+.inspector .form-pair, .inspector .clock-city-options { grid-template-columns: 1fr; }
+.builder:has(.inspector.open) { min-height: min(560px, 80svh); }
 .layout-endnote { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-top: 12px; padding: 9px 11px; border-radius: 8px; background: #edf4ef; color: #3c5d4e; font-size: 12px; }
 .layout-endnote .ico { width: 16px; height: 16px; flex: 0 0 auto; }
 /* 文字按较窄的基准参与换行，窄屏上仍和盾牌图标同行起排，而不是整段掉到下一行。 */
@@ -363,7 +344,6 @@
   .board-scroll { max-height: 440px; max-height: min(58svh, 440px); }
   .lib-row .editor-handle, .lib-row .lib-add { width: 34px; height: 34px; }
   .lib-row .editor-handle .ico { width: 16px; height: 16px; }
-  .geometry-form .field input { min-height: 40px; font-size: 16px; }
   .library-items { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .library-items > :is(.lib-heading, .search, .small-note, .text-button) { grid-column: 1 / -1; }
   .preview-tools { left: 8px; right: 8px; bottom: 8px; }

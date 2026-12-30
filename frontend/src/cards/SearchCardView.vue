@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { CardNavigation } from './linkNavigation'
-import { DEFAULT_SEARCH_ENGINE, SEARCH_ENGINES, normalizeSearchEngine, searchDestination } from './searchNavigate'
-import './search.css'
+import { readSearchConfig, searchDestination } from './searchNavigate'
+import SearchEngineIcon from './SearchEngineIcon.vue'
 import '../styles/tile.css'
 
 // 首页、访客页和编辑画布共用的搜索框卡片；关键词在浏览器端直接提交给所选引擎，
 // 不经过服务器。title 是卡片名称，只进 aria 标识；navigation 由链接卡使用，
 // 搜索卡声明仅为避免它被透传成 DOM 属性。编辑弹窗的样式预览传 interactive=false，
-// 预览里回车或点击都只聚焦、不真正跳转。
+// 预览不嵌套表单，也不能触发外层保存。
 const props = withDefaults(defineProps<{
   title: string
   variant: string
@@ -37,9 +37,11 @@ onMounted(() => {
 })
 onBeforeUnmount(() => window.clearInterval(timer))
 
-// 引擎设置损坏或缺省时回落默认引擎，访客页与主人页行为一致。
-const engine = computed(() => normalizeSearchEngine(props.config?.engine))
-const engineName = computed(() => SEARCH_ENGINES.find(candidate => candidate.id === engine.value)?.name ?? '')
+// 首页临时切换只作用于当前实例，重载后按卡片保存的默认项显示。
+const settings = computed(() => readSearchConfig(props.config))
+const selected = ref(0)
+watch(settings, value => { selected.value = value.defaultEngine }, { immediate: true })
+const engine = computed(() => settings.value.engines[selected.value]!)
 
 // 空输入只聚焦不跳转；网址直达与引擎映射都在 searchNavigate.ts 纯函数里。
 // 表单提交无法像链接卡那样用 <a rel> 声明式断开 opener，window.open 的
@@ -56,37 +58,36 @@ function onSubmit() {
 
 <template>
   <article ref="root" class="tile search" :class="`style-${variant}`" :data-tier="tier" :aria-label="`${title}搜索组件`">
-    <form class="search-form" role="search" @submit.prevent="onSubmit">
+    <component :is="interactive ? 'form' : 'div'" class="search-form" role="search" @submit.prevent="onSubmit">
       <div class="search-field">
-        <span v-if="engine === 'google'" class="search-engine-icon" :aria-label="`${engineName}搜索引擎`">
-          <svg viewBox="0 0 48 48" role="img" aria-hidden="true">
-            <path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11c-.5 2.5-1.9 4.6-4.1 6v5.1h6.6c3.9-3.6 6.1-8.8 6.1-14.8Z" />
-            <path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.5-4.8l-6.6-5.1c-1.8 1.2-4.1 2-6.9 2-5.3 0-9.8-3.6-11.4-8.4H5.8v5.3C9.2 39.6 16 44 24 44Z" />
-            <path fill="#FBBC05" d="M12.6 27.7c-.4-1.2-.7-2.4-.7-3.7s.2-2.5.7-3.7V15H5.8C4.4 17.7 3.6 20.8 3.6 24s.8 6.3 2.2 9l6.8-5.3Z" />
-            <path fill="#EA4335" d="M24 11.2c3 0 5.7 1 7.8 3.1l5.8-5.8C34.1 5.2 29.5 3.4 24 3.4c-8 0-14.8 4.4-18.2 11.6l6.8 5.3c1.6-4.8 6.1-9.1 11.4-9.1Z" />
-          </svg>
-        </span>
-        <span v-else class="search-engine-icon" :aria-label="`${engineName}搜索引擎`">
-          <span class="search-engine-badge" :class="`engine-${engine}`" aria-hidden="true">{{
-            engine === 'bing' ? 'b' : engine === 'baidu' ? '百' : 'D'
-          }}</span>
-        </span>
+        <div class="engine-switch" :title="engine.name">
+          <SearchEngineIcon :engine="engine" />
+          <template v-if="settings.engines.length > 1">
+            <svg width="11" height="7" viewBox="0 0 11 7" aria-hidden="true">
+              <path d="m1 1 4.5 4.5L10 1" stroke="currentColor" stroke-width="1.5" fill="none" />
+            </svg>
+            <select v-model="selected" aria-label="切换搜索引擎" :disabled="!interactive">
+              <option v-for="(item, index) in settings.engines" :key="index" :value="index">{{ item.name }}</option>
+            </select>
+          </template>
+        </div>
         <input
           ref="input"
           v-model="query"
+          :disabled="!interactive"
           name="q"
           type="search"
-          placeholder="搜索网页或输入关键词"
+          :placeholder="`用${engine.name}搜索或输入网址`"
           autocomplete="off"
           :aria-label="'搜索网页或输入关键词'"
         >
-        <button class="search-submit" type="submit" aria-label="搜索">
+        <button class="search-submit" :disabled="!interactive" type="submit" aria-label="搜索">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
             <circle cx="10.8" cy="10.8" r="6.8" />
             <path d="m16 16 4.5 4.5" />
           </svg>
         </button>
       </div>
-    </form>
+    </component>
   </article>
 </template>

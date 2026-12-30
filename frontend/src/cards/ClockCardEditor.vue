@@ -17,7 +17,7 @@ const fields = reactive({
   title: props.initial.title,
   style: props.initial.style,
   format: text(props.initial.config.format) === '12' ? '12' : '24',
-  // 世界时钟缺省勾选设计稿三城；其他样式不使用该值，切换到世界时钟时即默认勾选。
+  // 世界时钟缺省勾选设计稿三城，其他模板样式不使用该值。
   cities: initialCities.length > 0 ? initialCities : [...DEFAULT_CITY_IDS],
 })
 const validation = ref('')
@@ -50,15 +50,6 @@ function save() {
         :disabled="disabled" :readonly="stale" aria-describedby="card-title-hint" />
       <small id="card-title-hint">最多 {{ CARD_TITLE_LIMIT }} 个字符。</small>
     </label>
-    <fieldset class="card-styles" :disabled="disabled || stale">
-      <legend>时钟样式</legend>
-      <div class="card-style-options">
-        <label v-for="option in definition.styles" :key="option.id">
-          <input v-model="fields.style" type="radio" :value="option.id" />
-          <span class="card-swatch" :class="`swatch-${option.id}`">{{ option.label }}</span>
-        </label>
-      </div>
-    </fieldset>
     <fieldset v-if="hasFormatSetting" class="card-styles" :disabled="disabled || stale">
       <legend>时间格式</legend>
       <div class="card-style-options">
@@ -85,9 +76,8 @@ function save() {
       <small class="small-note">最多选择 {{ MAX_CLOCK_CITIES }} 个城市，按勾选顺序显示。</small>
     </fieldset>
     <p v-else-if="isAnalog" class="small-note">经典指针没有额外设置项。</p>
-    <slot name="platform-options" />
-    <div v-if="preview" class="card-preview" role="group" aria-label="样式预览">
-      <small>样式预览（实时走时）</small>
+    <div v-if="preview" class="card-preview" role="group" aria-label="卡片预览">
+      <small>卡片预览（实时走时）</small>
       <component :is="preview" :title="fields.title.trim() || definition.name" :variant="fields.style" :config="previewConfig" />
     </div>
     <p v-if="validation" class="form-error" role="alert">{{ validation }}</p>

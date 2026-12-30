@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } fr
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import {
   ApiError, loadCardTemplates, loadPersonalLayout, loadSession, savePersonalLayout,
-  type CardAppearance, type CardDraft, type CardTemplate, type GridPosition, type GridRect, type PersonalLayout, type SavedCard, type StationAppearance,
+  type CardDraft, type CardTemplate, type GridPosition, type GridRect, type PersonalLayout, type SavedCard, type StationAppearance,
 } from '../app/api'
 import { useSessionRead } from '../app/session'
 import AppDialog from '../app/dialog/AppDialog.vue'
@@ -11,7 +11,6 @@ import ConfirmDialog from '../app/dialog/ConfirmDialog.vue'
 import StationIcon from '../app/StationIcon.vue'
 import { typeIcon } from '../app/icons'
 import { notify } from '../app/toast'
-import { publicationLabel } from '../cards/publication'
 import { cardEditor, cardView } from '../cards/registry'
 import { existingPlacementSize, knownTemplates } from '../cards/catalog'
 import { changed, compareDraft, draftFrom, saveBody, savedSnapshot, type LayoutDraft } from '../layout/draft'
@@ -69,13 +68,7 @@ const currentGrid = computed(() => ({ columns: 24 as const, items: draft.value?.
 const dirty = computed(() => !!base.value && !!draft.value && changed(base.value, draft.value))
 const selectedPosition = computed(() => draft.value?.items.find(item => item.cardId === selectedId.value))
 const selected = computed(() => draft.value?.cards.find(card => card.id === selectedId.value))
-const savedPublication = computed(() => {
-  const card = base.value?.cards.find(card => card.id === selectedId.value)
-  return publicationLabel(card?.isPublic ?? false, !!base.value?.layout.items.some(item => item.cardId === selectedId.value))
-})
-// 卡片属性抽屉里未应用的坐标输入也属于未保存内容，离开页面前要确认。
-const inspectorPending = ref(false)
-const pendingLocalInput = computed(() => !!form.value || inspectorPending.value)
+const pendingLocalInput = computed(() => !!form.value)
 const guard = computed(() => dirty.value || pendingLocalInput.value || busy.value)
 const editor = computed(() => form.value && cardEditor(form.value.definition.type))
 const definitions = computed(() => knownTemplates(templates.value, seenDefinitions.value, base.value?.installed ?? [], latest.value?.installed ?? []))
@@ -292,7 +285,7 @@ function place(card: SavedCard, proposed?: GridRect) {
   draft.value = { ...draft.value, items: [...draft.value.items, { ...rect, cardId: card.id }] }
   selectedId.value = card.id
   revealSelected(card.id)
-  reportStatus('已放入草稿。可在卡片属性中调整位置和尺寸。')
+  reportStatus('已放入草稿。拖动手柄移动，拖右下角调整尺寸。')
 }
 
 function openNew(template: CardTemplate, proposed?: GridRect) {
@@ -301,13 +294,13 @@ function openNew(template: CardTemplate, proposed?: GridRect) {
   if (draft.value.cards.length >= 1000) { notify('已达 1000 张卡片上限。'); return }
   const rect = slotFor(template, proposed)
   if (rect) {
-    // 新建一律私有：表单不提供公开选项，卡片创建后由发布管理员在属性抽屉决定是否公开。
+    // 新建一律私有：表单不提供公开选项。
     formProblem.value = ''
     form.value = { definition: template, rect, initial: { title: '', style: template.defaultStyle, config: {} } }
   }
 }
 
-// 新建弹窗只负责创建；已放置卡片的资料编辑在属性抽屉的配置页签完成。
+// 新建弹窗只负责创建；已放置卡片的资料编辑在属性抽屉完成。
 function applyDetails(details: CardDraft) {
   const active = form.value, current = draft.value
   if (!active || !current || locked.value) return
@@ -326,29 +319,13 @@ function applyDetails(details: CardDraft) {
   notify('资料已应用到草稿，尚未保存到首页。')
 }
 
-function setDraftPublication(value: boolean) {
-  const current = draft.value, id = selectedId.value
-  if (!current || !base.value?.canPublish || boardBlocked.value || !selectedPosition.value) return
-  // 属性抽屉只修改草稿，且是发布卡片的唯一界面入口。访客页不读此处状态，仍以一次完整布局保存为准。
-  draft.value = { ...current, cards: current.cards.map(card => card.id === id ? { ...card, isPublic: value } : card) }
-  notify('公开设置已应用到草稿，保存布局后生效。')
-}
-
-// 属性抽屉配置页签的卡片设置表单：整体替换资料，外观定制不随表单变化。
+// 属性表单只更新名称与组件内容，布局与平台字段不随表单改变。
 function applyCardDetails(details: CardDraft) {
   const current = draft.value, id = selectedId.value
   if (!current || locked.value || !selectedPosition.value) return
   draft.value = { ...current, cards: current.cards.map(card => card.id === id
-    ? { ...card, title: details.title, style: details.style, config: details.config } : card) }
+    ? { ...card, title: details.title, config: details.config } : card) }
   notify('资料已应用到草稿，尚未保存到首页。')
-}
-
-// 属性抽屉样式页签：外观定制实时写草稿（已是规范化后的值），保存布局后生效。
-// 空对象也要随卡提交：服务端把省略的 appearance 解释为保持原值，只有显式空对象才表示恢复平台样式。
-function applyCardAppearance(value: CardAppearance) {
-  const current = draft.value, id = selectedId.value
-  if (!current || locked.value || !selectedPosition.value) return
-  draft.value = { ...current, cards: current.cards.map(card => card.id === id ? { ...card, appearance: value } : card) }
 }
 
 function moveCard(id: string, rect: GridRect) {
@@ -357,7 +334,6 @@ function moveCard(id: string, rect: GridRect) {
   const template = card && definition(card.type)
   if (!current || !template || locked.value || !slotFor(template, rect, id)) return
   draft.value = { ...current, items: current.items.map(item => item.cardId === id ? { ...rect, cardId: id } : item) }
-  selectedId.value = id
   reportStatus('位置和尺寸已应用到草稿。')
 }
 
@@ -383,8 +359,20 @@ function tapHandle(add: () => void) {
 function dragPlaced(event: PointerEvent, item: GridPosition, card: SavedCard, kind: 'move' | 'resize') {
   const template = definition(card.type)
   if (boardBlocked.value || !template) return
-  select(item.cardId)
+  // 拖动手柄不打开属性抽屉，避免在窄屏遮住落点。
   drag.start(event, { kind, rect: item, currentId: item.cardId, minimum: template.minSize, drop: rect => moveCard(item.cardId, rect) })
+}
+
+// 移除数字表单后仍需支持无鼠标操作，沿用拖动的边界、最小尺寸和碰撞校验。
+function adjustByKey(event: KeyboardEvent, item: GridPosition) {
+  if (boardBlocked.value || event.altKey || event.ctrlKey || event.metaKey) return
+  const dx = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
+  const dy = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
+  if (!dx && !dy) return
+  event.preventDefault()
+  const { x, y, w, h } = item
+  moveCard(item.cardId, event.shiftKey ? { x, y, w: w + dx, h: h + dy } : { x: x + dx, y: y + dy, w, h })
+  revealSelected(item.cardId)
 }
 
 function doReset() {
@@ -431,6 +419,7 @@ async function run(job: (signal: AbortSignal) => Promise<void>) {
         GRID_BOUNDS: '卡片越出画布。请调整后重试，草稿仍在。',
         CARD_COUNT_LIMIT: '超过 1000 张卡片限额，草稿仍在。',
         CARD_DATA_LIMIT: '超过工作区 2 MiB 资料限额，草稿仍在。',
+        INVALID_CARD_CONFIG: '请检查卡片设置是否有效。草稿仍在。',
         INVALID_CARD_URL: '链接地址不符合要求，草稿仍在。',
       }
       failure.value = (problem?.code && messages[problem.code]) || '暂时无法确认操作结果。草稿仍在，可检查最新版本或重试。'
@@ -473,6 +462,7 @@ function acceptLatest(merge: boolean) {
   if (merge) {
     const next = review.value?.merged
     if (!next) return
+    selectedId.value = ''
     adopt(latest.value, next)
     notify('已合并互不冲突的修改，请预览并重新保存。')
   } else confirming.value = 'discard'
@@ -481,6 +471,7 @@ function acceptLatest(merge: boolean) {
 function doDiscard() {
   confirming.value = undefined
   if (!latest.value) return
+  selectedId.value = ''
   adopt(latest.value, draftFrom(latest.value))
   notify('已载入最新保存的布局。')
 }
@@ -591,7 +582,7 @@ function closePreview() {
 
         <section class="panel board-panel" aria-label="网格画布">
           <!-- 操作说明只提供给读屏：拖柄和缩放角标的功能没有可见图例说明。 -->
-          <p id="board-help" class="sr-only">拖手柄移动、拖右下角改尺寸；也可点选卡片后在属性表单里精确调整。</p>
+          <p id="board-help" class="sr-only">拖手柄移动、拖右下角改尺寸。聚焦卡片后按方向键移动，按 Shift 加方向键调整尺寸。</p>
             <div ref="viewport" class="board-scroll" role="region" aria-label="可滚动的 24 列画布"
               aria-describedby="board-help" tabindex="0">
               <div class="board-pad" :style="boardVars">
@@ -615,7 +606,7 @@ function closePreview() {
                           <template #controls="{ item, card }">
                             <div class="tile-controls">
                               <button class="pick-tile" type="button" :aria-label="`选择 ${card.title}`" :aria-pressed="selectedId === item.cardId"
-                                :disabled="boardBlocked" @click="select(item.cardId)" />
+                                aria-describedby="board-help" :disabled="boardBlocked" @keydown="adjustByKey($event, item)" @click="select(item.cardId)" />
                               <span class="editor-handle tile-grip" aria-hidden="true" @pointerdown="dragPlaced($event, item, card as SavedCard, 'move')">
                                 <StationIcon name="move" />
                               </span>
@@ -633,21 +624,18 @@ function closePreview() {
             </div>
         </section>
 
-        <!-- 卡片属性是半透明侧拉抽屉：点选画布卡片才滑出，平时完全让位给画布；inert 保证关闭态不可聚焦。
-             抽屉分「配置」「样式」两页签：配置承载位置尺寸、卡片设置表单与发布开关，样式承载本人外观定制。 -->
         <section class="panel inspector" :class="{ open: !!selected }" :inert="!selected" aria-label="卡片属性">
           <div class="panel-head">
             <div>
               <h2 id="inspector-title" tabindex="-1">卡片属性</h2>
-              <p>配置卡片内容，定制本人视觉样式。</p>
+              <p>修改内容后，请先应用到草稿。</p>
             </div>
             <button class="inspector-close" type="button" aria-label="关闭卡片属性" @click="selectedId = ''">×</button>
           </div>
-          <CardInspector v-if="selected && selectedPosition" :card="selected" :position="selectedPosition"
+          <!-- 同类型卡片也要重建组件，避免沿用上一张卡未提交的表单。 -->
+          <CardInspector v-if="selected && selectedPosition" :key="selected.id" :card="selected"
             :template="definition(selected.type)" :editor="cardEditor(selected.type)" :preview="cardView(selected.type)"
-            :can-publish="base.canPublish" :saved-publication="savedPublication" :disabled="locked || !!form"
-            @geometry="moveCard(selected.id, $event)" @details="applyCardDetails" @publication="setDraftPublication"
-            @appearance="applyCardAppearance" @pending="inspectorPending = $event" @remove="removeFromLayout" />
+            :disabled="locked || !!form" @details="applyCardDetails" @remove="removeFromLayout" />
         </section>
 
         <!-- 站点配置抽屉：与卡片属性抽屉互斥（点卡片时收起），保存成功后画布顶栏与背景立即更新。 -->

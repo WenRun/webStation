@@ -33,39 +33,51 @@ class SearchCardPluginTest {
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("search");
     }
 
+    private static final String CONFIG = """
+            {"defaultEngine":1,"engines":[
+              {"name":"Google","icon":"google","url":"https://www.google.com/search?q={query}"},
+              {"name":"资料","icon":"auto","url":"https://example.org/find/{query}?lang=zh"}]}
+            """;
+
     @Test
-    void keepsOnlyKnownSettingsAndPreservesAbsentEngine() {
-        assertThat(search.normalize(json.readTree("{}"))).isEqualTo(json.createObjectNode());
-        assertThat(search.normalize(json.readTree("{\"engine\":\"baidu\"}")))
-                .isEqualTo(json.readTree("{\"engine\":\"baidu\"}"));
-        // 缺省的键保持缺失；展示端自行补默认引擎，后端不替卡片决定设置。
-        assertThat(search.normalize(json.readTree("{\"engine\":\"duck\"}")))
-                .isEqualTo(json.readTree("{\"engine\":\"duck\"}"));
+    void normalizesAndProjectsOnlyValidatedSettings() {
+        var input = json.readTree(CONFIG.replace("auto", "rgba:" + "A".repeat(5462) + "=="));
+        assertThat(search.normalize(input)).isEqualTo(input);
+        assertThat(search.publicFields(input)).isEqualTo(input).isNotSameAs(input);
     }
 
     @Test
-    void rejectsUnknownFieldsAndUnknownEngines() {
-        for (String bad : List.of("null", "[]", "{\"style\":\"dark\"}", "{\"engine\":\"360\"}",
-                "{\"engine\":\"\"}", "{\"engine\":42}", "{\"engine\":null}", "{\"engine\":\"google\",\"extra\":1}",
-                "{\"engine\":\"google\",\"format\":\"24\"}")) {
-            assertThatThrownBy(() -> search.normalize(json.readTree(bad))).isInstanceOfSatisfying(
-                    RequestFailure.class, failure -> {
-                        assertThat(failure.status()).isEqualTo(HttpStatus.BAD_REQUEST);
-                        assertThat(failure.code()).isEqualTo("INVALID_CARD_CONFIG");
-                    });
+    void rejectsInvalidSelectionAndUnexpectedFields() {
+        for (String bad : List.of("null", "[]", "{}", "{\"defaultEngine\":0,\"engines\":[]}",
+                CONFIG.replace(":1", ":2"), CONFIG.replace(":1", ":-1"), CONFIG.replace(":1", ":0.5"),
+                CONFIG.replace("Google", " "), CONFIG.replace("Google", "A".repeat(33)),
+                CONFIG.replace("auto", "rgba:QQ=="), CONFIG.replace("auto", "https://example.org/icon"),
+                CONFIG.replace("{\"name", "{\"secret\":true,\"name"), CONFIG.replace("{\"default", "{\"extra\":1,\"default"))) {
+            assertInvalid(bad);
         }
+        var many = json.readTree(CONFIG);
+        var engines = (tools.jackson.databind.node.ArrayNode) many.path("engines");
+        while (engines.size() < 9) engines.add(engines.get(0));
+        assertInvalid(many.toString());
     }
 
     @Test
-    void projectsWhitelistedVisitorFieldsAndSurvivesCorruptConfig() {
-        var input = json.readTree("{\"engine\":\"bing\",\"extra\":\"私有内容\"}");
-        assertThat(search.publicFields(input)).isEqualTo(json.readTree("{\"engine\":\"bing\"}"));
-        assertThat(input.has("extra")).isTrue();
-        // 引擎损坏时省略该键，前端按默认引擎兜底。
-        assertThat(search.publicFields(json.readTree("{\"engine\":\"360\"}")))
-                .isEqualTo(json.createObjectNode());
-        for (String corrupt : List.of("null", "[]", "{\"engine\":true}", "{\"engine\":\"\"}")) {
-            assertThat(search.publicFields(json.readTree(corrupt))).isEqualTo(json.createObjectNode());
+    void rejectsUnsafeOrAmbiguousTemplates() {
+        for (String url : List.of("javascript:alert({query})", "//a.com/{query}", "https://u:p@a.com/{query}",
+                "https://{query}.example.org/", "https://example.org:65536/{query}", "https://example.org/",
+                "https://example.org/#{query}", "https://example.org/{query}?q={query}",
+                "https://example.org/{query}?q=" + "a".repeat(2048))) {
+            assertInvalid(CONFIG.replace("https://www.google.com/search?q={query}", url));
         }
+    }
+
+    private void assertInvalid(String input) {
+        var node = json.readTree(input);
+        assertThatThrownBy(() -> search.normalize(node)).isInstanceOfSatisfying(
+                RequestFailure.class, failure -> {
+                    assertThat(failure.status()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    assertThat(failure.code()).isEqualTo("INVALID_CARD_CONFIG");
+                });
+        assertThat(search.publicFields(node)).isEqualTo(json.createObjectNode());
     }
 }

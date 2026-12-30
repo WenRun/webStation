@@ -11,10 +11,12 @@
 .search-field:focus-within { border-color: #a9b5d4; box-shadow: 0 0 0 4px rgb(116 137 184 / 11%), 0 4px 12px rgb(42 52 78 / 4.5%); }
 .search-engine-icon { width: 25px; height: 25px; flex: none; display: grid; place-items: center; }
 .search-engine-icon svg { width: 23px; height: 23px; display: block; }
-.search-engine-badge { width: 25px; height: 25px; border-radius: 8px; display: grid; place-items: center; color: #fff; font-size: 14px; font-weight: 800; line-height: 1; }
-.search-engine-badge.engine-bing { background: #0067b8; }
+.search-engine-badge { width: 25px; height: 25px; border-radius: 8px; display: grid; place-items: center; background: #397363; color: #fff; font-size: 14px; font-weight: 800; line-height: 1; }
+.search-engine-icon canvas { width: 100%; height: 100%; object-fit: contain; }
+.engine-switch { position: relative; display: flex; align-items: center; gap: 5px; color: #748099; }
+.engine-switch select { position: absolute; inset: -5px 0; width: 100%; height: calc(100% + 10px); opacity: 0; cursor: pointer; }
+.engine-switch:focus-within { outline: 2px solid #6585c1; outline-offset: 4px; border-radius: 5px; }
 .search-engine-badge.engine-baidu { background: #2932e1; font-size: 12px; }
-.search-engine-badge.engine-duck { background: #de5833; }
 .search-field input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: #333b4d; font: inherit; font-size: 14px; letter-spacing: .01em; }
 .search-field input::placeholder { color: #a5aab6; }
 .search-field input::-webkit-search-cancel-button { display: none; }

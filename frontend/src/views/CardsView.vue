@@ -11,7 +11,6 @@ import ConfirmDialog from '../app/dialog/ConfirmDialog.vue'
 import StationIcon from '../app/StationIcon.vue'
 import { typeIcon } from '../app/icons'
 import { notify } from '../app/toast'
-import CardPublication from '../cards/CardPublication.vue'
 import { publicationLabel } from '../cards/publication'
 import { CARD_TITLE_LIMIT, codePointLength } from '../cards/linkDraft'
 import { cardEditor, cardView } from '../cards/registry'
@@ -139,10 +138,6 @@ watch(() => state.value?.list.canPublish, (value) => { canPublish.value = value 
 function templateFor(type: string) {
   return definitions.value.find(template => template.type === type)
 }
-function styleLabel(card: CardSummary) {
-  return templateFor(card.type)?.styles.find(style => style.id === card.style)?.label ?? card.style
-}
-
 async function reload() {
   // 只在用户主动搜索、翻页或改类型时保留上一份列表；会话重查等外部触发的清空不保留旧账号内容。
   keeping.value = true
@@ -215,8 +210,9 @@ async function perform(run: (signal: AbortSignal) => Promise<void>) {
       CARD_COUNT_LIMIT: '已达 1000 张卡片上限，请删除不需要的卡片后再新建。',
       CARD_DATA_LIMIT: '工作区卡片资料已达 2 MiB 限额，请缩减资料后重试。',
       INVALID_CARD_TITLE: '请输入有效的卡片名称，不超过 64 个字符。',
+      INVALID_CARD_CONFIG: '请检查卡片设置是否有效。',
       INVALID_CARD_URL: '请检查内外网地址，至少填写一个有效的 HTTP(S) 地址且不含用户名或密码。',
-      INVALID_CARD_STYLE: '当前样式不可用，请重新选择。',
+      INVALID_CARD_STYLE: '组件样式已变更，请刷新后重试。',
       UNSUPPORTED_CARD_CONFIG_VERSION: '当前版本不能编辑这张卡片。',
       PUBLISHING_FORBIDDEN: '此工作区的发布权限已变更，请刷新列表。',
     }
@@ -256,7 +252,7 @@ function submitCard(draft: CardDraft) {
   const active = editor.value
   const list = shown.value?.list
   if (!active || !list) return
-  // 数据管理页不提供公开开关：卡片以私有创建，发布在布局页属性抽屉完成。
+  // 数据管理页不提供公开开关：卡片以私有创建，列表保留撤回入口。
   void perform(async (signal) => {
     if (active.id) await saveCard(list.viewer.username, active.id, active.revision, draft, signal)
     else await createCard(list.viewer.username, active.definition.type, active.revision, draft, signal)
@@ -299,7 +295,7 @@ function confirmDelete() {
 </script>
 
 <template>
-  <PageHeading title="数据管理" lead="管理自己的卡片、内容和样式。布局位置和大小在「布局配置」调整。">
+  <PageHeading title="数据管理" lead="管理卡片名称和内容。布局位置和大小在「布局配置」调整。">
     <template #actions>
       <RouterLink class="button subtle" :to="{ name: 'backup' }">导入与导出</RouterLink>
       <button class="button primary" type="button" :disabled="listBlocked || !creatable.length" @click="openCreate">
@@ -349,7 +345,7 @@ function confirmDelete() {
                   <span class="icon-small" aria-hidden="true"><StationIcon :name="typeIcon(templateFor(card.type)?.icon)" /></span>
                   <div>
                     <strong>{{ card.title }}</strong>
-                    <small>{{ templateFor(card.type)?.name ?? card.type }} · {{ styleLabel(card) }}</small>
+                    <small>{{ templateFor(card.type)?.name ?? card.type }}</small>
                   </div>
                 </div>
               </td>

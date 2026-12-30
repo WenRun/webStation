@@ -37,7 +37,7 @@ export function useLayoutDrag(grid: () => HTMLElement | undefined, viewport: () 
     if (active) return
     dragged.value = false
     const bounds = grid()?.getBoundingClientRect()
-    if (!bounds || event.button !== 0 || !event.isPrimary || event.pointerType === 'touch') return
+    if (!bounds || event.button !== 0 || !event.isPrimary) return
     const target = event.currentTarget as HTMLElement
     active = { ...source, id: event.pointerId, originX: event.clientX, originY: event.clientY,
       gridLeft: bounds.left, gridTop: bounds.top, target }
