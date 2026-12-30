@@ -125,9 +125,18 @@ function toggleRegistration() {
 function toDraft(view?: MediaStorageView): MediaStorageDraft {
   if (!view) return { backend: 'none' }
   const draft: MediaStorageDraft = { backend: view.backend }
-  if (view.s3) draft.s3 = { ...view.s3, secretKey: '' }
-  if (view.webdav) draft.webdav = { ...view.webdav, password: '' }
-  if (view.imagehost) draft.imagehost = { ...view.imagehost, token: '' }
+  // 视图带 xxxSet 脱敏标记，必须逐字段转成可写草稿；整对象展开会把标记混进提交被白名单拒绝。
+  if (view.s3) {
+    draft.s3 = { endpoint: view.s3.endpoint, region: view.s3.region, bucket: view.s3.bucket,
+      accessKey: view.s3.accessKey, secretKey: '', pathStyle: view.s3.pathStyle }
+  }
+  if (view.webdav) {
+    draft.webdav = { baseUrl: view.webdav.baseUrl, username: view.webdav.username, password: '' }
+  }
+  if (view.imagehost) {
+    draft.imagehost = { uploadUrl: view.imagehost.uploadUrl, fileField: view.imagehost.fileField,
+      tokenHeader: view.imagehost.tokenHeader, token: '', urlField: view.imagehost.urlField }
+  }
   return draft
 }
 
