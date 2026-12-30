@@ -45,7 +45,7 @@ button.avatar-trigger:hover .avatar, button.avatar-trigger[aria-expanded='true']
 .home-grid { --row: clamp(72px, 5.7cqi, 90px); --gap: clamp(8px, .85cqi, 12px); grid-auto-rows: var(--row); }
 .station-tile { grid-column: var(--grid-x) / span var(--grid-w); grid-row: var(--grid-y) / span var(--grid-h); min-width: 0; position: relative; }
 .home-grid .tile { container-type: inline-size; padding: clamp(8px, 1.1cqi, 16px); }
-.station-ghost { pointer-events: none; z-index: 3; border: 2px dashed #27815d; border-radius: 8px; background: #b8e9cd82; }
+.station-ghost { grid-column: var(--grid-x) / span var(--grid-w); grid-row: var(--grid-y) / span var(--grid-h); position: relative; pointer-events: none; z-index: 3; border: 2px dashed #27815d; border-radius: 8px; background: #b8e9cd82; }
 .station-ghost.invalid { border-color: #a54339; background: #f3c7bb96; }
 
 /* 加载失败等首页内的提示，放在网格位置而不是顶栏下方。 */

@@ -252,8 +252,15 @@
 .edit-grid .tile { container-type: inline-size; padding: clamp(8px, 1.1cqi, 16px); }
 .edit-grid .tile.selected { outline: calc(2px / var(--board-scale)) solid #27815d; outline-offset: calc(-2px / var(--board-scale)); }
 /* 拖动中的卡片变淡，落点由虚影表示；虚影描边按缩放系数反向加粗，视觉粗细不随缩放变化。 */
-.edit-grid .tile.held { opacity: .4; }
+.edit-grid .station-tile:has(.held) { opacity: .4; }
 .board-pad .station-ghost { border-width: calc(2px / var(--board-scale)); }
+/* 浮层在视口坐标中移动，不参与网格排版，也不接收指针事件。 */
+.layout-drag-float { position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none; user-select: none; transform-origin: 0 0; will-change: transform; border-radius: 12px; box-shadow: 0 12px 28px #163b3040; }
+.layout-drag-float .tile { height: 100%; }
+.layout-drag-float.outside { opacity: .72; }
+.layout-drag-label { display: flex; align-items: center; justify-content: center; gap: 8px; background: #fff; border: 1px solid #c9ded1; color: #215e49; font-weight: 700; }
+.layout-drag-label svg { width: 20px; height: 20px; }
+.layout-drag-resize { box-shadow: none; border: 2px solid #27815d; background: #b8e9cd40; }
 /* 虚线格子是编辑辅助：只在拖动组件或调整尺寸时显示（cells-on），平时画布与首页一致——首页没有格子。 */
 .cells { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(var(--grid-columns), minmax(0, 1fr)); grid-template-rows: repeat(var(--canvas-rows), minmax(0, 1fr)); gap: var(--gap); pointer-events: none; opacity: 0; }
 .cells.cells-on { opacity: 1; }
