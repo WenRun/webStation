@@ -17,6 +17,10 @@ public interface AdminMapper {
     @Update("UPDATE site_settings SET registration_open = #{open} WHERE id = 1")
     void updateSite(@Param("open") boolean open);
 
+    // 写入的是已通过校验并保留原密钥的完整 JSON 对象，字符串由 media/storage 包序列化。
+    @Update("UPDATE site_settings SET media_storage = #{json} WHERE id = 1")
+    void updateMediaStorage(@Param("json") String json);
+
     // 仅列出允许出现在管理后台的字段；查询字符串不是 LIKE 通配符。
     @Select("""
             SELECT id, username, role, status, created_at AS createdAt

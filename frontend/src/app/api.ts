@@ -34,7 +34,31 @@ export type ClientNetwork = 'lan' | 'wan' | 'unknown'
 
 export interface SiteManagement {
   registrationOpen: boolean
+  mediaStorage: MediaStorageView
 }
+
+/**
+ * 图床配置的服务端视图：密钥只回显 xxxSet 布尔值，明文永不下发。
+ * 图片仍由本站 /api/assets/** 代理展示，不直接暴露图床地址。
+ */
+export interface MediaStorageView {
+  backend: 'none' | 's3' | 'webdav' | 'imagehost'
+  s3?: { endpoint: string; region: string; bucket: string; accessKey: string; pathStyle: boolean; secretKeySet: boolean }
+  webdav?: { baseUrl: string; username: string; passwordSet: boolean }
+  imagehost?: { uploadUrl: string; fileField: string; tokenHeader: string; urlField: string; tokenSet: boolean }
+}
+
+/** 提交给服务端的图床配置（不含 xxxSet 标记）：密钥字段为空串表示沿用已存值。 */
+export interface MediaStorageDraft {
+  backend: MediaStorageView['backend']
+  s3?: { endpoint: string; region: string; bucket: string; accessKey: string; secretKey: string; pathStyle: boolean }
+  webdav?: { baseUrl: string; username: string; password: string }
+  imagehost?: { uploadUrl: string; fileField: string; tokenHeader: string; token: string; urlField: string }
+}
+
+export type SiteSettingsChanges = { registrationOpen?: boolean; mediaStorage?: MediaStorageDraft }
+
+export interface MediaStorageProbeResult { ok: boolean; failedStage: string | null }
 
 export type AccountStatus = 'ACTIVE' | 'DISABLED'
 
@@ -318,8 +342,13 @@ export const changePassword = (username: string, currentPassword: string, newPas
   writeWithCsrf('/api/me/password', 'POST', { currentPassword, newPassword, confirmPassword }, signal, username)
     .then(response => expectStatus(response, 204))
 
-export const saveAdminSite = (username: string, settings: SiteManagement, signal?: AbortSignal) =>
+export const saveAdminSite = (username: string, settings: SiteSettingsChanges, signal?: AbortSignal) =>
   writeWithCsrf('/api/admin/site', 'PATCH', settings, signal, username).then(jsonBody<SiteManagement>)
+
+/** 用提交前的图床配置做连通性探测（put→get→delete 回环），不落库；密钥留空沿用已存值。 */
+export const testMediaStorage = (username: string, config: MediaStorageDraft, signal?: AbortSignal) =>
+  writeWithCsrf('/api/admin/media-storage/test', 'POST', { mediaStorage: config }, signal, username)
+    .then(jsonBody<MediaStorageProbeResult>)
 
 export const changeManagedAccountStatus = (username: string, id: string, status: AccountStatus, signal?: AbortSignal) =>
   writeWithCsrf(`/api/admin/users/${encodeURIComponent(id)}/status`, 'PUT', { status }, signal, username)

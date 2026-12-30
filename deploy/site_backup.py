@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
-SCHEMA_VERSION = "14"
+SCHEMA_VERSION = "15"
 FORMAT = "webstation-site"
 MANIFEST = "manifest.json"
 DUMP = "database.sql"
@@ -32,7 +32,7 @@ RELEASE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.:/@-]{0,255}")
 # 与 MediaAssetMapper.xml 的引用集合对应。换 schema 前必须复核新资源类型和引用位置；
 # 以引用为起点 LEFT JOIN，使仍在引用但文件登记丢失的情况也会中止备份。
 MEDIA_REFERENCES = """
-    SELECT r.id, r.purpose, a.state, a.purpose, a.size_bytes, a.mobile_size_bytes
+    SELECT r.id, r.purpose, a.state, a.purpose, a.size_bytes, a.mobile_size_bytes, COALESCE(a.storage_type, 'local')
     FROM (
         SELECT avatar_asset_id AS id, 'avatar' AS purpose FROM user_profiles WHERE avatar_asset_id IS NOT NULL
         UNION SELECT icon_asset_id, 'card_icon' FROM card_instances WHERE icon_asset_id IS NOT NULL
@@ -123,9 +123,12 @@ class Mysql:
 
 def media_files(mysql):
     files = {}
-    for asset, required_purpose, state, purpose, size, mobile_size in mysql.query(MEDIA_REFERENCES):
+    for asset, required_purpose, state, purpose, size, mobile_size, storage_type in mysql.query(MEDIA_REFERENCES):
         require(re.fullmatch(UUID, asset) and state == "BOUND" and purpose == required_purpose,
                 "检测到未正确绑定的图片登记，请先修复引用。")
+        # 图床（s3/webdav/imagehost）里的对象不在本地卷，随图床自身机制留存；备份与恢复校验都跳过。
+        if storage_type != "local":
+            continue
         stem = f"media/{asset[0]}/{asset}"
         if purpose == "background":
             files[stem + ".jpg"] = int(size)

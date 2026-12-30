@@ -6,7 +6,10 @@ import wenrun.webStation.admin.AdminMapper.AuditEntry;
 import wenrun.webStation.admin.AdminMapper.UserSummary;
 import wenrun.webStation.card.PluginCatalogService;
 import wenrun.webStation.http.RequestFailure;
+import wenrun.webStation.media.storage.MediaStorageService;
+import wenrun.webStation.media.storage.MediaStorageTypes;
 import wenrun.webStation.site.SiteMapper;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -20,6 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
 
 @Service
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
@@ -29,15 +33,17 @@ public class AdminService {
     private final SiteMapper site;
     private final AccountSessionMapper accounts;
     private final PluginCatalogService catalog;
+    private final MediaStorageService storage;
     private final TransactionTemplate transaction;
     private final TransactionTemplate failureAuditTransaction;
 
     public AdminService(AdminMapper admin, SiteMapper site, AccountSessionMapper accounts,
-                        PlatformTransactionManager manager, PluginCatalogService catalog) {
+                        PlatformTransactionManager manager, PluginCatalogService catalog, MediaStorageService storage) {
         this.admin = admin;
         this.site = site;
         this.accounts = accounts;
         this.catalog = catalog;
+        this.storage = storage;
         transaction = new TransactionTemplate(manager);
         failureAuditTransaction = new TransactionTemplate(manager);
         failureAuditTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -46,21 +52,43 @@ public class AdminService {
     public SiteSettings siteSettings() {
         Boolean open = admin.siteSettings();
         if (open == null) throw siteNotReady();
-        return new SiteSettings(open);
+        return new SiteSettings(open, storage.maskedView());
     }
 
-    /** 注册开关的写入和审计要么一起成功，要么一起回滚；提交相同的值不写库也不记审计。 */
-    public SiteSettings updateSite(SessionIdentity actor, String requestId, Boolean registrationOpen) {
-        var registration = new Action("REGISTRATION_UPDATE", null);
-        return change(actor, requestId, registrationOpen == null ? List.of() : List.of(registration), () -> {
+    /**
+     * 站点设置写入：注册开关与图床配置可同时提交，写入和审计要么一起成功，要么一起回滚；
+     * 提交相同的值不写库也不记审计。图床配置的解析、密钥合并与校验收敛在 media/storage 包。
+     */
+    public SiteSettings updateSite(SessionIdentity actor, String requestId, Boolean registrationOpen,
+                                   JsonNode mediaStorage) {
+        var registration = registrationOpen == null ? null : new Action("REGISTRATION_UPDATE", null);
+        var storageUpdate = mediaStorage == null ? null : new Action("MEDIA_STORAGE_UPDATE", null);
+        var actions = new ArrayList<Action>();
+        if (registration != null) actions.add(registration);
+        if (storageUpdate != null) actions.add(storageUpdate);
+        return change(actor, requestId, actions, () -> {
             var old = siteSettings();
             boolean open = registrationOpen == null ? old.registrationOpen() : registrationOpen;
-            if (old.registrationOpen() != open) {
+            JsonNode mediaStorageView = null;
+            if (registration != null && old.registrationOpen() != open) {
                 admin.updateSite(open);
                 audit(actor, requestId, registration, "SUCCESS", "OK");
             }
-            return new SiteSettings(open);
+            if (storageUpdate != null) {
+                var result = storage.update(mediaStorage);
+                if (result.changed()) audit(actor, requestId, storageUpdate, "SUCCESS", "OK");
+                // 提交前的响应直接用本次合并结果，不能读事务后缓存，否则图床配置回显滞后一拍。
+                mediaStorageView = MediaStorageTypes.maskedJson(result.config());
+            }
+            return new SiteSettings(open, mediaStorageView != null ? mediaStorageView : storage.maskedView());
         });
+    }
+
+    /** 用提交的图床配置（密钥留空沿用已存值）做连通性回环探测；只验证连接，不落库不审计。 */
+    public MediaStorageService.Probe probeMediaStorage(JsonNode mediaStorage) {
+        var merged = MediaStorageTypes.merge(storage.currentConfig(), MediaStorageTypes.parse(mediaStorage));
+        MediaStorageTypes.validate(merged);
+        return storage.probe(merged);
     }
 
     public List<PluginCatalogService.Entry> plugins() { return catalog.adminList(); }
@@ -202,6 +230,7 @@ public class AdminService {
     private record Action(String code, String userId, String pluginType) {
         Action(String code, String userId) { this(code, userId, null); }
     }
-    public record SiteSettings(boolean registrationOpen) {}
+    /** mediaStorage 是脱敏后的配置视图：密钥只有 xxxSet 布尔值，明文永不出站。 */
+    public record SiteSettings(boolean registrationOpen, JsonNode mediaStorage) {}
     public record Page<T>(List<T> items, int page, int size, boolean hasMore) {}
 }

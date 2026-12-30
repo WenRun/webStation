@@ -99,6 +99,14 @@
 .setting-card p { font-size: 13px; color: var(--muted); }
 .setting-card > .field { width: 100%; }
 .setting-card .form-error { font-size: 13px; }
+/* 图床存储卡：字段按内容宽度分列，窄屏回落单列。 */
+.media-storage { width: 100%; }
+.media-storage .storage-backend { width: min(100%, 280px); }
+.media-storage .storage-fields { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; align-content: start; }
+.media-storage .storage-fields .field { width: 100%; }
+.media-storage .storage-check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.media-storage .storage-check input { width: 15px; height: 15px; }
+.media-storage .storage-actions { margin-top: 2px; }
 .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px; }
 .profile-avatar { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 12px; }
 .profile-avatar-preview { display: inline-grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; overflow: hidden; }

@@ -1,6 +1,6 @@
 # webStation 部署与恢复手册
 
-本版本供内网部署和上线前演练。Compose 只运行一个 webStation 应用，不启动 MySQL 或 Redis；`prod` 会话 Cookie 要求 HTTPS。先用同版本应用执行 Flyway 到 V14。整站备份由部署者停机执行，与个人后台的 JSON 导出是两回事。暂不提供旧生产数据兼容、第三方插件安装或自动升级。
+本版本供内网部署和上线前演练。Compose 只运行一个 webStation 应用，不启动 MySQL 或 Redis；`prod` 会话 Cookie 要求 HTTPS。先用同版本应用执行 Flyway 到 V15。整站备份由部署者停机执行，与个人后台的 JSON 导出是两回事。暂不提供旧生产数据兼容、第三方插件安装或自动升级。
 
 镜像和 Compose 默认启用生产配置 [application-prod.yml](../backend/src/main/resources/application-prod.yml)，与本地默认的 [application-dev.yml](../backend/src/main/resources/application-dev.yml) 分开。连接串、用户名、密码由部署环境提供，不在生产 YAML 中保存实际值；缺项时拒绝启动。裸 JAR 使用生产配置时，需要在运行 `migrate`、`admin init` 和 Web 服务前设置 `SPRING_PROFILES_ACTIVE=prod`。
 
@@ -63,7 +63,7 @@ docker buildx build --load --platform linux/arm64 -t webstation:0.1.0-p12-arm64 
 
 ## 停机整站备份与恢复
 
-工具 [site_backup.py](site_backup.py) 在**部署者的维护机**上运行，要求 POSIX、Python 3.9+、官方 MySQL 8.4 `mysql` / `mysqldump` 客户端，运行应用的镜像不需要这些工具。仅支持与此工具匹配的 **V14** 专用 InnoDB 业务库；不要在该库另建自定义视图、触发器或例程。备份含账号哈希、联系方式、私有地址和媒体，**只接受可信来源**，不要公开、入 Git 或发送至无权限的服务。清单校验只能发现损坏，不是签名或加密；校验后离机加密保存，并保管对应镜像、部署配置和解密密钥（数据库密码不在备份内）。
+工具 [site_backup.py](site_backup.py) 在**部署者的维护机**上运行，要求 POSIX、Python 3.9+、官方 MySQL 8.4 `mysql` / `mysqldump` 客户端，运行应用的镜像不需要这些工具。仅支持与此工具匹配的 **V15** 专用 InnoDB 业务库；登记在图床（`storage_type` 非 `local`）的图片对象不在本地数据卷，不进入备份包，需按图床自身机制留存；不要在该库另建自定义视图、触发器或例程。备份含账号哈希、联系方式、私有地址和媒体，**只接受可信来源**，不要公开、入 Git 或发送至无权限的服务。清单校验只能发现损坏，不是签名或加密；校验后离机加密保存，并保管对应镜像、部署配置和解密密钥（数据库密码不在备份内）。
 
 ### 1. 停机并备份
 

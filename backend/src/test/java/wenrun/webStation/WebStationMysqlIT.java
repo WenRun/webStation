@@ -165,8 +165,9 @@ class WebStationMysqlIT {
                 SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()
                   AND table_name = 'site_settings' AND column_name = 'lan_origins'
                 """, Long.class)).isOne();
-        // 最后一步同时执行 V11、V12、V13 与 V14：删除内网入口列、补种时钟与搜索框目录行、新增卡片外观列，均不覆盖既有数据。
-        assertThat(DatabaseMigration.migrate(dataSource).migrationsExecuted).isEqualTo(4);
+        // 最后一步同时执行 V11、V12、V13、V14 与 V15：删除内网入口列、补种时钟与搜索框目录行、
+        // 新增卡片外观列、新增图床存储配置与图片存储位置列，均不覆盖既有数据。
+        assertThat(DatabaseMigration.migrate(dataSource).migrationsExecuted).isEqualTo(5);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM plugin_catalog WHERE type='link' AND listed=FALSE AND name_override='保留的运营名称'", Long.class)).isOne();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM plugin_catalog WHERE type='search'", Long.class)).isOne();
         // V11 删除已停用的内网入口列，同一行上的注册开关保持原值。
@@ -430,6 +431,137 @@ class WebStationMysqlIT {
                 .isEqualTo(workspace.getId());
         verifyAdministratorWebSession(admin, password);
         verifySiteManagement(admin, password);
+        verifyMediaStorage(admin, password);
+    }
+
+    /** 图床全生命周期：配置脱敏、探测、上传进远端、代理读取、切回本地、远端回收与审计；挂在管理员初始化之后按序执行。 */
+    private void verifyMediaStorage(UserRow adminUser, String password) throws Exception {
+        String adminCookie = loggedInCookie(adminUser.getUsername(), password);
+        String adminToken = csrf(adminCookie).token();
+        var member = layoutOwner("StorageMemberProbe");
+        var jdbc = new JdbcTemplate(dataSource);
+        String workspaceId = jdbc.queryForObject("SELECT id FROM workspaces WHERE owner_user_id = ?", String.class, adminUser.getId());
+        // 图床用本地回环假 WebDAV 服务，不依赖任何外部账号。
+        var objects = new java.util.concurrent.ConcurrentHashMap<String, byte[]>();
+        var deleted = new ArrayList<String>();
+        var davServer = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        String expectedAuth = "Basic " + Base64.getEncoder().encodeToString("davuser:davpass".getBytes(StandardCharsets.UTF_8));
+        davServer.createContext("/", exchange -> {
+            try {
+                if (!expectedAuth.equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
+                    exchange.sendResponseHeaders(401, -1);
+                    return;
+                }
+                String path = exchange.getRequestURI().getPath();
+                switch (exchange.getRequestMethod()) {
+                    case "MKCOL" -> exchange.sendResponseHeaders(405, -1);
+                    case "PUT" -> {
+                        objects.put(path, exchange.getRequestBody().readAllBytes());
+                        exchange.sendResponseHeaders(201, -1);
+                    }
+                    case "GET" -> {
+                        byte[] bytes = objects.get(path);
+                        if (bytes == null) { exchange.sendResponseHeaders(404, -1); return; }
+                        exchange.sendResponseHeaders(200, bytes.length);
+                        try (var out = exchange.getResponseBody()) { out.write(bytes); }
+                    }
+                    case "DELETE" -> {
+                        objects.remove(path);
+                        deleted.add(path);
+                        exchange.sendResponseHeaders(204, -1);
+                    }
+                    default -> exchange.sendResponseHeaders(405, -1);
+                }
+            } catch (IOException ignored) {
+                // 网络中断不影响断言。
+            }
+        });
+        davServer.start();
+        String dav = "http://127.0.0.1:" + davServer.getAddress().getPort() + "/dav";
+        try {
+            var config = Map.of("mediaStorage", Map.of("backend", "webdav",
+                    "webdav", Map.of("baseUrl", dav, "username", "davuser", "password", "davpass")));
+            var save = api("PATCH", "/api/admin/site", adminCookie, adminToken, json.writeValueAsString(config));
+            assertThat(save.statusCode()).isEqualTo(200);
+            // 响应整体脱敏：只见 passwordSet 布尔值，见不到密钥明文。
+            assertThat(save.body()).contains("\"backend\":\"webdav\"", "\"passwordSet\":true").doesNotContain("davpass");
+            var view = successData(api("GET", "/api/admin/site", adminCookie, null, null)).path("mediaStorage");
+            assertThat(view.path("backend").stringValue()).isEqualTo("webdav");
+            assertThat(view.toString()).doesNotContain("davpass").contains("\"passwordSet\":true");
+
+            // 管理页提交的是不含 xxxSet 标记的可写草稿：密钥缺省沿用已存值，put→get→delete 回环成功。
+            var draft = json.createObjectNode().put("backend", "webdav");
+            draft.putObject("webdav").put("baseUrl", dav).put("username", "davuser");
+            var probeBody = json.writeValueAsString(Map.of("mediaStorage", draft));
+            assertThat(successData(api("POST", "/api/admin/media-storage/test", adminCookie, adminToken, probeBody))
+                    .path("ok").asBoolean()).isTrue();
+
+            // 新上传进图床：本地盘无文件，登记为 webdav，假服务收到带认证的 PUT。
+            byte[] png = ImageFixture.raster("png", 24, 24);
+            var upload = postImage(adminCookie, adminToken, "avatar", "image/png", HttpRequest.BodyPublishers.ofByteArray(png));
+            assertThat(upload.statusCode()).as(upload.body()).isEqualTo(201);
+            String id = successData(upload).path("id").stringValue();
+            assertThat(successData(upload).path("url").stringValue()).isEqualTo("/api/assets/" + id);
+            assertThat(mediaFile(id)).doesNotExist();
+            assertThat(jdbc.queryForObject("SELECT storage_type FROM media_assets WHERE id = ?", String.class, id))
+                    .isEqualTo("webdav");
+            String key = "/dav/media/" + id.charAt(0) + "/" + id + ".png";
+            assertThat(objects).containsKey(key);
+
+            // 绑定后经本站代理读取：字节与图床里存放的消毒产物一致，而非原始上传内容。
+            saveAvatar(new CardOwner(new AccountFixture(adminUser.getId(), workspaceId, adminUser.getUsername()),
+                    adminCookie, adminToken), id, null);
+            HttpResponse<byte[]> served = client.send(HttpRequest.newBuilder(uri("/api/assets/" + id))
+                    .header("Cookie", adminCookie).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+            assertThat(served.statusCode()).isEqualTo(200);
+            assertThat(served.body()).isEqualTo(objects.get(key));
+
+            // 普通账号不能改站点配置或探测图床。
+            assertThat(api("PATCH", "/api/admin/site", member.cookie(), member.token(), "{\"mediaStorage\":{\"backend\":\"none\"}}")
+                    .statusCode()).isEqualTo(403);
+            assertThat(api("POST", "/api/admin/media-storage/test", member.cookie(), member.token(), probeBody).statusCode())
+                    .isEqualTo(403);
+
+            // 切回本地但保留 webdav 分节：新图落本地盘，旧远端图仍按登记位置可读。
+            var localSave = api("PATCH", "/api/admin/site", adminCookie, adminToken, json.writeValueAsString(Map.of("mediaStorage",
+                    Map.of("backend", "none", "webdav", Map.of("baseUrl", dav, "username", "davuser", "password", "davpass")))));
+            assertThat(localSave.statusCode()).isEqualTo(200);
+            var localUpload = postImage(adminCookie, adminToken, "card_icon", "image/png",
+                    HttpRequest.BodyPublishers.ofByteArray(ImageFixture.raster("png", 24, 24)));
+            String localId = successData(localUpload).path("id").stringValue();
+            assertThat(jdbc.queryForObject("SELECT storage_type FROM media_assets WHERE id = ?", String.class, localId))
+                    .isEqualTo("local");
+            assertThat(mediaFile(localId)).exists();
+            assertThat(client.send(HttpRequest.newBuilder(uri("/api/assets/" + id)).header("Cookie", adminCookie)
+                    .GET().build(), HttpResponse.BodyHandlers.ofByteArray()).statusCode()).isEqualTo(200);
+
+            // 回收：先解除头像引用（旧头像随之置 RETIRED 且立即过期），扫描后登记与远端对象都被清理。
+            saveAvatar(new CardOwner(new AccountFixture(adminUser.getId(), workspaceId, adminUser.getUsername()),
+                    adminCookie, adminToken), null, null);
+            mediaCleanup.sweep();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM media_assets WHERE id = ?", Long.class, id)).isZero();
+            assertThat(objects).doesNotContainKey(key);
+            assertThat(deleted).contains(key);
+
+            // 非法配置与白名单外字段被拒（分节内报 MEDIA_STORAGE_INVALID，顶层报 INVALID_REQUEST）；审计只记动作码，不落配置内容。
+            assertError(api("PATCH", "/api/admin/site", adminCookie, adminToken,
+                    json.writeValueAsString(Map.of("mediaStorage", Map.of("backend", "s3")))), 400, "MEDIA_STORAGE_INVALID");
+            assertError(api("PATCH", "/api/admin/site", adminCookie, adminToken,
+                    "{\"mediaStorage\":{\"backend\":\"none\",\"webdav\":{},\"hack\":1}}"), 400, "MEDIA_STORAGE_INVALID");
+            assertError(api("PATCH", "/api/admin/site", adminCookie, adminToken,
+                    "{\"registrationOpen\":false,\"mediaStorage\":{\"backend\":\"none\"},\"hack\":1}"), 400, "INVALID_REQUEST");
+            var audit = api("GET", "/api/admin/audit?size=100", adminCookie, null, null);
+            assertThat(audit.body()).contains("MEDIA_STORAGE_UPDATE").doesNotContain("davpass");
+        } finally {
+            // 断言失败时进程内缓存可能仍指向已关闭的假服务：显式切回本地，让提交后的缓存复位再清库。
+            api("PATCH", "/api/admin/site", adminCookie, adminToken, "{\"mediaStorage\":{\"backend\":\"none\"}}");
+            jdbc.update("UPDATE site_settings SET media_storage = NULL WHERE id = 1");
+            jdbc.update("DELETE FROM media_assets WHERE workspace_id IN (?, ?)",
+                    workspaceId, member.account().workspaceId());
+            jdbc.update("DELETE FROM workspaces WHERE owner_user_id = ?", member.account().id());
+            jdbc.update("DELETE FROM users WHERE id = ?", member.account().id());
+            davServer.stop(0);
+        }
     }
 
     @Test
@@ -2257,6 +2389,7 @@ class WebStationMysqlIT {
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V12__add_clock_plugin_catalog.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V13__add_search_plugin_catalog.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V14__add_card_appearance.sql")).isNotNull();
+            assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V15__add_media_storage.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/mapper/MediaAssetMapper.xml")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/static/index.html")).isNotNull();
         }

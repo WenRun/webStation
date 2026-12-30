@@ -8,8 +8,11 @@ from deploy import site_backup as ops
 
 AVATAR = "a0000000-0000-0000-0000-000000000001"
 BACKGROUND = "b0000000-0000-0000-0000-000000000002"
-REFERENCES = [[AVATAR, "avatar", "BOUND", "avatar", "3", "NULL"],
-              [BACKGROUND, "background", "BOUND", "background", "4", "2"]]
+REMOTE_ICON = "c0000000-0000-0000-0000-000000000003"
+REFERENCES = [[AVATAR, "avatar", "BOUND", "avatar", "3", "NULL", "local"],
+              [BACKGROUND, "background", "BOUND", "background", "4", "2", "local"]]
+# 图床（s3/webdav/imagehost）资产：登记在库、对象在外部，备份包与恢复校验都应跳过。
+REMOTE_REFERENCES = REFERENCES + [[REMOTE_ICON, "card_icon", "BOUND", "card_icon", "5", "NULL", "s3"]]
 FILES = {f"media/a/{AVATAR}.png": b"png", f"media/b/{BACKGROUND}.jpg": b"jpeg",
          f"media/b/{BACKGROUND}-mobile.jpg": b"jp"}
 
@@ -89,6 +92,14 @@ class SiteBackupTest(unittest.TestCase):
         with self.assertRaises(ops.BackupError):
             ops.backup(self.mysql, self.source, self.bundle, "webstation:test")
         self.assertFalse(self.bundle.exists())
+
+    def test_remote_image_host_assets_are_skipped_by_backup_and_restore_checks(self):
+        self.mysql.query.side_effect = lambda sql: REMOTE_REFERENCES if sql == ops.MEDIA_REFERENCES else [["0", "0", "0"]]
+        manifest = ops.backup(self.mysql, self.source, self.bundle, "webstation:test")
+        self.assertEqual(set(manifest["files"]), {ops.DUMP, *FILES})
+        self.mysql.load.side_effect = lambda source: None
+        ops.restore(self.mysql, self.target, self.bundle)
+        self.assertEqual({p.name for p in self.target.iterdir()}, {"media"})
 
     def test_existing_backup_and_data_directories_are_not_replaced(self):
         ops.backup(self.mysql, self.source, self.bundle, "webstation:test")
