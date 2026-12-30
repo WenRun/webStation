@@ -513,7 +513,7 @@
       <div><div class="brand-name">栖时组件库</div><div class="brand-sub">网页桌面组件库 · 自由组合你的时间面板</div></div>
     </div>
     <div class="top-actions">
-      <button class="btn btn-quiet" id="resetBtn" title="恢复初始示例布局"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3.5 11a8.5 8.5 0 1 1 2.3 5.8M3.5 4.8V11h6.2" stroke-linecap="round" stroke-linejoin="round"/></svg>恢复示例</button>
+      <button class="btn btn-quiet" id="exampleBtn" title="用 6 个示例组件替换当前布局"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3.5 11a8.5 8.5 0 1 1 2.3 5.8M3.5 4.8V11h6.2" stroke-linecap="round" stroke-linejoin="round"/></svg>加载示例</button>
       <button class="btn btn-primary" id="exportBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v11m0 0 4-4m-4 4-4-4M5 16v4h14v-4" stroke-linecap="round" stroke-linejoin="round"/></svg>导出网页</button>
     </div>
   </header>
@@ -521,13 +521,13 @@
   <section class="intro">
     <div class="eyebrow">把时间，设计成一道风景</div>
     <h1>让每一刻，都有自己的样子。</h1>
-    <p>挑选时钟、天气、倒计时或简约搜索框，拖入画布，自由组合你的网页桌面。</p>
+    <p>点击或拖入时钟、天气、倒计时或简约搜索框，组合你的网页桌面。</p>
   </section>
 
   <main class="workspace">
     <aside class="panel library">
       <div class="panel-heading"><h2>网页组件库</h2><span class="count">共 21 款</span></div>
-      <p class="panel-desc">拖动卡片到右侧，或点击卡片上的加号快速添加。</p>
+      <p class="panel-desc">点击卡片即可添加，也可以拖入画布。</p>
       <div class="library-tabs">
         <button class="library-tab active" data-filter="all">全部组件</button>
         <button class="library-tab" data-filter="clock">时钟</button>
@@ -571,7 +571,7 @@
       <div class="canvas" id="canvas">
         <div class="widget-grid" id="widgetGrid"></div>
       </div>
-      <div class="footer-note"><span>将左侧组件拖入画布 · 使用组件右上角按钮调整尺寸</span><span id="widgetCount">4 个组件</span></div>
+      <div class="footer-note"><span>点击或拖入组件 · 使用组件右上角按钮调整尺寸</span><span id="widgetCount">0 个组件</span></div>
     </section>
   </main>
 </div>
@@ -752,7 +752,7 @@
       countLabel.textContent = `${n} 个组件`;
       const empty = grid.querySelector('.empty-state');
       if(n === 0 && !empty) {
-        grid.innerHTML = `<div class="empty-state"><div class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2" stroke-linecap="round" stroke-linejoin="round"/></svg></div><strong>画布还是空的</strong><span>从左侧挑选时钟、天气、倒计时或简约搜索框，<br>拖到这里，开始搭建你的专属网页桌面。</span></div>`;
+        grid.innerHTML = `<div class="empty-state"><div class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2" stroke-linecap="round" stroke-linejoin="round"/></svg></div><strong>画布还是空的</strong><span>点击组件库中的卡片，或将它拖到这里。</span></div>`;
       } else if(n > 0 && empty) {
         empty.remove();
       }
@@ -859,7 +859,7 @@
       }
     });
 
-    function addDefaults() {
+    function loadExample() {
       grid.innerHTML = '';
       addWidget('analog');
       addWidget('digital');
@@ -900,7 +900,7 @@
       setTimeout(() => URL.revokeObjectURL(url),1000);
     }
 
-    document.getElementById('resetBtn').addEventListener('click',addDefaults);
+    document.getElementById('exampleBtn').addEventListener('click',loadExample);
     document.getElementById('exportBtn').addEventListener('click',exportBoard);
 
     const tick = () => {
@@ -908,8 +908,7 @@
       grid.querySelectorAll('.clock-widget').forEach(widget => updateWidget(widget,now));
       todayLabel.textContent = formatDate(now,{year:'numeric',month:'long',day:'numeric',weekday:'long'});
     };
-    if(grid.querySelectorAll('.clock-widget').length === 0) addDefaults();
-    else refreshCount();
+    refreshCount();
     tick();
     setInterval(tick,1000);
   })();
