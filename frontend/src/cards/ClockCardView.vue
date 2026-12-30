@@ -81,6 +81,7 @@ const headLabel = computed(() => {
 
 <template>
   <article ref="root" class="tile clock" :class="`style-${variant}`" :data-tier="tier" :aria-label="`${title}时钟组件`">
+    <span class="tile-background" aria-hidden="true"></span>
     <template v-if="variant === 'analog'">
       <div class="widget-head"><span class="head-label">{{ headLabel }}</span><span>● 实时走时</span></div>
       <div class="clock-face">

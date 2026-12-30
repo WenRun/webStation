@@ -20,6 +20,7 @@ function choose(event: MouseEvent, missing?: EffectiveNetwork) {
 <template>
   <!-- 首页、访客页和编辑画布共用的卡片盒子；当前网络下有地址时直接是指向目标的链接。 -->
   <article class="tile link" :class="`style-${variant}`">
+    <span class="tile-background" aria-hidden="true"></span>
     <component :is="primary" class="tile-go" :href="target" :target="target ? '_blank' : undefined"
       :rel="target ? 'noopener noreferrer' : undefined" :type="primary === 'button' ? 'button' : undefined"
       :aria-haspopup="primary === 'button' ? 'dialog' : undefined"

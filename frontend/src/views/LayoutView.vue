@@ -41,12 +41,16 @@ const templates = shallowRef<CardTemplate[]>([])
 const seenDefinitions = shallowRef<CardTemplate[]>([])
 const latest = shallowRef<PersonalLayout>()
 const selectedId = ref('')
+const configValid = ref(true)
+const styleValid = ref(true)
+watch(selectedId, () => { configValid.value = styleValid.value = true }, { flush: 'sync' })
 const preview = ref(false)
 const previewWidth = ref<'current' | 'tablet' | 'phone'>('current')
 const form = shallowRef<{ definition: CardTemplate; initial: CardDraft; rect: GridRect }>()
 const formProblem = ref('')
 // 保存、检查版本等请求的失败原因留在页面里直到下一次操作；拖放等瞬时反馈走右下角提示。
 const failure = ref('')
+const outcomeUncertain = ref(false)
 const revisionConflict = ref(false)
 const confirming = ref<'reset' | 'discard'>()
 const siteConfigOpen = ref(false)
@@ -254,13 +258,23 @@ function adopt(snapshot: PersonalLayout, next: LayoutDraft) {
 
 function select(cardId: string) {
   if (boardBlocked.value) return
+  if (cardId !== selectedId.value && !leaveInvalidConfig()) return
   // 点选卡片时收起站点配置抽屉，两个侧拉框互斥。
   siteConfigOpen.value = false
   selectedId.value = cardId
 }
 
+// 无效输入尚未进入草稿，离开属性面板前由用户决定是否丢弃。
+function leaveInvalidConfig() {
+  return (configValid.value && styleValid.value) || window.confirm('卡片属性含无效输入，离开后将丢弃这些输入。继续吗？')
+}
+function closeInspector() {
+  if (leaveInvalidConfig()) selectedId.value = ''
+}
+
 // 站点配置抽屉：组件库上方入口点开，保存后把生效外观同步给画布复刻（顶栏与背景立即更新）。
 function openSiteConfig() {
+  if (!leaveInvalidConfig()) return
   siteConfigOpen.value = true
   selectedId.value = ''
 }
@@ -323,7 +337,7 @@ function applyDetails(details: CardDraft) {
 
 // 属性表单只更新名称与组件内容，布局与平台字段不随表单改变。
 function applyCardDetails(details: CardDraft) {
-  if (updateSelected({ title: details.title, config: details.config })) notify('资料已应用到草稿，尚未保存到首页。')
+  updateSelected({ title: details.title, config: details.config })
 }
 
 // 两个页签分别合并到最新草稿，应用配置时保留该实例刚刚调整的样式。
@@ -397,6 +411,7 @@ async function run(job: (signal: AbortSignal) => Promise<void>) {
   operation = controller
   busy.value = true
   failure.value = ''
+  outcomeUncertain.value = false
   try {
     await job(controller.signal)
   } catch (error) {
@@ -427,8 +442,21 @@ async function run(job: (signal: AbortSignal) => Promise<void>) {
         CARD_DATA_LIMIT: '超过工作区 2 MiB 资料限额，草稿仍在。',
         INVALID_CARD_CONFIG: '请检查卡片设置是否有效。草稿仍在。',
         INVALID_CARD_URL: '链接地址不符合要求，草稿仍在。',
+        INVALID_CARD_APPEARANCE: '卡片样式未通过服务端校验。请检查样式数值；若刚升级样式功能，请确认后端已重新启动。草稿仍在。',
+        INVALID_REQUEST: '服务端拒绝了请求格式。请确认前后端版本一致，草稿仍在。',
+        DATABASE_UNAVAILABLE: '数据库暂不可用。草稿仍在，请稍后检查最新版本。',
       }
-      failure.value = (problem?.code && messages[problem.code]) || '暂时无法确认操作结果。草稿仍在，可检查最新版本或重试。'
+      // 明确的业务拒绝与响应丢失分开处理。后者可能已经提交，先读取版本再决定是否重试。
+      if (problem?.code && messages[problem.code]) {
+        failure.value = messages[problem.code]
+        outcomeUncertain.value = problem.status >= 500
+      } else if (problem && problem.status >= 400 && problem.status < 500) {
+        failure.value = `服务端拒绝了请求（HTTP ${problem.status}）。草稿仍在，请检查设置后重试。`
+      } else {
+        outcomeUncertain.value = true
+        failure.value = '暂时无法确认操作结果。草稿仍在，请检查最新版本后再决定是否重试。'
+      }
+      if (problem?.requestId) failure.value += ` 请求编号：${problem.requestId}`
       if (problem?.status === 403) void verifyIdentity()
     }
   } finally {
@@ -439,7 +467,7 @@ async function run(job: (signal: AbortSignal) => Promise<void>) {
 function save() {
   publishConfirm.value = false
   const before = base.value, current = draft.value
-  if (!before || !current || !dirty.value || boardBlocked.value || revisionConflict.value) return
+  if (!before || !current || !dirty.value || !configValid.value || !styleValid.value || boardBlocked.value || revisionConflict.value) return
   drag.cancel()
   void run(async signal => {
     const result = await saveLayout(before.viewer.username, saveBody(before, current), signal)
@@ -514,10 +542,11 @@ function closePreview() {
           <span class="pill" :class="{ warn: dirty || pendingLocalInput }">{{ pendingLocalInput ? '表单待处理' : dirty ? '草稿未保存' : guest ? '已发布' : '已保存' }}</span>
           <button ref="previewOpen" class="button" type="button" :disabled="boardBlocked" @click="openPreview">预览首页</button>
           <button class="button subtle" type="button" :disabled="locked || !(dirty || pendingLocalInput)" @click="confirming = 'reset'">还原草稿</button>
-          <button class="button primary" type="button" :disabled="!dirty || boardBlocked || revisionConflict" @click="guest ? publishConfirm = true : save()">{{ guest ? '发布访客首页' : '保存到首页' }}</button>
+          <button class="button primary" type="button" :disabled="!dirty || !configValid || !styleValid || boardBlocked || revisionConflict" @click="guest ? publishConfirm = true : save()">{{ guest ? '发布访客首页' : '保存到首页' }}</button>
         </template>
       </PageHeading>
       <p v-if="failure" class="form-error page-error" role="alert">{{ failure }}</p>
+      <button v-if="outcomeUncertain && !revisionConflict" class="button" type="button" :disabled="boardBlocked" @click="checkLatest">检查最新版本</button>
       <p v-if="revisionConflict && !(review && latest)" class="page-state" role="alert">
         工作区已在别处更新，或发布权限已变更。草稿仍在，保存前需先核对最新版本。
         <button class="button" type="button" :disabled="boardBlocked" @click="checkLatest">检查最新版本</button>
@@ -637,14 +666,13 @@ function closePreview() {
           <div class="panel-head">
             <div>
               <h2 id="inspector-title" tabindex="-1">卡片属性</h2>
-              <p>配置需应用到草稿，样式调整即时预览。</p>
             </div>
-            <button class="inspector-close" type="button" aria-label="关闭卡片属性" @click="selectedId = ''">×</button>
+            <button class="inspector-close" type="button" aria-label="关闭卡片属性" @click="closeInspector">×</button>
           </div>
           <!-- 同类型卡片也要重建组件，避免沿用上一张卡未提交的表单。 -->
           <CardInspector v-if="selected && selectedPosition" :key="selected.id" :card="selected" :guest="guest"
             :template="definition(selected.type)" :editor="cardEditor(selected.type)" :preview="cardView(selected.type)"
-            :disabled="locked || !!form" @details="applyCardDetails" @appearance="updateSelected({ appearance: $event })" @remove="removeFromLayout" />
+            :disabled="locked || !!form" @details="applyCardDetails" @validity="configValid = $event" @style-validity="styleValid = $event" @appearance="updateSelected({ appearance: $event })" @remove="removeFromLayout" />
         </section>
 
         <!-- 站点配置抽屉：与卡片属性抽屉互斥（点卡片时收起），保存成功后画布顶栏与背景立即更新。 -->
@@ -690,7 +718,7 @@ function closePreview() {
     <p v-if="formProblem" class="form-error" role="alert">{{ formProblem }}</p>
     <template #actions>
       <button class="button" type="button" :disabled="locked" @click="form = undefined">取消</button>
-      <button class="button primary" type="submit" form="layout-card-form" :disabled="locked">应用到草稿</button>
+      <button class="button primary" type="submit" form="layout-card-form" :disabled="locked">添加到画布</button>
     </template>
   </AppDialog>
 

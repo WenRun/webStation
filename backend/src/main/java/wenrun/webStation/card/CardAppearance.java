@@ -28,7 +28,8 @@ public final class CardAppearance {
     static JsonNode normalize(JsonNode appearance) {
         if (appearance == null || appearance.isMissingNode() || appearance.isNull()) return null;
         if (!appearance.isObject() ||
-                appearance.size() != (appearance.has("opacity") ? 1 : 0) + (appearance.has("fontScale") ? 1 : 0)
+                appearance.size() != (appearance.has("opacity") ? 1 : 0) + (appearance.has("backgroundOpacity") ? 1 : 0) + (appearance.has("fontScale") ? 1 : 0)
+                        + (appearance.has("contentScale") ? 1 : 0) + (appearance.has("paddingX") ? 1 : 0) + (appearance.has("paddingY") ? 1 : 0)
                         + (appearance.has("padding") ? 1 : 0) + (appearance.has("background") ? 1 : 0)
                         + (appearance.has("border") ? 1 : 0)) {
             throw invalid();
@@ -39,6 +40,25 @@ public final class CardAppearance {
             if (!opacity.isNumber() || opacity.doubleValue() < MIN_OPACITY || opacity.doubleValue() > 1) throw invalid();
             // 等于默认值的设置不落库，存储里只保留真正的覆盖。
             if (opacity.doubleValue() != 1) normalized.put("opacity", Math.round(opacity.doubleValue() * 100) / 100.0);
+        }
+        JsonNode backgroundOpacity = appearance.path("backgroundOpacity");
+        if (!backgroundOpacity.isMissingNode()) {
+            // 背景独立于整卡透明度，允许完全透明，缺省值为不透明。
+            if (!backgroundOpacity.isNumber() || backgroundOpacity.doubleValue() < 0 || backgroundOpacity.doubleValue() > 1) throw invalid();
+            if (backgroundOpacity.doubleValue() != 1) normalized.put("backgroundOpacity", Math.round(backgroundOpacity.doubleValue() * 100) / 100.0);
+        }
+        JsonNode contentScale = appearance.path("contentScale");
+        if (!contentScale.isMissingNode()) {
+            if (!contentScale.isIntegralNumber() || !contentScale.canConvertToInt() || contentScale.intValue() < 50 || contentScale.intValue() > 150) throw invalid();
+            if (contentScale.intValue() != 100) normalized.put("contentScale", contentScale.intValue());
+        }
+        // 两个方向可分别跟随组件默认值，0px 是有效覆盖。
+        for (String key : Set.of("paddingX", "paddingY")) {
+            JsonNode value = appearance.path(key);
+            if (!value.isMissingNode()) {
+                if (!canonInt(value, 64)) throw invalid();
+                normalized.put(key, value.intValue());
+            }
         }
         JsonNode fontScale = appearance.path("fontScale");
         if (!fontScale.isMissingNode()) {
@@ -98,6 +118,6 @@ public final class CardAppearance {
 
     private static RequestFailure invalid() {
         return new RequestFailure(HttpStatus.BAD_REQUEST, "INVALID_CARD_APPEARANCE",
-                "外观设置不正确：透明度须在 0.3–1 之间，内容缩放与内边距从档位中选择，颜色须为 #rrggbb，边框宽度 0–6px、圆角 0–28px。");
+                "外观设置不正确：卡片透明度须在 0.3–1、背景透明度在 0–1，内容缩放为 50–150%，内边距 0–64px，颜色为 #rrggbb，边框宽度 0–6px、圆角 0–28px。");
     }
 }

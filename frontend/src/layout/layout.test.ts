@@ -51,11 +51,12 @@ describe('shared card inspector', () => {
         card: { ...a, type, appearance: { background: '#ffeedd' } },
       }))
       expect(html.match(/role="tab"/g)).toHaveLength(2)
+      expect(html).not.toContain("inspector-title")
       expect(html).toMatch(/aria-selected="true"[^>]*>配置<\/button>/)
       expect(html).toMatch(/aria-selected="false"[^>]*>样式<\/button>/)
       expect(html).toContain('id="inspector-card-form"')
       expect(html).toContain('value="#ffeedd"')
-      expect(html).toContain('应用到草稿')
+      expect(html).not.toContain('应用到草稿')
     }
   })
 })

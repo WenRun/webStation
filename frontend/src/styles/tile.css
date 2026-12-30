@@ -2,10 +2,10 @@
  * 链接卡的卡片盒子，取自 docs/prototypes/station.css。首页、访客页、编辑画布和后台的样式预览共用。
  * 样式随链接卡组件按需加载，所以不在首页入口的 CSS 里。
  */
-.tile { --card-ink: #16332b; --card-muted: #50635b; min-width: 0; position: relative; min-height: 0; height: 100%; border: 1px solid #dfe9e1; border-radius: 14px; padding: 15px 16px; display: flex; flex-direction: column; gap: 8px; background: #ffffffef; color: var(--card-ink); overflow: hidden; }
-.tile.style-light { background: #fff; border-color: #dfe9e1; }
-.tile.style-soft { background: #eaf5ed; border-color: #dbe9de; }
-.tile.style-dark { background: radial-gradient(ellipse at 98% 0, #397a61 0, transparent 59%), linear-gradient(135deg, #173f35, #235d48); border-color: #28684f; --card-ink: #f0f8f0; --card-muted: #d5e9de; }
+.tile { --tile-background: #ffffffef; --tile-background-opacity: 1; isolation: isolate; --card-ink: #16332b; --card-muted: #50635b; min-width: 0; position: relative; min-height: 0; height: 100%; border: 1px solid #dfe9e1; border-radius: 14px; padding: 15px 16px; display: flex; flex-direction: column; gap: 8px; background: transparent; color: var(--card-ink); overflow: hidden; }
+.tile.style-light { --tile-background: #fff; border-color: #dfe9e1; }
+.tile.style-soft { --tile-background: #eaf5ed; border-color: #dbe9de; }
+.tile.style-dark { --tile-background: radial-gradient(ellipse at 98% 0, #397a61 0, transparent 59%), linear-gradient(135deg, #173f35, #235d48); border-color: #28684f; --card-ink: #f0f8f0; --card-muted: #d5e9de; }
 .tile.style-dark .tile-action, .tile.style-dark .tile-go:is(a, button):hover .tile-name { color: #ecf7f0; }
 .tile.style-dark .tile-action:hover { background: #ffffff24; }
 .tile.link { justify-content: center; }
@@ -33,3 +33,7 @@ button.tile-action:hover { background: #edf4ef; }
   .link-row { gap: 4px; }
   .tile-icon { width: 24px; height: 24px; }
 }
+
+/* 背景独立成层，透明度不会改变文字、图标和边框。 */
+.tile-background { position: absolute; inset: 0; z-index: -2; border-radius: inherit; pointer-events: none; background: var(--tile-background); opacity: var(--tile-background-opacity); }
+.tile.clock::before, .tile.clock::after { opacity: var(--tile-background-opacity); }

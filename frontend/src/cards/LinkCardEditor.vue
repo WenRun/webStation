@@ -2,9 +2,10 @@
 import { reactive, ref, type Component } from 'vue'
 import type { CardDraft, CardTemplate } from '../app/api'
 import { buildLinkDraft, CARD_TITLE_LIMIT, LINK_URL_LIMIT } from './linkDraft'
+import { useAutomaticCardDraft } from './useAutomaticCardDraft'
 
-const props = defineProps<{ guest?: boolean; definition: CardTemplate; initial: CardDraft; preview?: Component; disabled: boolean; stale: boolean; formId: string }>()
-const emit = defineEmits<{ save: [draft: CardDraft] }>()
+const props = defineProps<{ guest?: boolean; auto?: boolean; definition: CardTemplate; initial: CardDraft; preview?: Component; disabled: boolean; stale: boolean; formId: string }>()
+const emit = defineEmits<{ save: [draft: CardDraft]; validity: [valid: boolean] }>()
 const text = (value: unknown) => typeof value === 'string' ? value : ''
 const fields = reactive({
   title: props.initial.title,
@@ -13,6 +14,8 @@ const fields = reactive({
   wanUrl: text(props.initial.config.wanUrl),
 })
 const validation = ref('')
+useAutomaticCardDraft(() => props.auto, () => props.disabled || props.stale, () => buildLinkDraft(fields), validation,
+  draft => emit('save', draft), valid => emit('validity', valid))
 
 function save() {
   if (props.disabled || props.stale) return

@@ -38,13 +38,30 @@ class CardAppearanceTest {
     }
 
     @Test
+    void normalizesBackgroundOpacityIndependently() {
+        assertThat(CardAppearance.normalize(json.readTree("{\"opacity\":0.8,\"backgroundOpacity\":0}")))
+                .isEqualTo(json.readTree("{\"opacity\":0.8,\"backgroundOpacity\":0.0}"));
+        assertThat(CardAppearance.normalize(json.readTree("{\"backgroundOpacity\":1}")))
+                .isEqualTo(json.createObjectNode());
+    }
+
+    @Test
+    void normalizesNumericScaleAndPadding() {
+        assertThat(CardAppearance.normalize(json.readTree("{\"contentScale\":100,\"paddingX\":0,\"paddingY\":16}")))
+                .isEqualTo(json.readTree("{\"paddingX\":0,\"paddingY\":16}"));
+        assertThat(CardAppearance.normalize(json.readTree("{\"contentScale\":125}")))
+                .isEqualTo(json.readTree("{\"contentScale\":125}"));
+    }
+
+    @Test
     void rejectsUnknownFieldsAndOutOfRangeValues() {
         for (String bad : List.of("[]", "42", "{\"opaque\":0.8}", "{\"opacity\":\"0.8\"}", "{\"opacity\":0.29}",
                 "{\"opacity\":1.01}", "{\"fontScale\":\"huge\"}", "{\"padding\":\"tight\"}",
                 "{\"background\":\"aabbcc\"}", "{\"background\":\"#aabb\"}", "{\"background\":16777215}",
                 "{\"border\":{\"color\":\"#11223\"}}", "{\"border\":{\"width\":7}}", "{\"border\":{\"width\":-1}}",
                 "{\"border\":{\"radius\":29}}", "{\"border\":{\"width\":1.5}}", "{\"border\":{\"shadow\":\"up\"}}",
-                "{\"fontScale\":null}")) {
+                "{\"fontScale\":null}", "{\"backgroundOpacity\":-0.1}", "{\"backgroundOpacity\":1.1}", "{\"backgroundOpacity\":null}",
+                "{\"contentScale\":151}", "{\"contentScale\":50.5}", "{\"paddingX\":-1}", "{\"paddingY\":65}")) {
             assertThatThrownBy(() -> CardAppearance.normalize(json.readTree(bad))).isInstanceOfSatisfying(
                     RequestFailure.class, failure -> {
                         assertThat(failure.status()).isEqualTo(HttpStatus.BAD_REQUEST);

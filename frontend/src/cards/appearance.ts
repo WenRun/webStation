@@ -4,6 +4,10 @@
 
 export interface CardAppearance {
   opacity?: number
+  backgroundOpacity?: number
+  contentScale?: number
+  paddingX?: number
+  paddingY?: number
   fontScale?: 'small' | 'standard' | 'large'
   padding?: 'compact' | 'standard' | 'wide'
   background?: string
@@ -14,6 +18,9 @@ export const CARD_APPEARANCE_LIMITS = {
   minOpacity: 0.3,
   maxBorderWidth: 6,
   maxBorderRadius: 28,
+  minContentScale: 50,
+  maxContentScale: 150,
+  maxPadding: 64,
 } as const
 
 export type FontScaleTier = NonNullable<CardAppearance['fontScale']>
@@ -38,6 +45,22 @@ export function buildAppearance(input: CardAppearance): { appearance: CardAppear
       return { error: '透明度须在 0.3–1 之间。' }
     }
     if (input.opacity !== 1) appearance.opacity = Math.round(input.opacity * 100) / 100
+  }
+  if (input.backgroundOpacity !== undefined) {
+    if (typeof input.backgroundOpacity !== 'number' || !Number.isFinite(input.backgroundOpacity) || input.backgroundOpacity < 0 || input.backgroundOpacity > 1) {
+      return { error: '背景透明度须在 0–1 之间。' }
+    }
+    if (input.backgroundOpacity !== 1) appearance.backgroundOpacity = Math.round(input.backgroundOpacity * 100) / 100
+  }
+  if (input.contentScale !== undefined) {
+    if (!Number.isInteger(input.contentScale) || input.contentScale < 50 || input.contentScale > 150) return { error: '内容缩放须为 50%–150% 的整数。' }
+    if (input.contentScale !== 100) appearance.contentScale = input.contentScale
+  }
+  for (const key of ['paddingX', 'paddingY'] as const) {
+    const value = input[key]
+    if (value === undefined) continue
+    if (!Number.isInteger(value) || value < 0 || value > CARD_APPEARANCE_LIMITS.maxPadding) return { error: '内边距须为 0–64px 的整数。' }
+    appearance[key] = value
   }
   if (input.fontScale !== undefined && input.fontScale !== 'standard') {
     if (!(input.fontScale in FONT_ZOOM)) return { error: '内容缩放请从档位中选择。' }
@@ -80,15 +103,19 @@ export function appearanceInlineStyle(appearance: CardAppearance | undefined): R
   if (!appearance) return {}
   const style: Record<string, string> = {}
   if (typeof appearance.opacity === 'number' && appearance.opacity !== 1) style.opacity = String(appearance.opacity)
-  if (appearance.fontScale && appearance.fontScale !== 'standard') {
-    const zoom = FONT_ZOOM[appearance.fontScale]
+  const zoom = appearance.contentScale !== undefined ? appearance.contentScale / 100
+    : appearance.fontScale && appearance.fontScale !== 'standard' ? FONT_ZOOM[appearance.fontScale] : 1
+  if (zoom !== 1) {
     // zoom 改变布局坐标系，反向缩放宽高让卡片在格子里的占位不变。
     style.zoom = String(zoom)
     style.width = `${100 / zoom}%`
     style.height = `${100 / zoom}%`
   }
   if (appearance.padding && appearance.padding !== 'standard') style.padding = PADDING_VALUE[appearance.padding]
-  if (appearance.background) style.background = appearance.background
+  if (appearance.paddingX !== undefined) { style.paddingLeft = `${appearance.paddingX}px`; style.paddingRight = `${appearance.paddingX}px` }
+  if (appearance.paddingY !== undefined) { style.paddingTop = `${appearance.paddingY}px`; style.paddingBottom = `${appearance.paddingY}px` }
+  if (appearance.background) style['--tile-background'] = appearance.background
+  if (typeof appearance.backgroundOpacity === 'number') style['--tile-background-opacity'] = String(appearance.backgroundOpacity)
   const border = appearance.border
   if (border) {
     if (border.color) style.borderColor = border.color

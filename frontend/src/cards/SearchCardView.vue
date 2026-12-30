@@ -58,6 +58,7 @@ function onSubmit() {
 
 <template>
   <article ref="root" class="tile search" :class="`style-${variant}`" :data-tier="tier" :aria-label="`${title}搜索组件`">
+    <span class="tile-background" aria-hidden="true"></span>
     <component :is="interactive ? 'form' : 'div'" class="search-form" role="search" @submit.prevent="onSubmit">
       <div class="search-field">
         <div class="engine-switch" :title="engine.name">

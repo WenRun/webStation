@@ -3,9 +3,9 @@
  * 首页、访客页、编辑画布共用；卡片本身是容器查询容器（网格外壳已设 inline-size），
  * 宽度档用 @container 处理，高度档由 SearchCardView 写在 data-tier 上。
  */
-.tile.search { background: linear-gradient(135deg, #f7f8fc, #edf0f7); border-color: #e7eaf1; justify-content: center; }
+.tile.search { --tile-background: linear-gradient(135deg, #f7f8fc, #edf0f7); border-color: #e7eaf1; justify-content: center; }
 /* 带样式类的规则（0,3,0）压过 tile.css 的 .tile.style-light 与网格外壳的内边距。 */
-.tile.search.style-light { background: linear-gradient(135deg, #f7f8fc, #edf0f7); border-color: #e7eaf1; padding: 12px 20px; }
+.tile.search.style-light { --tile-background: linear-gradient(135deg, #f7f8fc, #edf0f7); border-color: #e7eaf1; padding: 12px 20px; }
 .search-form { display: flex; align-items: center; width: 100%; min-width: 0; margin: 0; }
 .search-field { height: 54px; min-width: 0; flex: 1; display: flex; align-items: center; gap: 14px; padding: 0 10px 0 17px; border-radius: 16px; background: #fff; border: 1px solid #e7eaf1; box-shadow: 0 4px 12px rgb(42 52 78 / 4.5%); transition: border-color .2s, box-shadow .2s; }
 .search-field:focus-within { border-color: #a9b5d4; box-shadow: 0 0 0 4px rgb(116 137 184 / 11%), 0 4px 12px rgb(42 52 78 / 4.5%); }

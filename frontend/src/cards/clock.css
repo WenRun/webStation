@@ -18,7 +18,7 @@
 
 /* 经典指针：深海蓝灰、金属刻度与纤细秒针 */
 .tile.clock.style-analog {
-  background: radial-gradient(circle at 82% 5%, #586382 0, #303954 34%, #1b2339 78%);
+  --tile-background: radial-gradient(circle at 82% 5%, #586382 0, #303954 34%, #1b2339 78%);
   color: #fff; padding: 15px 16px 13px; display: flex; flex-direction: column;
   border-color: rgba(255, 255, 255, .12);
 }
@@ -66,7 +66,7 @@
 
 /* 轻盈数字：高对比字阶、柔和紫雾和清爽信息侧栏 */
 .tile.clock.style-digital {
-  background: linear-gradient(125deg, #f7f5ff 0%, #eeedff 48%, #e7edff 100%);
+  --tile-background: linear-gradient(125deg, #f7f5ff 0%, #eeedff 48%, #e7edff 100%);
   color: #292b49; padding: 18px 21px; display: flex; flex-direction: column; isolation: isolate;
   border-color: #e4e1f6;
 }
@@ -101,7 +101,7 @@
 
 /* 世界时钟：分栏信息卡，城市、当地时间和日期一目了然 */
 .tile.clock.style-world {
-  background: linear-gradient(145deg, #f7faff, #edf3ff 68%, #e6edfc);
+  --tile-background: linear-gradient(145deg, #f7faff, #edf3ff 68%, #e6edfc);
   color: #34415f; padding: 17px 19px; display: flex; flex-direction: column; border-color: #e2e9f6;
 }
 .style-world::before {
@@ -122,7 +122,7 @@
 
 /* 翻页数字：深色机械翻牌与细微分割线 */
 .tile.clock.style-flip {
-  padding: 16px 17px; background: linear-gradient(145deg, #39425f, #252e49 58%, #1b2238);
+  padding: 16px 17px; --tile-background: linear-gradient(145deg, #39425f, #252e49 58%, #1b2238);
   color: #fff; display: flex; flex-direction: column; border-color: rgba(255, 255, 255, .12);
 }
 .style-flip::before {
@@ -148,7 +148,7 @@
 
 /* 日历时钟：暖纸感底色、日期主视觉与时间陪衬 */
 .tile.clock.style-calendar {
-  padding: 16px 17px; background: linear-gradient(145deg, #fff9f4 0%, #ffefe7 62%, #fbe4dc 100%);
+  padding: 16px 17px; --tile-background: linear-gradient(145deg, #fff9f4 0%, #ffefe7 62%, #fbe4dc 100%);
   color: #795447; display: flex; flex-direction: column; border-color: #f4e2d8;
 }
 .style-calendar::before {
@@ -170,7 +170,7 @@
 /* 极光时刻：蓝紫渐层、柔光与抽象光环 */
 .tile.clock.style-aurora {
   padding: 18px 22px; color: #fff; display: flex; flex-direction: column;
-  background:
+  --tile-background:
     radial-gradient(ellipse at 80% 115%, rgba(244, 157, 192, .76), transparent 46%),
     radial-gradient(ellipse at 12% -15%, rgba(121, 187, 210, .58), transparent 44%),
     linear-gradient(118deg, #263e64 0%, #4d508b 59%, #70629c 100%);
