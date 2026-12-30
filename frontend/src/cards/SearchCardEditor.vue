@@ -7,7 +7,7 @@ import { buildEngine, buildSearchDraft } from './searchDraft'
 import { readEngineIcon } from './searchIcon'
 import SearchEngineIcon from './SearchEngineIcon.vue'
 
-const props = defineProps<{ definition: CardTemplate; initial: CardDraft; preview?: Component; disabled: boolean; stale: boolean; formId: string }>()
+const props = defineProps<{ guest?: boolean; definition: CardTemplate; initial: CardDraft; preview?: Component; disabled: boolean; stale: boolean; formId: string }>()
 const emit = defineEmits<{ save: [draft: CardDraft] }>()
 
 const fields = reactive({ title: props.initial.title, style: props.initial.style, ...readSearchConfig(props.initial.config) })
@@ -84,7 +84,7 @@ function save() {
     </label>
     <fieldset class="engines" :disabled="disabled || stale || reading">
       <legend>搜索引擎</legend>
-      <small v-if="initial.isPublic" class="small-note">此卡已公开，访客可见所有引擎地址和图标。请勿填写私人地址或密钥。</small>
+      <small v-if="guest" class="small-note">发布后访客可见所有引擎地址和图标。请勿填写私人地址或密钥。</small>
       <div v-for="(engine, index) in fields.engines" :key="index" class="engine-row" :class="{ chosen: index === fields.defaultEngine }">
         <label :title="`设为默认引擎：${engine.name}`">
           <input v-model="fields.defaultEngine" type="radio" name="defaultEngine" :value="index" :aria-label="`默认使用${engine.name}`" />

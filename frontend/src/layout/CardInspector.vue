@@ -5,6 +5,7 @@ import StationIcon from '../app/StationIcon.vue'
 import { typeIcon } from '../app/icons'
 
 const props = defineProps<{
+  guest?: boolean
   card: SavedCard
   template?: CardTemplate
   editor?: Component
@@ -18,7 +19,7 @@ const editable = computed(() => props.editor && props.template && props.card.con
 <template>
   <div class="inspector-inner">
     <div class="inspector-title"><StationIcon :name="typeIcon(template?.icon)" />{{ template?.name ?? card.type }}</div>
-    <component v-if="editable" :is="editor" :definition="template" :initial="card" :preview="preview"
+    <component v-if="editable" :is="editor" :definition="template" :initial="card" :guest="guest" :preview="preview"
       form-id="inspector-card-form" :disabled="disabled" :stale="false" @save="emit('details', $event)" />
     <p v-else class="form-error" role="alert">当前组件版本不能编辑这张卡片。</p>
     <div class="inspector-actions">

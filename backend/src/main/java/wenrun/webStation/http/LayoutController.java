@@ -10,47 +10,68 @@ import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import wenrun.webStation.account.SessionIdentity;
+import wenrun.webStation.admin.AdminService;
 import wenrun.webStation.card.CardRules;
 import wenrun.webStation.card.CardService;
 import wenrun.webStation.layout.LayoutService;
 import wenrun.webStation.site.ClientNetwork;
 
 @RestController
-@RequestMapping("/api/me/layout")
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 class LayoutController {
     // 单次提交可包含整个工作区，紧凑卡片数据上限 2 MiB；再给坐标和传输开销留出余量。
     private static final int MAX_LAYOUT_REQUEST_BYTES = 4 * 1024 * 1024;
     private final LayoutService layouts;
+    private final AdminService admin;
     private final JsonMapper json;
     private final ClientNetwork clientNetwork;
 
-    /** 绑定本人布局服务、JSON 解析和访客网络判断，不从 URL 或请求体取得账号或工作区。 */
-    LayoutController(LayoutService layouts, JsonMapper json, ClientNetwork clientNetwork) {
+    /** 绑定本人布局服务、管理员发布服务、JSON 解析和访客网络判断，不从 URL 或请求体取得账号或工作区。 */
+    LayoutController(LayoutService layouts, JsonMapper json, ClientNetwork clientNetwork, AdminService admin) {
+        this.admin = admin;
         this.layouts = layouts;
         this.json = json;
         this.clientNetwork = clientNetwork;
     }
 
     /** 读取本人布局、外观与已有类型约束（含下架类型），预览时不接受其他用户标识。附带的访客网络只供预览显示状态，不参与校验。 */
-    @GetMapping
+    @GetMapping("/api/me/layout")
     LayoutService.Snapshot snapshot(@AuthenticationPrincipal SessionIdentity identity, HttpServletRequest request) {
         return layouts.read(identity, clientNetwork.resolve(request));
     }
 
-    /** 保存本人完整布局；位置、新卡、资料编辑和有权限的公开设置在一个事务内提交。 */
-    @PutMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
+    /** 保存本人完整布局；位置、新卡和资料编辑同事务提交，不影响访客页。 */
+    @PutMapping(value = "/api/me/layout", consumes = MediaType.APPLICATION_JSON_VALUE)
     LayoutService.Saved save(@AuthenticationPrincipal SessionIdentity identity, HttpServletRequest request) throws IOException {
+        return layouts.save(identity, readSave(request));
+    }
+
+    /** 仅管理员可取独立访客画布、模板与站点外观，读取不发布、不引用个人资料库。 */
+    @GetMapping("/api/admin/guest-layout")
+    LayoutService.Snapshot guest(@AuthenticationPrincipal SessionIdentity identity) {
+        return layouts.readGuest(identity);
+    }
+
+    /** 管理员凭会话和 CSRF 按修订号发布整页。事务内替换访客布局、清理移出卡片并记录审计。 */
+    @PutMapping(value = "/api/admin/guest-layout", consumes = MediaType.APPLICATION_JSON_VALUE)
+    LayoutService.Saved publish(@AuthenticationPrincipal SessionIdentity identity,
+                                @RequestAttribute(RequestMetadataFilter.REQUEST_ID) String requestId,
+                                HttpServletRequest request) throws IOException {
+        return admin.publishGuest(identity, requestId, readSave(request));
+    }
+
+    /** 两类画布共用严格的请求结构；目标工作区由服务端入口决定。 */
+    private LayoutService.Save readSave(HttpServletRequest request) throws IOException {
         var body = JsonRequest.read(request, json, MAX_LAYOUT_REQUEST_BYTES, "baseRevision", "items", "newCards", "cardUpdates");
-        return layouts.save(identity, new LayoutService.Save(JsonRequest.requiredRevision(body),
+        return new LayoutService.Save(JsonRequest.requiredRevision(body),
                 readList(body.path("items"), false, LayoutController::item),
                 readList(body.path("newCards"), true, LayoutController::newCard),
-                readList(body.path("cardUpdates"), true, LayoutController::update)));
+                readList(body.path("cardUpdates"), true, LayoutController::update));
     }
 
     /** 只读布局允许的引用和零基整数坐标，拒绝浮点、字符串和越过整数范围的值。 */
@@ -61,7 +82,7 @@ class LayoutController {
                 JsonRequest.requiredInt(row, "w"), JsonRequest.requiredInt(row, "h"));
     }
 
-    /** 解析本次布局内的临时实例；配置版本与最终 ID 由服务端决定，新建一律私有，不接受公开字段。 */
+    /** 解析本次布局内的临时实例；配置版本与最终 ID 由服务端决定，不接受逐卡公开字段。 */
     private static LayoutService.NewCard newCard(JsonNode row) {
         JsonRequest.onlyFields(row, "clientId", "type", "title", "style", "config", "appearance");
         return new LayoutService.NewCard(reference(row, "clientId"),
@@ -69,7 +90,7 @@ class LayoutController {
                         optionalText(row, "style"), row.get("config"), row.get("appearance")));
     }
 
-    /** 解析已有卡片的可编辑字段；配置与外观整体替换，省略字段则保留原值；公开设置由服务层授权。 */
+    /** 解析已有卡片的可编辑字段；配置与外观整体替换，省略字段则保留原值；旧公开设置由服务层统一拒绝。 */
     private static LayoutService.Update update(JsonNode row) {
         JsonRequest.onlyFields(row, "cardId", "title", "style", "config", "isPublic", "appearance");
         if (row.size() < 2) throw JsonRequest.invalidRequest();

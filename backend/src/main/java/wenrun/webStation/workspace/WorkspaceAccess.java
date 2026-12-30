@@ -5,22 +5,34 @@ import org.springframework.stereotype.Component;
 import wenrun.webStation.account.AccountSessionMapper;
 import wenrun.webStation.account.SessionIdentity;
 import wenrun.webStation.http.RequestFailure;
-import wenrun.webStation.site.PublicationAccess;
 
 /** 卡片与布局共用归属、加锁顺序和工作区修订号。调用方负责事务边界。 */
 @Component
 public class WorkspaceAccess {
     private final WorkspaceMapper workspaces;
     private final AccountSessionMapper accounts;
-    private final PublicationAccess publication;
 
-    public WorkspaceAccess(WorkspaceMapper workspaces, AccountSessionMapper accounts, PublicationAccess publication) {
+    public WorkspaceAccess(WorkspaceMapper workspaces, AccountSessionMapper accounts) {
         this.workspaces = workspaces;
         this.accounts = accounts;
-        this.publication = publication;
     }
 
-    public boolean canPublish(SessionIdentity identity) { return publication.canPublish(identity); }
+    /** 只有管理员能获取站点工作区。访客浏览另走只读白名单查询。 */
+    public WorkspaceMapper.Guest guest(SessionIdentity identity, boolean lock) {
+        if (!"ADMIN".equals(identity.role())) {
+            throw new RequestFailure(HttpStatus.FORBIDDEN, "FORBIDDEN", "仅管理员可以配置访客工作区。");
+        }
+        var guest = lock ? workspaces.lockGuest() : workspaces.findGuest();
+        if (guest == null) throw new RequestFailure(HttpStatus.SERVICE_UNAVAILABLE, "GUEST_UNAVAILABLE", "访客工作区尚未就绪。");
+        return guest;
+    }
+
+    public long advanceGuest(WorkspaceMapper.Guest guest) {
+        if (workspaces.advanceGuest(guest.id(), guest.revision()) != 1) {
+            throw new IllegalStateException("未能推进访客工作区修订号。");
+        }
+        return guest.revision() + 1;
+    }
 
     public long revision(SessionIdentity identity) {
         Long revision = workspaces.findOwnedRevision(identity.workspaceId(), identity.userId());
@@ -29,21 +41,13 @@ public class WorkspaceAccess {
     }
 
     public long lockForWrite(SessionIdentity identity) {
-        return lockForWrite(identity, false);
-    }
-
-    public long lockForWrite(SessionIdentity identity, boolean changesPublication) {
-        lockWriterAccount(identity, changesPublication);
+        lockWriterAccount(identity);
         return lockOwnedWorkspace(identity);
     }
 
     /** 新建流程在账号锁后、工作区锁前取得组件目录共享锁；调用方必须在同一事务内完成。 */
-    public void lockWriterAccount(SessionIdentity identity, boolean changesPublication) {
-        if (changesPublication) publication.lockPublishingWorkspace(identity);
-        // 顺序为展示来源（有公开改动时）→ 账号 → 目录（有新增时）→ 工作区。
-        // 在事务内重验管理员身份与会话代数，不相信旧权限。
-        String account = changesPublication ? accounts.lockActiveAdministrator(identity.userId(), identity.sessionEpoch())
-                : accounts.lockActiveAccount(identity.userId(), identity.sessionEpoch());
+    public void lockWriterAccount(SessionIdentity identity) {
+        String account = accounts.lockActiveAccount(identity.userId(), identity.sessionEpoch());
         if (account == null) throw staleSession();
     }
 

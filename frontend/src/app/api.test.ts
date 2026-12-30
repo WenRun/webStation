@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   ApiError, changeManagedAccountStatus, changePassword, createCard, deleteCard, loadAdminAudit, loadCard, loadCards,
-  loadCardTemplates, loadHome, loadManagedAccounts, loadPersonalLayout, loadPing, loadProfile, saveCard, savePersonalLayout,
+  loadGuestLayout, publishGuestLayout, loadCardTemplates, loadHome, loadManagedAccounts, loadPersonalLayout, loadPing, loadProfile, saveCard, savePersonalLayout,
   loadPublicSite, loadSession, login, logout, register, revokeManagedAccountSessions, saveAdminSite, saveProfile, uploadAvatar,
   commitWorkspaceImport, downloadWorkspaceBackup, previewWorkspaceImport,
 } from './api'
@@ -11,6 +11,22 @@ const json = (data: unknown, status = 200) => new Response(JSON.stringify({
 }), {
   status,
   headers: { 'content-type': 'application/json' },
+})
+
+describe('guest workspace', () => {
+  it('uses the admin endpoint for both loading and publishing and sends the CSRF token', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(json({ revision: 9 }))
+      .mockResolvedValueOnce(json({ token: 'csrf', viewer: { username: 'Fixture' } }))
+      .mockResolvedValueOnce(json({ revision: 10, newCardIds: {} }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { revision } = await loadGuestLayout()
+    const body = { baseRevision: revision, items: [], newCards: [], cardUpdates: [] }
+    await publishGuestLayout('Fixture', body)
+    expect(fetchMock).toHaveBeenNthCalledWith(1, '/api/admin/guest-layout', expect.objectContaining({ cache: 'no-store' }))
+    expect(fetchMock).toHaveBeenNthCalledWith(3, '/api/admin/guest-layout', expect.objectContaining({
+      method: 'PUT', body: JSON.stringify(body), headers: expect.objectContaining({ 'X-CSRF-TOKEN': 'csrf' }),
+    }))
+  })
 })
 
 describe('workspace backups', () => {

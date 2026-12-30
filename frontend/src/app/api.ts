@@ -389,6 +389,11 @@ export const deleteCard = (username: string, id: string, baseRevision: number, s
   writeWithCsrf(`${cardPath(id)}?baseRevision=${baseRevision}`, 'DELETE', undefined, signal, username)
     .then(response => expectStatus(response, 204))
 
+export const loadGuestLayout = (signal?: AbortSignal) => load<PersonalLayout>('/api/admin/guest-layout', signal)
+
+export const publishGuestLayout = (username: string, data: LayoutSave, signal?: AbortSignal) =>
+  writeWithCsrf('/api/admin/guest-layout', 'PUT', data, signal, username).then(jsonBody<LayoutSaved>)
+
 export const loadPersonalLayout = (signal?: AbortSignal) => load<PersonalLayout>('/api/me/layout', signal)
 
 export const savePersonalLayout = (username: string, data: LayoutSave, signal?: AbortSignal) =>

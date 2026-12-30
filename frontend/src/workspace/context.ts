@@ -1,4 +1,4 @@
-import { inject, onUnmounted, ref, shallowRef, watch, type InjectionKey, type Ref } from 'vue'
+import { inject, onUnmounted, ref, shallowRef, watch, type InjectionKey } from 'vue'
 import type { RouteMeta } from 'vue-router'
 import { ApiError, type SessionDetails } from '../app/api'
 import type { useSessionRead } from '../app/session'
@@ -13,8 +13,6 @@ declare module 'vue-router' {
 export interface WorkspaceContext {
   /** 外壳读取的当前会话；换号、退出或回到前台时由外壳重新读取，页面不各自再请求。 */
   session: ReturnType<typeof useSessionRead<SessionDetails>>
-  /** 是否为发布管理员，由布局配置和数据管理页在加载后回填，顶栏据此显示「查看访客页」。 */
-  canPublish: Ref<boolean>
 }
 
 export const workspaceKey: InjectionKey<WorkspaceContext> = Symbol('workspace')

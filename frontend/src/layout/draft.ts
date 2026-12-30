@@ -23,7 +23,6 @@ function stableJson(value: unknown) {
 const sameContent = (a: SavedCard, b: SavedCard) => a.title === b.title && a.style === b.style
   && stableJson(a.config) === stableJson(b.config)
   && stableJson(a.appearance ?? null) === stableJson(b.appearance ?? null)
-const sameDetails = (a: SavedCard, b: SavedCard) => a.isPublic === b.isPublic && sameContent(a, b)
 
 function samePosition(a?: GridPosition, b?: GridPosition) {
   return a === b || (!!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h)
@@ -35,7 +34,7 @@ export function changed(base: PersonalLayout, draft: LayoutDraft) {
   const initial = byId(base.cards)
   return draft.cards.length !== initial.size || draft.cards.some(card => {
     const before = initial.get(card.id)
-    return !before || !sameDetails(before, card)
+    return !before || !sameContent(before, card)
   })
 }
 
@@ -52,11 +51,8 @@ export function saveBody(base: PersonalLayout, draft: LayoutDraft): LayoutSave {
       .map(card => ({ clientId: card.id, type: card.type, ...details(card) })),
     cardUpdates: draft.cards.flatMap(card => {
       const before = initial.get(card.id)
-      if (!before || sameDetails(before, card)) return []
-      return [{ cardId: card.id,
-        ...(sameContent(before, card) ? {} : details(card)),
-        ...(before.isPublic !== card.isPublic ? { isPublic: card.isPublic } : {}),
-      }]
+      if (!before || sameContent(before, card)) return []
+      return [{ cardId: card.id, ...details(card) }]
     }),
   }
 }
@@ -83,14 +79,11 @@ export function compareDraft(base: PersonalLayout, draft: LayoutDraft, latest: P
   const mergedCards = new Map(theirCards), merged = new Map(theirs)
   const differences: LayoutReview['differences'] = []
   const conflicts: string[] = []
-  if (!latest.canPublish && draft.cards.some(card => card.isPublic !== (beforeCards.get(card.id)?.isPublic ?? false))) {
-    conflicts.push('此工作区的发布权限已变更，不能重放草稿中的公开设置。')
-  }
   for (const [id, oldCard] of beforeCards) {
     const oldPos = before.get(id), myPos = mine.get(id), theirPos = theirs.get(id)
     const myCard = myCards.get(id), theirCard = theirCards.get(id)
     const movedHere = !samePosition(oldPos, myPos), movedThere = !samePosition(oldPos, theirPos)
-    const editedHere = !!myCard && !sameDetails(oldCard, myCard), editedThere = !!theirCard && !sameDetails(oldCard, theirCard)
+    const editedHere = !!myCard && !sameContent(oldCard, myCard), editedThere = !!theirCard && !sameContent(oldCard, theirCard)
     if (!theirCard) {
       differences.push({ id, title: oldCard.title, note: '已被删除' })
       if (editedHere || (movedHere && myPos)) conflicts.push(`「${oldCard.title}」已被删除，不能重放草稿中对它的修改。`)
@@ -98,8 +91,13 @@ export function compareDraft(base: PersonalLayout, draft: LayoutDraft, latest: P
     }
     if (movedThere || editedThere) differences.push({ id, title: theirCard.title,
       note: [movedThere ? `${describeRect(oldPos)} → ${describeRect(theirPos)}` : '',
-        sameContent(theirCard, oldCard) ? '' : '卡片资料已更新',
-        oldCard.isPublic === theirCard.isPublic ? '' : '公开设置已更新'].filter(Boolean).join('；') })
+        sameContent(theirCard, oldCard) ? '' : '卡片资料已更新'].filter(Boolean).join('；') })
+    // 访客工作区没有未放置库，移出即删除。另一位管理员编辑过该卡时，不能静默合并删除。
+    if (!myCard && !myPos) {
+      if (editedThere || movedThere) conflicts.push(`「${theirCard.title}」在另一处已修改，不能直接移除。`)
+      else { merged.delete(id); mergedCards.delete(id) }
+      continue
+    }
     // 三方比对只重放本页改过的部分，不能拿草稿整张画布覆盖另一处保存的位置或资料。
     if (movedHere) {
       if (movedThere && !samePosition(myPos, theirPos)) conflicts.push(`「${theirCard.title}」的位置在两处都变了。`)
@@ -107,7 +105,7 @@ export function compareDraft(base: PersonalLayout, draft: LayoutDraft, latest: P
       else merged.delete(id)
     }
     if (editedHere && myCard) {
-      if (editedThere && !sameDetails(myCard, theirCard)) conflicts.push(`「${theirCard.title}」的资料在两处都变了。`)
+      if (editedThere && !sameContent(myCard, theirCard)) conflicts.push(`「${theirCard.title}」的资料在两处都变了。`)
       else mergedCards.set(id, myCard)
     }
   }

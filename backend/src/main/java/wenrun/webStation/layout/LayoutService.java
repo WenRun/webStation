@@ -13,6 +13,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import wenrun.webStation.account.SessionIdentity;
 import wenrun.webStation.appearance.AppearanceModels;
@@ -50,13 +51,22 @@ public class LayoutService {
     /** clientNetwork 由入口按本次请求算出（lan、wan 或 unknown），只用于编辑器预览里的网络状态，不参与任何校验。 */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Snapshot read(SessionIdentity identity, String clientNetwork) {
-        // 编辑器需同时取到已放置和未放置的本人卡片；所有资料与修订号来自同一快照，受工作区配额约束。
-        long revision = workspaces.revision(identity);
-        var resolved = appearance.effective(identity);
-        var ownCards = cards.findWorkspaceCards(identity.workspaceId()).stream().map(CardRow::toCard).toList();
-        return new Snapshot(identity.viewer(), workspaces.canPublish(identity), resolved.name(), clientNetwork, revision, GridRules.MAX_ROWS, resolved,
-                new Grid(GridRules.COLUMNS, layouts.findSavedPositions(identity.workspaceId())), ownCards,
-                catalog.installedFor(ownCards.stream().map(CardService.Card::type).toList()));
+        return snapshot(identity, identity.workspaceId(), workspaces.revision(identity), clientNetwork, false);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Snapshot readGuest(SessionIdentity identity) {
+        var guest = workspaces.guest(identity, false);
+        return snapshot(identity, guest.id(), guest.revision(), "unknown", true);
+    }
+
+    private Snapshot snapshot(SessionIdentity identity, String workspaceId, long revision, String network, boolean guest) {
+        // viewer 仅供管理页面核对会话；访客预览使用站点默认外观，绝不合并管理员的卡片库。
+        var resolved = appearance.effective(guest ? null : identity);
+        var rows = cards.findWorkspaceCards(workspaceId).stream().map(CardRow::toCard).toList();
+        return new Snapshot(identity.viewer(), guest, resolved.name(), network, revision, GridRules.MAX_ROWS, resolved,
+                new Grid(GridRules.COLUMNS, layouts.findSavedPositions(workspaceId)), rows,
+                catalog.installedFor(rows.stream().map(CardService.Card::type).toList()));
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -70,22 +80,39 @@ public class LayoutService {
 
     @Transactional
     public Saved save(SessionIdentity identity, Save input) {
-        // 新建一律私有，不带公开字段；公开变更只可能来自已有卡片的 cardUpdates。
-        boolean changesPublication = input.cardUpdates().stream().anyMatch(card -> card.input().isPublic() != null);
-        if (input.items().size() > CardRules.MAX_CARDS || input.newCards().size() > CardRules.MAX_CARDS
-                || input.cardUpdates().size() > CardRules.MAX_CARDS) throw tooMany();
-        workspaces.lockWriterAccount(identity, changesPublication);
-        var creation = catalog.lockForCreation(input.newCards().stream().map(card -> card.input().type()).toList());
+        workspaces.lockWriterAccount(identity);
+        var creation = prepare(input);
         long revision = workspaces.lockOwnedWorkspace(identity);
         workspaces.requireRevision(revision, input.baseRevision());
-        return apply(identity, input, revision, creation);
+        var ids = apply(identity.workspaceId(), input, creation, false);
+        return new Saved(workspaces.advance(identity, revision), ids);
     }
 
-    private Saved apply(SessionIdentity identity, Save input, long revision, Map<String, CardDefinition> creation) {
-        String workspaceId = identity.workspaceId();
+    /** 仅在 AdminService 已锁定站点、重验管理员身份的发布事务内调用。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Saved publishGuest(SessionIdentity identity, Save input) {
+        var creation = prepare(input);
+        var guest = workspaces.guest(identity, true);
+        workspaces.requireRevision(guest.revision(), input.baseRevision());
+        var ids = apply(guest.id(), input, creation, true);
+        return new Saved(workspaces.advanceGuest(guest), ids);
+    }
+
+    private Map<String, CardDefinition> prepare(Save input) {
+        if (input.items().size() > CardRules.MAX_CARDS || input.newCards().size() > CardRules.MAX_CARDS
+                || input.cardUpdates().size() > CardRules.MAX_CARDS) throw tooMany();
+        input.cardUpdates().forEach(edit -> rules.rejectPublication(edit.input()));
+        return catalog.lockForCreation(input.newCards().stream().map(card -> card.input().type()).toList());
+    }
+
+    private Map<String, String> apply(String workspaceId, Save input, Map<String, CardDefinition> creation, boolean guest) {
         Set<String> existingIds = new HashSet<>();
         for (Item item : input.items()) if (item.cardId() != null) existingIds.add(item.cardId());
-        for (Update edit : input.cardUpdates()) existingIds.add(edit.cardId());
+        for (Update edit : input.cardUpdates()) {
+            // 访客工作区只保存本次发布的整页，不能借更新清单向页面之外写入资料。
+            if (guest && !existingIds.contains(edit.cardId())) throw invalidReference();
+            existingIds.add(edit.cardId());
+        }
         var existing = new HashMap<String, CardRow>();
         cards.findWorkspaceCardsByIds(workspaceId, existingIds).forEach(row -> existing.put(row.getId(), row));
         if (existing.size() != existingIds.size()) {
@@ -111,7 +138,12 @@ public class LayoutService {
                 changed.add(after);
             }
         }
-        if (!created.isEmpty() || bytesDelta > 0) {
+        if (guest) {
+            // 整页替换按最终集合计量，允许一次发布同时移除旧卡和添加新卡。
+            rules.checkQuota(positions.size(), existing.values().stream().mapToLong(CardRow::getDataBytes).sum() + bytesDelta);
+            created.values().forEach(rules::checkGuestCard);
+            changed.forEach(rules::checkGuestCard);
+        } else if (!created.isEmpty() || bytesDelta > 0) {
             var usage = cards.measureUsage(workspaceId);
             rules.checkQuota(usage.cardCount() + created.size(), usage.dataBytes() + bytesDelta);
         }
@@ -121,10 +153,11 @@ public class LayoutService {
         for (CardRow row : changed) verifyCount(cards.updateDetails(row), 1);
         layouts.deleteWorkspacePositions(workspaceId);
         if (!positions.isEmpty()) verifyCount(layouts.insertPositions(workspaceId, positions), positions.size());
-        long savedRevision = workspaces.advance(identity, revision);
+        // 个人画布移出仅取消摆放。访客没有另外的资料库，发布后才清理本页移出的独立实例。
+        if (guest) layouts.deleteUnplacedGuestCards(workspaceId);
         var idMap = new LinkedHashMap<String, String>();
         created.forEach((key, row) -> idMap.put(key, row.getId()));
-        return new Saved(savedRevision, idMap);
+        return idMap;
     }
 
     private List<LayoutMapper.PositionRow> validatePositions(List<Item> items, Map<String, CardRow> existing,

@@ -52,15 +52,15 @@ class LinkCardPluginTest {
     }
 
     @Test
-    void reservesTheSameQuotaForPublicAndWithdrawnVersions() {
+    void rejectsLegacyPublicationFlags() {
         var rules = new CardRules(new CardPluginRegistry(List.of(link)), json);
         var config = json.createObjectNode().put("wanUrl", "https://public.test/");
         var draft = rules.prepareNew("fixture", new CardService.Create("link", "示例", null, config, null), link.definition().defaultStyle());
-        var published = rules.prepareEdit(draft, new CardService.Edit(null, null, null, true, null));
-        var withdrawn = rules.prepareEdit(published, new CardService.Edit(null, null, null, false, null));
-        assertThat(published.toCard().isPublic()).isTrue();
-        assertThat(withdrawn.toCard()).isEqualTo(draft.toCard());
-        assertThat(published.getDataBytes()).isEqualTo(draft.getDataBytes()).isEqualTo(withdrawn.getDataBytes());
+        for (boolean flag : List.of(true, false)) {
+            assertThatThrownBy(() -> rules.prepareEdit(draft, new CardService.Edit(null, null, null, flag, null)))
+                    .isInstanceOfSatisfying(RequestFailure.class, failure -> assertThat(failure.status()).isEqualTo(HttpStatus.FORBIDDEN));
+        }
+        assertThat(draft.toCard().isPublic()).isFalse();
     }
 
     @Test

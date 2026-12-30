@@ -137,7 +137,7 @@ function apply() {
     restored.value = result
     preview.value = file.value = undefined
     confirming.value = false
-    notify(`恢复成功：${result.cardCount} 张卡片，${result.placedCount} 个位置。已公开的旧卡片不再展示。`)
+    notify(`恢复成功：${result.cardCount} 张卡片，${result.placedCount} 个位置。访客工作区不受影响。`)
   })
 }
 </script>
@@ -164,7 +164,7 @@ function apply() {
         </label>
         <p v-if="file">已选择：{{ file.name }}</p>
         <button class="button" type="button" :disabled="!file || locked" @click="inspect">预检备份</button>
-        <p v-if="restored" role="status">恢复成功：{{ restored.cardCount }} 张卡片，{{ restored.placedCount }} 个位置。已公开的旧卡片不再展示。</p>
+        <p v-if="restored" role="status">恢复成功：{{ restored.cardCount }} 张卡片，{{ restored.placedCount }} 个位置。访客工作区不受影响。</p>
       </section>
     </div>
     <AppDialog v-if="preview && confirming" title="确认替换个人配置"

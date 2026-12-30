@@ -8,6 +8,25 @@ import org.apache.ibatis.annotations.Update;
 
 @Mapper
 public interface WorkspaceMapper extends BaseMapper<WorkspaceRow> {
+    // 两条路径都要求无个人归属，站点指针异常时不得退回任何个人空间。
+    String GUEST_SQL = """
+            SELECT w.id, w.revision FROM site_settings s
+            JOIN workspaces w ON w.id = s.publishing_workspace_id
+            WHERE s.id = 1 AND w.owner_user_id IS NULL
+            """;
+
+    record Guest(String id, long revision) {}
+
+    @Select(GUEST_SQL)
+    Guest findGuest();
+
+    @Select(GUEST_SQL + " FOR UPDATE")
+    Guest lockGuest();
+
+    @Update("UPDATE workspaces SET revision = revision + 1 WHERE id = #{id} AND owner_user_id IS NULL AND revision = #{revision}")
+    int advanceGuest(@Param("id") String id, @Param("revision") long revision);
+
+
     @Select("SELECT revision FROM workspaces WHERE id = #{id} AND owner_user_id = #{ownerId}")
     Long findOwnedRevision(@Param("id") String id, @Param("ownerId") String ownerId);
 

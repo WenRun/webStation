@@ -46,7 +46,7 @@ public class CardService {
         // 列表、摆放计数、已保存的摆放状态和修订号来自同一快照，避免用旧资料配新修订号写回。
         long revision = workspaces.revision(identity);
         List<Summary> rows = cards.findPage(identity.workspaceId(), type, term, (page - 1) * PAGE_SIZE, PAGE_SIZE + 1);
-        return new Page(identity.viewer(), workspaces.canPublish(identity), revision, rows.stream().limit(PAGE_SIZE).toList(), page, PAGE_SIZE,
+        return new Page(identity.viewer(), false, revision, rows.stream().limit(PAGE_SIZE).toList(), page, PAGE_SIZE,
                 rows.size() > PAGE_SIZE, cards.countPlacement(identity.workspaceId()), catalog.installedFor(cards.usedTypes(identity.workspaceId())));
     }
 
@@ -58,8 +58,8 @@ public class CardService {
 
     @Transactional
     public CardSnapshot create(SessionIdentity identity, long baseRevision, Create input) {
-        // 新建一律私有：卡片创建后由展示管理员通过编辑路径决定是否公开。
-        workspaces.lockWriterAccount(identity, false);
+        // 个人卡片始终私有。
+        workspaces.lockWriterAccount(identity);
         var template = catalog.lockForCreation(List.of(input.type())).get(input.type());
         long revision = workspaces.lockOwnedWorkspace(identity);
         workspaces.requireRevision(revision, baseRevision);
@@ -72,12 +72,13 @@ public class CardService {
 
     @Transactional
     public CardSnapshot update(SessionIdentity identity, String id, long baseRevision, Edit input) {
-        long revision = workspaces.lockForWrite(identity, input.isPublic() != null);
+        rules.rejectPublication(input);
+        long revision = workspaces.lockForWrite(identity);
         CardRow existing = findOwned(identity, id);
         workspaces.requireRevision(revision, baseRevision);
         CardRow updated = rules.prepareEdit(existing, input);
         if (updated != existing) {
-            // 只在资料变大时再查配额；超限工作区仍可缩减资料或撤回公开。
+            // 只在资料变大时再查配额；超限工作区仍可缩减资料。
             int growth = updated.getDataBytes() - existing.getDataBytes();
             if (growth > 0) {
                 var usage = cards.measureUsage(identity.workspaceId());

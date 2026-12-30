@@ -25,6 +25,8 @@ export const router = createRouter({
         meta: { workspace: { title: '导入与导出', group: 'settings' } } },
       { path: 'account', name: 'account', component: () => import('../views/AccountView.vue'),
         meta: { workspace: { title: '账号设置', group: 'settings' } } },
+      { path: 'admin/guest', name: 'guest-layout', component: () => import('../views/LayoutView.vue'), props: { guest: true },
+        meta: { workspace: { title: '访客工作区', group: 'site' } } },
       { path: 'admin/plugins', name: 'plugins', component: () => import('../views/PluginCatalogView.vue'),
         meta: { workspace: { title: '组件库', group: 'site' } } },
       { path: 'admin', name: 'admin', component: () => import('../views/AdminView.vue'),

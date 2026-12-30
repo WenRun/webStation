@@ -6,6 +6,7 @@ import wenrun.webStation.admin.AdminMapper.AuditEntry;
 import wenrun.webStation.admin.AdminMapper.UserSummary;
 import wenrun.webStation.card.PluginCatalogService;
 import wenrun.webStation.http.RequestFailure;
+import wenrun.webStation.layout.LayoutService;
 import wenrun.webStation.site.SiteMapper;
 import java.util.List;
 import java.util.Locale;
@@ -29,15 +30,17 @@ public class AdminService {
     private final SiteMapper site;
     private final AccountSessionMapper accounts;
     private final PluginCatalogService catalog;
+    private final LayoutService layouts;
     private final TransactionTemplate transaction;
     private final TransactionTemplate failureAuditTransaction;
 
     public AdminService(AdminMapper admin, SiteMapper site, AccountSessionMapper accounts,
-                        PlatformTransactionManager manager, PluginCatalogService catalog) {
+                        PlatformTransactionManager manager, PluginCatalogService catalog, LayoutService layouts) {
         this.admin = admin;
         this.site = site;
         this.accounts = accounts;
         this.catalog = catalog;
+        this.layouts = layouts;
         transaction = new TransactionTemplate(manager);
         failureAuditTransaction = new TransactionTemplate(manager);
         failureAuditTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -60,6 +63,16 @@ public class AdminService {
                 audit(actor, requestId, registration, "SUCCESS", "OK");
             }
             return new SiteSettings(open);
+        });
+    }
+
+    /** 按站点、管理员、目录、访客工作区的顺序加锁。发布与成功审计一起提交，不记录卡片内容。 */
+    public LayoutService.Saved publishGuest(SessionIdentity actor, String requestId, LayoutService.Save input) {
+        var action = new Action("GUEST_LAYOUT_PUBLISH", null);
+        return change(actor, requestId, List.of(action), () -> {
+            var saved = layouts.publishGuest(actor, input);
+            audit(actor, requestId, action, "SUCCESS", "OK");
+            return saved;
         });
     }
 

@@ -8,6 +8,9 @@ public interface CardPlugin {
 
     JsonNode normalize(JsonNode config);
 
-    /** 仅对已授权且已放置的实例调用；新建白名单对象，不能返回或透传私人配置。 */
+    /** 访客工作区写入时校验规范化配置，个人工作区专属的字段不能写入站点。 */
+    default void validateGuest(JsonNode config) {}
+
+    /** 仅对访客工作区已放置的实例调用，按白名单重建响应，不透传原始配置。 */
     JsonNode publicFields(JsonNode config);
 }

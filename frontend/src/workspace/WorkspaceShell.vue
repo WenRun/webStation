@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, provide, ref, watch } from 'vue'
+import { computed, provide, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, loadSession } from '../app/api'
 import SiteBrand from '../app/SiteBrand.vue'
@@ -14,19 +14,15 @@ const router = useRouter()
 // 后台外壳统一读取会话：侧栏按身份显示分组，会话失效时跳转登录；各页面通过 injectWorkspace 复用这份结果。
 const session = useSessionRead(loadSession)
 const viewer = session.value
-const canPublish = ref(false)
-provide(workspaceKey, { session, canPublish })
+provide(workspaceKey, { session })
 
 watch(session.error, (failure) => {
   if (failure instanceof ApiError && failure.status === 401) void router.replace('/login')
 })
-// 发布权限只由布局配置、数据管理页的已加载快照回填；回到前台时这里会重新读会话，
-// 不能在此清空，否则同一账号重新确认后快照未变，顶栏的「查看访客页」不会再出现。
-
 const admin = computed(() => viewer.value?.canManageSite === true)
 const title = computed(() => route.meta.workspace?.title ?? '')
 const area = computed(() => admin.value && route.meta.workspace?.group === 'site' ? '站点' : '个人工作区')
-const showGuestPage = computed(() => canPublish.value && (route.name === 'layout' || route.name === 'cards'))
+const showGuestPage = computed(() => admin.value && route.name === 'guest-layout')
 const failed = computed(() => session.error.value !== undefined && !(session.error.value instanceof ApiError && session.error.value.status === 401))
 </script>
 
@@ -52,6 +48,7 @@ const failed = computed(() => session.error.value !== undefined && !(session.err
         <template v-if="admin">
           <p class="side-caption">站点</p>
           <nav class="side-nav" aria-label="站点设置">
+            <RouterLink :to="{ name: 'guest-layout' }"><StationIcon name="monitor" />访客工作区</RouterLink>
             <RouterLink :to="{ name: 'plugins' }"><StationIcon name="grid" />组件库</RouterLink>
             <RouterLink :to="{ name: 'admin' }"><StationIcon name="shield" />站点管理</RouterLink>
           </nav>
@@ -73,7 +70,8 @@ const failed = computed(() => session.error.value !== undefined && !(session.err
           <RouterLink class="button subtle" to="/"><StationIcon name="monitor" />查看导航</RouterLink>
         </div>
       </header>
-      <div class="admin-content"><RouterView /></div>
+      <!-- 两个画布复用组件但必须重建实例，避免切换菜单时串用草稿、快照或保存地址。 -->
+      <div class="admin-content"><RouterView :key="String(route.name)" /></div>
     </section>
   </main>
 </template>

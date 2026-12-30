@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import {
-  ApiError, loadCardTemplates, loadPersonalLayout, loadSession, savePersonalLayout,
+  ApiError, loadGuestLayout, publishGuestLayout, loadCardTemplates, loadPersonalLayout, loadSession, savePersonalLayout,
   type CardDraft, type CardTemplate, type GridPosition, type GridRect, type PersonalLayout, type SavedCard, type StationAppearance,
 } from '../app/api'
 import { useSessionRead } from '../app/session'
@@ -27,11 +27,14 @@ import StationHeader from '../station/StationHeader.vue'
 import StationView from '../station/StationView.vue'
 import PageHeading from '../workspace/PageHeading.vue'
 import AppearanceEditor from '../workspace/AppearanceEditor.vue'
-import { injectWorkspace } from '../workspace/context'
 
 const router = useRouter()
-// 发布权限回填给后台外壳，顶栏据此显示「查看访客页」。
-const { canPublish } = injectWorkspace()
+// 外壳按路由名重建页面。固定当前实例的接口，防止切换页面后把旧草稿提交给另一工作区。
+const { guest = false } = defineProps<{ guest?: boolean }>()
+const loadLayout = guest ? loadGuestLayout : loadPersonalLayout
+const saveLayout = guest ? publishGuestLayout : savePersonalLayout
+const pageTitle = guest ? '访客工作区' : '布局配置'
+const publishConfirm = ref(false)
 const base = shallowRef<PersonalLayout>()
 const draft = shallowRef<LayoutDraft>()
 const templates = shallowRef<CardTemplate[]>([])
@@ -126,7 +129,7 @@ const boardBackground = computed(() => {
 // 顶栏的网络状态复刻首页：读同一份用户偏好算出当前生效网络；editable 固定 false 走纯展示态（span 而非按钮）。
 const boardHeaderNetwork = computed<NetworkStatus | undefined>(() => {
   const viewer = base.value?.viewer
-  if (!viewer) return undefined
+  if (guest || !viewer) return undefined
   const choice = readNetworkPreference(viewer.username)
   return { choice, effective: effectiveNetwork(choice, window.location.hostname, base.value?.clientNetwork), editable: false }
 })
@@ -148,11 +151,12 @@ function clearPrivate() {
   busy.value = verifying.value = identityRetry.value = revisionConflict.value = false
   failure.value = formProblem.value = libraryQuery.value = ''
   confirming.value = undefined
+  publishConfirm.value = false
   libraryLimit.value = 16
 }
 
 const { value: loaded, pending, error, refresh, clear } = useSessionRead(async signal => {
-  const [snapshot, library] = await Promise.all([loadPersonalLayout(signal), loadCardTemplates(signal)])
+  const [snapshot, library] = await Promise.all([loadLayout(signal), loadCardTemplates(signal)])
   return { snapshot, library }
 }, { onInvalidate: clearPrivate, onForeground: () => { void verifyIdentity() } })
 
@@ -161,11 +165,9 @@ watch(loaded, value => {
   useCatalog(value.library)
   adopt(value.snapshot, draftFrom(value.snapshot))
 })
-// 快照清空（换号、退出）时一并撤下顶栏的「查看访客页」，不等新的快照到达。
-watch(() => base.value?.canPublish, (value) => { canPublish.value = value === true }, { immediate: true })
 watch(error, cause => { if (cause instanceof ApiError && cause.status === 401) expireSession() })
 watch(libraryQuery, () => { libraryLimit.value = 16 })
-watch([preview, () => base.value?.siteName], ([active, name]) => { document.title = `${active ? '首页草稿预览' : '布局配置'} · ${name ?? 'webStation'}` }, { immediate: true })
+watch([preview, () => base.value?.siteName], ([active, name]) => { document.title = `${active ? '首页草稿预览' : pageTitle} · ${name ?? 'webStation'}` }, { immediate: true })
 
 // 量取驱动缩放的两个宽度：窗口宽（钳到首页桌面档）与板面可用内容宽（画布内边距已归零，即滚动区内衬宽）。
 function measureBoard() {
@@ -205,7 +207,7 @@ async function verifyIdentity() {
   try {
     const viewer = await loadSession(controller.signal)
     if (controller.signal.aborted) return
-    if (viewer.username !== who) {
+    if (viewer.username !== who || (guest && !viewer.canManageSite)) {
       clearPrivate()
       void refresh()
     } else {
@@ -294,7 +296,7 @@ function openNew(template: CardTemplate, proposed?: GridRect) {
   if (draft.value.cards.length >= 1000) { notify('已达 1000 张卡片上限。'); return }
   const rect = slotFor(template, proposed)
   if (rect) {
-    // 新建一律私有：表单不提供公开选项。
+    // 两类工作区均先编辑本地草稿，不逐卡发布。
     formProblem.value = ''
     form.value = { definition: template, rect, initial: { title: '', style: template.defaultStyle, config: {} } }
   }
@@ -342,9 +344,9 @@ function removeFromLayout() {
   if (!current || !id || boardBlocked.value) return
   const persisted = base.value?.cards.some(card => card.id === id)
   draft.value = { items: current.items.filter(item => item.cardId !== id),
-    cards: persisted ? current.cards : current.cards.filter(card => card.id !== id) }
+    cards: persisted && !guest ? current.cards : current.cards.filter(card => card.id !== id) }
   selectedId.value = ''
-  notify(persisted ? '已从草稿移出，资料仍可重新放置。' : '已移除未保存的新卡片。')
+  notify(persisted ? (guest ? '已移出草稿，发布后将删除这张访客卡片。' : '已从草稿移出，资料仍可重新放置。') : '已移除未保存的新卡片。')
 }
 
 // 把手既可拖动也可点按：键盘回车或鼠标点一下都放到第一个空位；拖动落下后浏览器仍会补发 click，这时不再重复添加。
@@ -431,16 +433,17 @@ async function run(job: (signal: AbortSignal) => Promise<void>) {
 }
 
 function save() {
+  publishConfirm.value = false
   const before = base.value, current = draft.value
   if (!before || !current || !dirty.value || boardBlocked.value || revisionConflict.value) return
   drag.cancel()
   void run(async signal => {
-    const result = await savePersonalLayout(before.viewer.username, saveBody(before, current), signal)
+    const result = await saveLayout(before.viewer.username, saveBody(before, current), signal)
     if (signal.aborted) return
     if (Object.hasOwn(result.newCardIds, selectedId.value)) selectedId.value = result.newCardIds[selectedId.value]!
     const snapshot = savedSnapshot(before, current, result)
     adopt(snapshot, draftFrom(snapshot))
-    notify('布局已保存到个人首页。')
+    notify(guest ? '访客首页已发布。' : '布局已保存到个人首页。')
   })
 }
 
@@ -448,7 +451,7 @@ function checkLatest() {
   const before = base.value
   if (!before || boardBlocked.value) return
   void run(async signal => {
-    const version = await loadPersonalLayout(signal)
+    const version = await loadLayout(signal)
     if (signal.aborted) return
     if (version.viewer.username !== before.viewer.username) { clearPrivate(); void refresh(); return }
     latest.value = version
@@ -496,18 +499,18 @@ function closePreview() {
     <button class="button" type="button" @click="verifyIdentity">重新验证会话</button>
   </div>
   <div v-show="!verifying && !identityRetry" :aria-busy="pending || busy">
-    <p v-if="pending" class="page-state" role="status">正在加载个人布局…</p>
+    <p v-if="pending" class="page-state" role="status">正在加载{{ pageTitle }}…</p>
     <div v-else-if="error && !(error instanceof ApiError && error.status === 401)" class="page-state">
-      <p role="alert">暂时无法读取布局。</p>
+      <p role="alert">{{ guest && error instanceof ApiError && error.status === 403 ? '仅管理员可配置访客工作区。' : '暂时无法读取布局。' }}</p>
       <button class="button" type="button" @click="refresh">重试</button>
     </div>
     <template v-else-if="base && draft">
-      <PageHeading title="布局配置" lead="把要显示的卡片拖到画布，调整位置和大小，再保存到首页。">
+      <PageHeading :title="pageTitle" :lead="guest ? '所有管理员共同维护。发布后，未登录访客将看到画布中的全部卡片。' : '把要显示的卡片拖到画布，调整位置和大小，再保存到首页。'">
         <template #actions>
-          <span class="pill" :class="{ warn: dirty || pendingLocalInput }">{{ pendingLocalInput ? '表单待处理' : dirty ? '草稿未保存' : '已保存' }}</span>
+          <span class="pill" :class="{ warn: dirty || pendingLocalInput }">{{ pendingLocalInput ? '表单待处理' : dirty ? '草稿未保存' : guest ? '已发布' : '已保存' }}</span>
           <button ref="previewOpen" class="button" type="button" :disabled="boardBlocked" @click="openPreview">预览首页</button>
           <button class="button subtle" type="button" :disabled="locked || !(dirty || pendingLocalInput)" @click="confirming = 'reset'">还原草稿</button>
-          <button class="button primary" type="button" :disabled="!dirty || boardBlocked || revisionConflict" @click="save">保存到首页</button>
+          <button class="button primary" type="button" :disabled="!dirty || boardBlocked || revisionConflict" @click="guest ? publishConfirm = true : save()">{{ guest ? '发布访客首页' : '保存到首页' }}</button>
         </template>
       </PageHeading>
       <p v-if="failure" class="form-error page-error" role="alert">{{ failure }}</p>
@@ -536,7 +539,7 @@ function closePreview() {
         <div class="side-col">
           <button class="site-config-entry" type="button" :aria-expanded="siteConfigOpen" @click="siteConfigOpen ? closeSiteConfig() : openSiteConfig()">
             <StationIcon name="sliders" />
-            <span>站点配置<small>站名、Logo、备案与背景</small></span>
+            <span>站点配置<small>{{ guest ? '全站默认外观，单独保存' : '站名、Logo、备案与背景' }}</small></span>
           </button>
           <section class="panel library" aria-labelledby="library-title">
           <div class="panel-head">
@@ -556,6 +559,7 @@ function closePreview() {
                 @click="openNew(template)"><StationIcon name="add" /></button>
             </div>
             <p v-if="!templates.length" class="small-note">暂无可添加的组件。</p>
+            <template v-if="!guest">
             <p class="lib-heading">我的未放置卡片</p>
             <label class="search">
               <StationIcon name="search" />
@@ -573,8 +577,9 @@ function closePreview() {
             </div>
             <p v-if="!available.length" class="small-note">{{ libraryQuery ? '没有符合条件的卡片。' : '没有未放置的卡片。' }}</p>
             <button v-if="available.length > libraryLimit" class="text-button" type="button" @click="libraryLimit += 16">显示更多</button>
+            </template>
           </div>
-          <div class="panel-tail">
+          <div v-if="!guest" class="panel-tail">
             <RouterLink :to="{ name: 'cards' }">管理我的卡片 <StationIcon name="arrow" /></RouterLink>
           </div>
           </section>
@@ -594,7 +599,7 @@ function closePreview() {
                     <div class="board-content">
                       <div class="board-header-replica" inert aria-hidden="true">
                         <StationHeader :name="base?.appearance?.name ?? base?.siteName ?? ''" :logo-url="base?.appearance?.logoUrl ?? null"
-                          :visibility="base?.appearance?.visibility" :viewer="base?.viewer" :network="boardHeaderNetwork"
+                          :visibility="base?.appearance?.visibility" :viewer="guest ? undefined : base?.viewer" :network="boardHeaderNetwork"
                           :latency="boardHeaderLatency" :can-publish="base?.canPublish" :pending="false" />
                       </div>
                       <div class="board-area">
@@ -633,7 +638,7 @@ function closePreview() {
             <button class="inspector-close" type="button" aria-label="关闭卡片属性" @click="selectedId = ''">×</button>
           </div>
           <!-- 同类型卡片也要重建组件，避免沿用上一张卡未提交的表单。 -->
-          <CardInspector v-if="selected && selectedPosition" :key="selected.id" :card="selected"
+          <CardInspector v-if="selected && selectedPosition" :key="selected.id" :card="selected" :guest="guest"
             :template="definition(selected.type)" :editor="cardEditor(selected.type)" :preview="cardView(selected.type)"
             :disabled="locked || !!form" @details="applyCardDetails" @remove="removeFromLayout" />
         </section>
@@ -659,11 +664,11 @@ function closePreview() {
   <Teleport to="body">
     <div v-if="preview && base && draft && !verifying && !identityRetry" class="preview-shell" @keydown.esc.stop="closePreview">
       <div class="preview-frame" :data-width="previewWidth">
-        <StationView :site-name="base.siteName" :viewer="base.viewer" :appearance="base.appearance" :pending="false" :layout="currentGrid"
+        <StationView :site-name="base.siteName" :viewer="guest ? undefined : base.viewer" :appearance="base.appearance" :pending="false" :layout="currentGrid"
           :cards="draft.cards" :client-network="base.clientNetwork" :can-publish="base.canPublish" />
       </div>
       <nav class="panel preview-tools" aria-label="首页草稿预览控制">
-        <strong>个人草稿预览</strong>
+        <strong>{{ guest ? '访客草稿预览' : '个人草稿预览' }}</strong>
         <label class="field" for="preview-width">预览宽度
           <select id="preview-width" v-model="previewWidth">
             <option value="current">当前窗口</option><option value="tablet">平板</option><option value="phone">手机</option>
@@ -675,15 +680,19 @@ function closePreview() {
   </Teleport>
 
   <AppDialog v-if="form && editor" :title="`新建${form.definition.name}卡`"
-    description="资料和位置一起保存，卡片以私有创建。现在只将改动应用到草稿。" :locked="locked" @close="form = undefined">
+    :description="guest ? (form.definition.type === 'search' ? '搜索框将先加入访客草稿。' : '发布后访客可见卡片内容。请勿填写私人地址或密钥。') : '资料和位置一起保存，卡片以私有创建。现在只将改动应用到草稿。'" :locked="locked" @close="form = undefined">
     <component :is="editor" :definition="form.definition" :initial="form.initial" :preview="cardView(form.definition.type)"
-      form-id="layout-card-form" :disabled="locked" :stale="false" @save="applyDetails" />
+      form-id="layout-card-form" :guest="guest" :disabled="locked" :stale="false" @save="applyDetails" />
     <p v-if="formProblem" class="form-error" role="alert">{{ formProblem }}</p>
     <template #actions>
       <button class="button" type="button" :disabled="locked" @click="form = undefined">取消</button>
       <button class="button primary" type="submit" form="layout-card-form" :disabled="locked">应用到草稿</button>
     </template>
   </AppDialog>
+
+  <ConfirmDialog v-if="publishConfirm && draft" title="发布访客首页？"
+    :message="draft.items.length ? `将向所有访客展示画布中的 ${draft.items.length} 张卡片，并删除已移出的访客卡片。个人首页不受影响。` : '将清空访客首页并删除全部访客卡片。个人首页不受影响。'"
+    confirm-label="确认发布" :danger="!draft.items.length" :busy="busy" @confirm="save" @cancel="publishConfirm = false" />
 
   <ConfirmDialog v-if="confirming" :title="confirming === 'reset' ? '还原布局草稿？' : '丢弃当前草稿？'"
     :message="confirming === 'reset' ? '丢弃未保存的布局调整。已保存的首页和卡片资料不会变化。' : '丢弃当前草稿里的修改，改为载入最新保存的布局。'"

@@ -39,6 +39,7 @@ const accessDenied = computed(() => error.value instanceof ApiError && error.val
 const readUnauthorized = computed(() => error.value instanceof ApiError && error.value.status === 401)
 // LAN_ORIGINS_UPDATE 对应的功能已移除，标签保留给历史审计记录。
 const auditActions: Record<string, string> = {
+  GUEST_LAYOUT_PUBLISH: '发布访客首页',
   REGISTRATION_UPDATE: '更新开放注册', LAN_ORIGINS_UPDATE: '更新内网入口',
   ACCOUNT_STATUS_UPDATE: '修改账号状态', SESSIONS_REVOKE: '撤销会话',
   PLUGIN_DEFAULTS_UPDATE: '修改组件默认值', PLUGIN_DELIST: '下架组件', PLUGIN_RELIST: '重新上架组件',

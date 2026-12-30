@@ -38,12 +38,9 @@ public class FirstAdminInitializer {
 
         String userId = UUID.randomUUID().toString();
         String workspaceId = UUID.randomUUID().toString();
-        // 账号、工作区和展示来源必须同时落库；任一步失败都回滚。
+        // 只创建管理员自己的工作区。站点访客工作区由迁移独立初始化。
         users.insert(UserRow.firstAdministrator(userId, username.display(), username.key(), passwordHash));
         workspaces.insert(new WorkspaceRow(workspaceId, userId));
-        if (site.assignPublishingWorkspace(workspaceId) != 1) {
-            throw new InitializationRejected("站点展示工作区已经指定，未修改数据。");
-        }
     }
 
     public static class InitializationRejected extends RuntimeException {

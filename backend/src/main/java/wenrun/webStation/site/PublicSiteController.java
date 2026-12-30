@@ -23,22 +23,20 @@ class PublicSiteController {
     private final PublicSiteService site;
     private final LayoutService layouts;
     private final PublicNavigationService publicNavigation;
-    private final PublicationAccess publication;
     private final AppearanceService appearance;
     private final ClientNetwork clientNetwork;
 
     /** 绑定相互隔离的本人布局和访客投影服务；访客路径不会使用当前会话工作区。 */
     PublicSiteController(PublicSiteService site, LayoutService layouts, PublicNavigationService publicNavigation,
-                         PublicationAccess publication, AppearanceService appearance, ClientNetwork clientNetwork) {
+                         AppearanceService appearance, ClientNetwork clientNetwork) {
         this.site = site;
         this.layouts = layouts;
         this.publicNavigation = publicNavigation;
-        this.publication = publication;
         this.appearance = appearance;
         this.clientNetwork = clientNetwork;
     }
 
-    /** 本人返回有效外观及已保存布局；匿名或 ?view=public 不读取私有覆盖，只返回默认外观和公开投影，也不带访客网络判断。 */
+    /** 本人返回有效外观及已保存布局；匿名或 ?view=public 不读取私有覆盖，只返回默认外观和独立访客工作区已发布内容，也不带访客网络判断。 */
     @GetMapping("/api/home")
     HomeView home(@RequestParam MultiValueMap<String, String> query, @AuthenticationPrincipal SessionIdentity identity,
                   HttpServletRequest request) {
@@ -51,7 +49,7 @@ class PublicSiteController {
         }
         var personal = layouts.readNavigation(identity);
         return new PersonalHome("personal", appearance.effective(identity), new PersonalNetwork("auto", clientNetwork.resolve(request)),
-                personal.layout(), personal.cards(), identity.viewer(), publication.canPublish(identity));
+                personal.layout(), personal.cards(), identity.viewer(), "ADMIN".equals(identity.role()));
     }
 
     /** 为登录、注册和公共说明页读取默认标识及注册可用状态，不返回个人覆盖。 */

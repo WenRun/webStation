@@ -116,7 +116,7 @@ function listing(entry: PluginCatalogEntry, listedNow: boolean) {
 </script>
 
 <template>
-  <PageHeading title="组件库" lead="仅管理随应用发布的组件。默认值只用于新建，下架不会改变已有卡片或撤销公开。" />
+  <PageHeading title="组件库" lead="仅管理随应用发布的组件。默认值只用于新建，下架不影响已有卡片和已发布的访客首页。" />
   <p v-if="pending" class="page-state" role="status">正在载入组件目录…</p>
   <p v-else-if="error instanceof ApiError && error.status === 403" class="page-state" role="alert">仅站点管理员可维护组件库。</p>
   <template v-else-if="state">

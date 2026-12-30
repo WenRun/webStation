@@ -5,7 +5,7 @@ import { DEFAULT_CITY_IDS, WORLD_CITIES } from './clockTime'
 import { CARD_TITLE_LIMIT } from './linkDraft'
 import { buildClockDraft, MAX_CLOCK_CITIES } from './clockDraft'
 
-const props = defineProps<{ definition: CardTemplate; initial: CardDraft; preview?: Component; disabled: boolean; stale: boolean; formId: string }>()
+const props = defineProps<{ guest?: boolean; definition: CardTemplate; initial: CardDraft; preview?: Component; disabled: boolean; stale: boolean; formId: string }>()
 const emit = defineEmits<{ save: [draft: CardDraft] }>()
 
 const text = (value: unknown) => typeof value === 'string' ? value : ''

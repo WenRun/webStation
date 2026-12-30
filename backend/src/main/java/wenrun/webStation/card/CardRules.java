@@ -35,26 +35,36 @@ public class CardRules {
         return row(workspaceId, card);
     }
 
+    /** 旧客户端即使以管理员身份提交公开许可，也不能把个人资料挂到访客页。 */
+    public void rejectPublication(CardService.Edit input) {
+        if (input.isPublic() != null) {
+            throw new RequestFailure(HttpStatus.FORBIDDEN, "PUBLISHING_FORBIDDEN", "请在访客工作区单独配置访客首页。");
+        }
+    }
+
     public CardRow prepareEdit(CardRow existing, CardService.Edit input) {
         CardService.Card before = existing.toCard();
-        // 即使插件类型或旧配置已经不可编辑，也要能单独撤回授权，不重新解释私人资料。
-        if (Boolean.FALSE.equals(input.isPublic()) && input.title() == null && input.style() == null
-                && input.config() == null && input.appearance() == null) {
-            return before.isPublic() ? new CardRow(existing.getWorkspaceId(), privateVersion(before), existing.getDataBytes()) : existing;
-        }
+        rejectPublication(input);
         CardPlugin plugin = plugins.require(before.type());
         CardDefinition definition = plugin.definition();
         if (before.configVersion() != definition.configVersion()) {
             throw new RequestFailure(HttpStatus.CONFLICT, "UNSUPPORTED_CARD_CONFIG_VERSION", "当前版本不能编辑这张卡片。");
         }
-        // 配置与外观都是整体替换，省略键即可清除；类型和归属不随资料编辑变化，未提交公开许可则保持原值。
+        // 配置与外观都是整体替换，省略键即可清除；类型和归属不随资料编辑变化。
         var card = new CardService.Card(before.id(), before.type(), before.configVersion(),
                 input.title() == null ? before.title() : title(input.title()),
                 input.style() == null ? before.style() : style(definition, input.style()),
-                input.isPublic() == null ? before.isPublic() : input.isPublic(),
+                false,
                 input.config() == null ? before.config() : plugin.normalize(input.config()),
                 input.appearance() == null ? before.appearance() : CardAppearance.normalize(input.appearance()));
         return card.equals(before) ? existing : row(existing.getWorkspaceId(), card);
+    }
+
+    public void checkGuestCard(CardRow card) {
+        plugins.require(card.getType()).validateGuest(card.getConfig());
+        if (card.getAppearance() != null) {
+            throw new RequestFailure(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "访客工作区不使用个人卡片外观。");
+        }
     }
 
     public void checkQuota(long count, long dataBytes) {
@@ -67,13 +77,7 @@ public class CardRules {
     }
 
     private CardRow row(String workspaceId, CardService.Card card) {
-        // 按紧凑 UTF-8 JSON 计量，预留较长的 false；切换公开状态不会占用更多配额或阻止撤回。
-        return new CardRow(workspaceId, card, json.writeValueAsBytes(card.isPublic() ? privateVersion(card) : card).length);
-    }
-
-    private static CardService.Card privateVersion(CardService.Card card) {
-        return new CardService.Card(card.id(), card.type(), card.configVersion(), card.title(), card.style(), false, card.config(),
-                card.appearance());
+        return new CardRow(workspaceId, card, json.writeValueAsBytes(card).length);
     }
 
     private static String title(String value) {

@@ -6,6 +6,7 @@ import java.io.Console;
 import java.nio.CharBuffer;
 import java.util.Arrays;
 import javax.sql.DataSource;
+import org.flywaydb.core.api.exception.FlywayValidateException;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -24,6 +25,11 @@ public final class BootstrapCommands {
                 var result = DatabaseMigration.migrate(context.getBean(DataSource.class));
                 System.out.printf("Flyway 初始化/迁移完成，本次执行 %d 项。%n", result.migrationsExecuted);
                 return 0;
+            } catch (FlywayValidateException e) {
+                // 校验失败与连接失败分开提示，避免把潜在的版本冲突误诊为授权问题。不要打印连接信息或 SQL 原文。
+                System.err.println("Flyway 迁移历史校验失败（FlywayValidateException）。请核对当前分支、构建产物和 "
+                        + "flyway_schema_history 的版本、脚本名及校验和。详见 docs/flyway.md。");
+                return 1;
             } catch (RuntimeException e) {
                 System.err.printf("Flyway 执行失败（%s）。请检查 MySQL 连接、权限和现有 schema。%n", e.getClass().getSimpleName());
                 return 1;

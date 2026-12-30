@@ -9,18 +9,20 @@
             <arg column="style" javaType="string" />
             <arg column="config_version" javaType="_int" />
             <arg column="config" javaType="tools.jackson.databind.JsonNode" typeHandler="wenrun.webStation.card.CardConfigTypeHandler" />
+            <arg column="x" javaType="_int" />
+            <arg column="y" javaType="_int" />
             <arg column="w" javaType="_int" />
             <arg column="h" javaType="_int" />
         </constructor>
     </resultMap>
-    <!-- 单条查询读取当前已提交状态；只用原坐标排序，不读取其他卡片或把原坐标传给投影。 -->
+    <!-- 只读无个人归属的站点工作区，保留管理员排版。错误指向个人工作区时返回空页。 -->
     <select id="findPublishedCards" resultMap="candidate">
-        SELECT c.id, c.type, c.title, c.style, c.config_version, c.config, p.w, p.h
+        SELECT c.id, c.type, c.title, c.style, c.config_version, c.config, p.x, p.y, p.w, p.h
         FROM site_settings s
         JOIN workspaces w ON w.id = s.publishing_workspace_id
-        JOIN users u ON u.id = w.owner_user_id AND u.role = 'ADMIN' AND u.status = 'ACTIVE'
+            AND w.owner_user_id IS NULL
         JOIN layout_items p ON p.workspace_id = w.id
-        JOIN card_instances c ON c.id = p.card_id AND c.workspace_id = w.id AND c.is_public = TRUE
+        JOIN card_instances c ON c.id = p.card_id AND c.workspace_id = w.id
         WHERE s.id = 1
         ORDER BY p.y, p.x, p.card_id
         LIMIT 1000

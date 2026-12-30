@@ -39,6 +39,13 @@ final class LinkCardPlugin implements CardPlugin {
     }
 
     @Override
+    public void validateGuest(JsonNode config) {
+        if (config.has("lanUrl") || !config.has("wanUrl")) {
+            throw new RequestFailure(HttpStatus.BAD_REQUEST, "INVALID_CARD_URL", "访客链接只允许填写外网地址。");
+        }
+    }
+
+    @Override
     public JsonNode publicFields(JsonNode config) {
         var safe = JsonNodeFactory.instance.objectNode();
         if (config != null && config.isObject()) {

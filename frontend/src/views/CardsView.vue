@@ -11,19 +11,15 @@ import ConfirmDialog from '../app/dialog/ConfirmDialog.vue'
 import StationIcon from '../app/StationIcon.vue'
 import { typeIcon } from '../app/icons'
 import { notify } from '../app/toast'
-import { publicationLabel } from '../cards/publication'
 import { CARD_TITLE_LIMIT, codePointLength } from '../cards/linkDraft'
 import { cardEditor, cardView } from '../cards/registry'
 import { knownTemplates } from '../cards/catalog'
 import PageHeading from '../workspace/PageHeading.vue'
-import { injectWorkspace } from '../workspace/context'
 
 // 输入停顿后再发起搜索，避免每个字符都请求一次列表。
 const SEARCH_DELAY = 250
 type Loaded = { list: CardPage; templates: CardTemplate[] }
 const router = useRouter()
-// 发布权限回填给后台外壳，顶栏据此显示「查看访客页」。
-const { canPublish } = injectWorkspace()
 const nameInput = ref('')
 const typeInput = ref('')
 let criteria = { query: '', type: '', page: 1 }
@@ -132,8 +128,6 @@ const counts = computed(() => {
   const loaded = shown.value?.list.counts
   return { total: loaded?.total ?? 0, placed: loaded?.placed ?? 0 }
 })
-// 快照清空（换号、退出）时一并撤下顶栏的「查看访客页」，不等新的快照到达。
-watch(() => state.value?.list.canPublish, (value) => { canPublish.value = value === true }, { immediate: true })
 
 function templateFor(type: string) {
   return definitions.value.find(template => template.type === type)
@@ -214,7 +208,6 @@ async function perform(run: (signal: AbortSignal) => Promise<void>) {
       INVALID_CARD_URL: '请检查内外网地址，至少填写一个有效的 HTTP(S) 地址且不含用户名或密码。',
       INVALID_CARD_STYLE: '组件样式已变更，请刷新后重试。',
       UNSUPPORTED_CARD_CONFIG_VERSION: '当前版本不能编辑这张卡片。',
-      PUBLISHING_FORBIDDEN: '此工作区的发布权限已变更，请刷新列表。',
     }
     if (detail?.status === 403 && detail.code !== 'PUBLISHING_FORBIDDEN') {
       // 令牌和会话不匹配时禁用旧表单，重新读取当前账号，而不是自动重发私有输入。
@@ -252,7 +245,6 @@ function submitCard(draft: CardDraft) {
   const active = editor.value
   const list = shown.value?.list
   if (!active || !list) return
-  // 数据管理页不提供公开开关：卡片以私有创建，列表保留撤回入口。
   void perform(async (signal) => {
     if (active.id) await saveCard(list.viewer.username, active.id, active.revision, draft, signal)
     else await createCard(list.viewer.username, active.definition.type, active.revision, draft, signal)
@@ -260,17 +252,6 @@ function submitCard(draft: CardDraft) {
     notify(active.id ? '卡片已保存。' : '卡片已新建，尚未放置。')
     // 清除筛选，让新建卡片出现在列表第一页。
     if (!active.id) resetFilters()
-    void reload()
-  })
-}
-
-function withdraw(card: CardSummary) {
-  const list = shown.value?.list
-  if (listBlocked.value || !list?.canPublish || !card.isPublic) return
-  void perform(async signal => {
-    await saveCard(list.viewer.username, card.id, list.revision, { isPublic: false }, signal)
-    if (signal.aborted) return
-    notify('已撤回公开，卡片仍保留在个人工作区。')
     void reload()
   })
 }
@@ -357,15 +338,12 @@ function confirmDelete() {
               <td>
                 <div class="card-status">
                   <span class="pill" :class="{ neutral: !card.placed }">{{ card.placed ? '已放置' : '未放置' }}</span>
-                  <small v-if="shown.list.canPublish">{{ publicationLabel(card.isPublic, card.placed) }}</small>
                 </div>
               </td>
               <td>
                 <div class="cell-actions">
                   <button v-if="cardEditor(card.type) && templateFor(card.type)" class="button" type="button" :disabled="listBlocked"
                     :aria-label="`编辑 ${card.title}`" @click="openEdit(card)">编辑</button>
-                  <button v-if="shown.list.canPublish && card.isPublic" class="button" type="button" :disabled="listBlocked"
-                    :aria-label="`撤回公开 ${card.title}`" @click="withdraw(card)">撤回公开</button>
                   <button class="button danger" type="button" :disabled="listBlocked"
                     :aria-label="`删除 ${card.title}`" @click="askDelete(card)">删除</button>
                 </div>

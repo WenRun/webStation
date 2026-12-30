@@ -17,7 +17,6 @@ public class PublicNavigationService {
     }
 
     public Projection read() {
-        var grid = new PublicGrid();
         var items = new ArrayList<GridPosition>();
         var cards = new ArrayList<PublicCard>();
         for (var row : navigation.findPublishedCards()) {
@@ -30,7 +29,7 @@ public class PublicNavigationService {
             String style = definition.styles().stream().anyMatch(value -> value.id().equals(row.style()))
                     ? row.style() : definition.defaultStyle();
             var published = new PublicCard(row.id(), definition.type(), row.title(), style, plugin.publicFields(row.config()));
-            items.add(grid.add(published.id(), row.w(), row.h()));
+            items.add(new GridPosition(published.id(), row.x(), row.y(), row.w(), row.h()));
             cards.add(published);
         }
         return new Projection(new LayoutService.Grid(GridRules.COLUMNS, List.copyOf(items)), List.copyOf(cards));

@@ -56,30 +56,17 @@ describe('personal layout draft', () => {
     expect(saved.revision).toBe(4)
   })
 
-  it('sends a changed publication flag without resending private content', () => {
-    const publish = { ...base, canPublish: true }
-    const draft = { ...draftFrom(publish), cards: [{ ...a, isPublic: true }, b] }
-    expect(changed(publish, draft)).toBe(true)
-    expect(saveBody(publish, draft).cardUpdates).toEqual([{ cardId: 'a', isPublic: true }])
-    expect(saveBody(publish, draftFrom(publish)).cardUpdates).toEqual([])
-    // 新建一律私有：即使草稿里的新卡带着旧公开标记，newCards 也不携带 isPublic。
-    const created = { ...card('tmp-1'), isPublic: true }
-    expect(saveBody(publish, { items: [...draft.items, pos('tmp-1', 18)], cards: [...draft.cards, created] }).newCards[0])
-      .toEqual({ clientId: 'tmp-1', type: 'link', title: 'tmp-1', style: 'light', config: { wanUrl: 'https://example.test/' } })
+  it('never sends a legacy public flag even when editing an existing card', () => {
+    const draft = { ...draftFrom(base), cards: [{ ...a, isPublic: true, title: 'changed' }, b] }
+    expect(saveBody(base, draft).cardUpdates[0]).not.toHaveProperty('isPublic')
   })
 
-  it('does not reapply publication after permissions change or overwrite a remote withdrawal', () => {
-    const publish = { ...base, canPublish: true, cards: [{ ...a, isPublic: true }, b] }
-    const mine = { ...draftFrom(publish), cards: [{ ...a, isPublic: true, title: 'new title' }, b] }
-    const theirWithdrawal = { ...publish, cards: [a, b], revision: 4 }
-    expect(compareDraft(publish, mine, theirWithdrawal, [template]).merged).toBeUndefined()
-    const movingOnly = { cards: publish.cards, items: [pos('a', 1), pos('b', 12)] }
-    const merged = compareDraft(publish, movingOnly, theirWithdrawal, [template]).merged!
-    expect(merged.cards[0]!.isPublic).toBe(false)
-    expect(saveBody(theirWithdrawal, merged).cardUpdates).toEqual([])
-    const draftFlag = { ...draftFrom(base), cards: [{ ...a, isPublic: true }, b] }
-    expect(compareDraft({ ...base, canPublish: true }, draftFlag, remote(base.layout.items), [template]).conflicts[0])
-      .toContain('发布权限已变更')
+  it('removes guest instances on merge but never silently discards a concurrent edit', () => {
+    const mine = { items: [pos('b', 12)], cards: [b] }
+    const merged = compareDraft(base, mine, remote([pos('a', 0), pos('b', 13)]), [template]).merged!
+    expect(merged.cards).toEqual([b])
+    expect(merged.items).toEqual([pos('b', 13)])
+    expect(compareDraft(base, mine, remote(base.layout.items, [card('a', 'edit'), b]), [template]).merged).toBeUndefined()
   })
 
   it('rebases a local move without overwriting another device’s edits or its new cards', () => {
