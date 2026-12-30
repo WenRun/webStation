@@ -3,9 +3,9 @@ import { computed, onUnmounted, ref, watch, watchEffect } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   ApiError, changeManagedAccountStatus, loadAdminAudit, loadAdminSite, loadManagedAccounts,
-  revokeManagedAccountSessions, saveAdminSite,
+  revokeManagedAccountSessions, saveAdminSite, testMediaStorage,
 } from '../app/api'
-import type { ManagedAccount } from '../app/api'
+import type { ManagedAccount, MediaStorageDraft, MediaStorageView } from '../app/api'
 import { announceSessionChange } from '../app/session'
 import ConfirmDialog from '../app/dialog/ConfirmDialog.vue'
 import StationIcon from '../app/StationIcon.vue'
@@ -20,6 +20,7 @@ const query = ref('')
 const userPage = ref(1)
 const auditPage = ref(1)
 const registrationOpen = ref(false)
+const storage = ref<MediaStorageDraft>({ backend: 'none' })
 const busy = ref(false)
 const formError = ref('')
 const confirmation = ref<{ user: ManagedAccount; kind: 'status' | 'revoke' }>()
@@ -43,6 +44,17 @@ const auditActions: Record<string, string> = {
   REGISTRATION_UPDATE: '更新开放注册', LAN_ORIGINS_UPDATE: '更新内网入口',
   ACCOUNT_STATUS_UPDATE: '修改账号状态', SESSIONS_REVOKE: '撤销会话',
   PLUGIN_DEFAULTS_UPDATE: '修改组件默认值', PLUGIN_DELIST: '下架组件', PLUGIN_RELIST: '重新上架组件',
+  MEDIA_STORAGE_UPDATE: '更新图床配置',
+}
+const backends: { value: MediaStorageDraft['backend']; label: string }[] = [
+  { value: 'none', label: '本地磁盘（默认）' },
+  { value: 's3', label: 'S3 兼容对象存储' },
+  { value: 'webdav', label: 'WebDAV' },
+  { value: 'imagehost', label: '自建图床 API' },
+]
+const stored = computed(() => state.value?.site.mediaStorage)
+const probeStages: Record<string, string> = {
+  backend: '存储类型缺少配置', put: '写入', get: '读回', delete: '删除',
 }
 const formatDate = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' })
 const formatMoment = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
@@ -62,6 +74,7 @@ watch(state, (snapshot) => {
   mutation = undefined
   busy.value = false
   registrationOpen.value = snapshot?.site.registrationOpen ?? false
+  storage.value = toDraft(snapshot?.site.mediaStorage)
   confirmation.value = undefined
   formError.value = ''
 }, { flush: 'sync' })
@@ -93,19 +106,81 @@ async function act(message: string, work: (username: string, signal: AbortSignal
     }
     formError.value = error?.code === 'LAST_ACTIVE_ADMIN' ? '不能停用最后一个有效管理员。'
       : error?.code === 'ACCOUNT_NOT_FOUND' ? '账号已不可用，请刷新列表。'
+      : error?.code === 'MEDIA_STORAGE_INVALID' ? '图床配置不完整或格式不正确。'
       : '本次操作未完成，请稍后重试。'
   } finally {
     if (mutation === request) { mutation = undefined; busy.value = false }
   }
 }
 
-// 注册开关即时保存；站点配置只有这一项。
+// 注册开关即时保存；站点配置只有注册开关与图床两项。
 function toggleRegistration() {
   const site = state.value?.site
   if (!site) return
   const next = !site.registrationOpen
   void act(next ? '已开放自助注册。' : '已暂停自助注册。', (username, signal) =>
     saveAdminSite(username, { registrationOpen: next }, signal))
+}
+
+/** 服务端视图转可写草稿：剥掉 xxxSet 标记，密钥留空表示沿用已存值。 */
+function toDraft(view?: MediaStorageView): MediaStorageDraft {
+  if (!view) return { backend: 'none' }
+  const draft: MediaStorageDraft = { backend: view.backend }
+  // 视图带 xxxSet 脱敏标记，必须逐字段转成可写草稿；整对象展开会把标记混进提交被白名单拒绝。
+  if (view.s3) {
+    draft.s3 = { endpoint: view.s3.endpoint, region: view.s3.region, bucket: view.s3.bucket,
+      accessKey: view.s3.accessKey, secretKey: '', pathStyle: view.s3.pathStyle }
+  }
+  if (view.webdav) {
+    draft.webdav = { baseUrl: view.webdav.baseUrl, username: view.webdav.username, password: '' }
+  }
+  if (view.imagehost) {
+    draft.imagehost = { uploadUrl: view.imagehost.uploadUrl, fileField: view.imagehost.fileField,
+      tokenHeader: view.imagehost.tokenHeader, token: '', urlField: view.imagehost.urlField }
+  }
+  return draft
+}
+
+// 切换后端类型时补齐对应分节的默认值，模板即可直接双向绑定。
+watch(() => storage.value.backend, (backend) => {
+  if (backend === 's3' && !storage.value.s3) {
+    storage.value.s3 = { endpoint: '', region: '', bucket: '', accessKey: '', secretKey: '', pathStyle: true }
+  }
+  if (backend === 'webdav' && !storage.value.webdav) {
+    storage.value.webdav = { baseUrl: '', username: '', password: '' }
+  }
+  if (backend === 'imagehost' && !storage.value.imagehost) {
+    storage.value.imagehost = { uploadUrl: '', fileField: '', tokenHeader: '', token: '', urlField: '' }
+  }
+})
+
+function saveStorage() {
+  void act('图床设置已保存。', (username, signal) => saveAdminSite(username, { mediaStorage: storage.value }, signal))
+}
+
+/** 连通性探测只验证连接，不落库，也不触发列表刷新。 */
+async function probeStorage() {
+  const username = state.value?.viewer.username
+  if (!username || busy.value) return
+  const request = new AbortController()
+  mutation = request
+  busy.value = true
+  formError.value = ''
+  try {
+    const result = await testMediaStorage(username, storage.value, request.signal)
+    if (request.signal.aborted) return
+    if (result.ok) notify('连通性检查通过，图床可正常读写。')
+    else {
+      formError.value = `连通性检查未通过${result.failedStage ? `（${probeStages[result.failedStage] ?? result.failedStage}环节失败）` : ''}，请检查地址、密钥或网络后重试。`
+    }
+  } catch (failure) {
+    if (request.signal.aborted) return
+    const error = failure instanceof ApiError ? failure : undefined
+    if (error?.status === 401) { announceSessionChange(); return }
+    formError.value = error?.code === 'MEDIA_STORAGE_INVALID' ? '图床配置不完整或格式不正确。' : '本次检查未完成，请稍后重试。'
+  } finally {
+    if (mutation === request) { mutation = undefined; busy.value = false }
+  }
 }
 
 function submitConfirmation() {
@@ -139,7 +214,7 @@ function changePage(kind: 'users' | 'audit', direction: number) {
 </script>
 
 <template>
-  <PageHeading title="站点管理" lead="管理注册、账号状态与近期操作。" />
+  <PageHeading title="站点管理" lead="管理注册、图床、账号状态与近期操作。" />
   <p v-if="pending" class="page-state" role="status">正在加载管理信息…</p>
   <p v-else-if="accessDenied" class="page-state" role="alert">仅站点管理员可访问此页面。</p>
   <div v-else-if="error && !readUnauthorized" class="page-state">
@@ -153,6 +228,85 @@ function changePage(kind: 'users' | 'audit', direction: number) {
       <p>暂停注册不影响已有账号登录。切换后立即保存。</p>
       <button class="button switch" type="button" role="switch" aria-label="开放注册" :aria-checked="registrationOpen" :disabled="busy"
         @click="toggleRegistration">{{ registrationOpen ? '已开放 · 暂停注册' : '已暂停 · 开放注册' }}</button>
+    </section>
+
+    <section class="panel setting-card media-storage" aria-labelledby="storage-title">
+      <h2 id="storage-title">图床存储</h2>
+      <p>配置后新上传的图片存入外部图床，仍经本站代理展示，不向访客暴露图床地址；未配置时使用服务器本地磁盘。已有图片按各自存入时的位置继续读取，不自动迁移。</p>
+      <div class="field storage-backend">
+        <label for="storage-backend">存储后端</label>
+        <select id="storage-backend" v-model="storage.backend" :disabled="busy">
+          <option v-for="item in backends" :key="item.value" :value="item.value">{{ item.label }}</option>
+        </select>
+      </div>
+      <div v-if="storage.s3" class="storage-fields">
+        <div class="field">
+          <label for="s3-endpoint">服务地址</label>
+          <input id="s3-endpoint" v-model="storage.s3.endpoint" type="url" maxlength="512" placeholder="https://s3.example.com" autocomplete="off" :disabled="busy" />
+        </div>
+        <div class="field">
+          <label for="s3-region">区域</label>
+          <input id="s3-region" v-model="storage.s3.region" type="text" maxlength="64" placeholder="us-east-1" autocomplete="off" :disabled="busy" />
+        </div>
+        <div class="field">
+          <label for="s3-bucket">存储桶</label>
+          <input id="s3-bucket" v-model="storage.s3.bucket" type="text" maxlength="63" placeholder="webstation-media" autocomplete="off" :disabled="busy" />
+        </div>
+        <div class="field">
+          <label for="s3-access">Access Key</label>
+          <input id="s3-access" v-model="storage.s3.accessKey" type="text" maxlength="128" autocomplete="off" :disabled="busy" />
+        </div>
+        <div class="field">
+          <label for="s3-secret">Secret Key</label>
+          <input id="s3-secret" v-model="storage.s3.secretKey" type="password" maxlength="256" :placeholder="stored?.s3?.secretKeySet ? '已配置 · 留空保持不变' : ''" autocomplete="new-password" :disabled="busy" />
+        </div>
+        <label class="inline storage-check">
+          <input v-model="storage.s3.pathStyle" type="checkbox" :disabled="busy" />
+          <span>path-style 寻址（自建 MinIO 或网关常需要）</span>
+        </label>
+      </div>
+      <div v-if="storage.webdav" class="storage-fields">
+        <div class="field">
+          <label for="dav-base">基础地址</label>
+          <input id="dav-base" v-model="storage.webdav.baseUrl" type="url" maxlength="512" placeholder="https://dav.example.com/media/" autocomplete="off" :disabled="busy" />
+        </div>
+        <div class="field">
+          <label for="dav-user">用户名</label>
+          <input id="dav-user" v-model="storage.webdav.username" type="text" maxlength="128" autocomplete="off" :disabled="busy" />
+        </div>
+        <div class="field">
+          <label for="dav-pass">密码</label>
+          <input id="dav-pass" v-model="storage.webdav.password" type="password" maxlength="256" :placeholder="stored?.webdav?.passwordSet ? '已配置 · 留空保持不变' : ''" autocomplete="new-password" :disabled="busy" />
+        </div>
+      </div>
+      <div v-if="storage.imagehost" class="storage-fields">
+        <div class="field">
+          <label for="host-upload">上传接口</label>
+          <input id="host-upload" v-model="storage.imagehost.uploadUrl" type="url" maxlength="512" placeholder="https://img.example.com/api/v1/upload" autocomplete="off" :disabled="busy" />
+        </div>
+        <div class="field">
+          <label for="host-token">访问令牌</label>
+          <input id="host-token" v-model="storage.imagehost.token" type="password" maxlength="1024" :placeholder="stored?.imagehost?.tokenSet ? '已配置 · 留空保持不变' : '按图床要求填写，如 Bearer xxx'" autocomplete="new-password" :disabled="busy" />
+        </div>
+        <div class="field">
+          <label for="host-token-header">令牌请求头</label>
+          <input id="host-token-header" v-model="storage.imagehost.tokenHeader" type="text" maxlength="64" placeholder="Authorization" autocomplete="off" :disabled="busy" />
+        </div>
+        <div class="field">
+          <label for="host-file">文件字段名</label>
+          <input id="host-file" v-model="storage.imagehost.fileField" type="text" maxlength="64" placeholder="file" autocomplete="off" :disabled="busy" />
+        </div>
+        <div class="field">
+          <label for="host-url">返回地址字段</label>
+          <input id="host-url" v-model="storage.imagehost.urlField" type="text" maxlength="128" placeholder="data.links.url" autocomplete="off" :disabled="busy" />
+          <p class="small-note">用点分路径从图床返回的 JSON 里提取图片地址，如 data.links.url。</p>
+        </div>
+      </div>
+      <p class="small-note">密钥已保存时不回显，留空表示保持不变；自建图床 API 通常不提供删除接口，其远端文件在站点回收时不删除。配置更换后旧图床的连接信息建议保留，否则旧图可能无法继续展示。</p>
+      <div class="inline storage-actions">
+        <button class="button" type="button" :disabled="busy || storage.backend === 'none'" @click="probeStorage">测试连接</button>
+        <button class="button primary" type="button" :disabled="busy" @click="saveStorage">保存图床设置</button>
+      </div>
     </section>
 
     <section class="panel data-panel manage-users" aria-labelledby="users-title">

@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import wenrun.webStation.account.SessionIdentity;
 import wenrun.webStation.admin.AdminMapper.AuditEntry;
 import wenrun.webStation.admin.AdminService;
+import wenrun.webStation.media.storage.MediaStorageService;
 import java.io.IOException;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.http.HttpStatus;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 @RestController
@@ -32,24 +34,44 @@ class AdminController {
         this.json = json;
     }
 
-    /** 仅管理员读取注册开关，访客只能读取公开的注册可用状态。 */
+    /** 仅管理员读取注册开关与图床配置（密钥脱敏为 xxxSet），访客只能读取公开的注册可用状态。 */
     @GetMapping("/api/admin/site")
     AdminService.SiteSettings siteSettings() {
         return admin.siteSettings();
     }
 
-    /** 管理员更新注册开关，与审计一起提交。站点配置只有这一项，其他字段一律拒绝。 */
+    /**
+     * 管理员更新注册开关与图床配置，与审计一起提交。请求体只接受这两个字段，
+     * mediaStorage 是整对象替换语义：密钥留空表示沿用已存值，多余字段一律拒绝且错误文案固定不回显原文。
+     */
     @PatchMapping(value = "/api/admin/site", consumes = MediaType.APPLICATION_JSON_VALUE)
     AdminService.SiteSettings updateSite(@AuthenticationPrincipal SessionIdentity identity, HttpServletRequest request,
                                         @RequestAttribute(RequestMetadataFilter.REQUEST_ID) String requestId) throws IOException {
-        var body = JsonRequest.read(request, json, "registrationOpen");
+        var body = JsonRequest.read(request, json, "registrationOpen", "mediaStorage");
         Boolean registrationOpen = null;
         if (body.has("registrationOpen")) {
             var open = body.path("registrationOpen");
             if (!open.isBoolean()) throw invalidSettings();
             registrationOpen = open.asBoolean();
         }
-        return admin.updateSite(identity, requestId, registrationOpen);
+        JsonNode mediaStorage = null;
+        if (body.has("mediaStorage")) {
+            mediaStorage = body.path("mediaStorage");
+            if (!mediaStorage.isObject()) throw invalidSettings();
+        }
+        return admin.updateSite(identity, requestId, registrationOpen, mediaStorage);
+    }
+
+    /**
+     * 管理员对提交前的图床配置做连通性探测（put→get→delete 回环），用于保存前排错；
+     * 只验证连接不落库不审计，探测对象使用随机键并及时删除。
+     */
+    @PostMapping(value = "/api/admin/media-storage/test", consumes = MediaType.APPLICATION_JSON_VALUE)
+    MediaStorageService.Probe testMediaStorage(@AuthenticationPrincipal SessionIdentity identity, HttpServletRequest request) throws IOException {
+        var body = JsonRequest.read(request, json, "mediaStorage");
+        var mediaStorage = body.path("mediaStorage");
+        if (!mediaStorage.isObject()) throw invalidSettings();
+        return admin.probeMediaStorage(mediaStorage);
     }
 
     /**

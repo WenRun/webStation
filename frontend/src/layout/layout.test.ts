@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { h } from 'vue'
+import { renderToString } from 'vue/server-renderer'
+import { cardEditor } from '../cards/registry'
+import CardInspector from './CardInspector.vue'
 import type { CardTemplate, GridPosition, PersonalLayout, SavedCard } from '../app/api'
 import { changed, compareDraft, draftFrom, saveBody, savedSnapshot } from './draft'
 import { firstSlot, placementProblem } from './geometry'
@@ -39,6 +43,23 @@ describe('24-column placement', () => {
   })
 })
 
+describe('shared card inspector', () => {
+  it.each(['link', 'clock', 'search'])('renders the two fixed tabs for %s in both workspaces', async type => {
+    for (const guest of [false, true]) {
+      const html = await renderToString(h(CardInspector, {
+        guest, disabled: false, template: { ...template, type }, editor: cardEditor(type),
+        card: { ...a, type, appearance: { background: '#ffeedd' } },
+      }))
+      expect(html.match(/role="tab"/g)).toHaveLength(2)
+      expect(html).toMatch(/aria-selected="true"[^>]*>配置<\/button>/)
+      expect(html).toMatch(/aria-selected="false"[^>]*>样式<\/button>/)
+      expect(html).toContain('id="inspector-card-form"')
+      expect(html).toContain('value="#ffeedd"')
+      expect(html).toContain('应用到草稿')
+    }
+  })
+})
+
 describe('personal layout draft', () => {
   it('keeps temporary cards local and sends edits and moves in one complete save', () => {
     const added = card('tmp-1', '新卡')
@@ -54,6 +75,19 @@ describe('personal layout draft', () => {
     expect(saved.cards.map(card => card.id)).toEqual(['a', 'b', 'server-id'])
     expect(saved.layout.items.map(item => item.cardId)).toEqual(['server-id', 'a'])
     expect(saved.revision).toBe(4)
+  })
+
+  it('keeps overrides per instance and explicitly clears saved styles without changing card data', () => {
+    const appearance = { background: '#ffeedd', border: { radius: 0 } }
+    const styled = { ...base, cards: [{ ...a, appearance }, b] }
+    expect(saveBody(base, draftFrom(styled)).cardUpdates).toEqual([
+      { cardId: a.id, title: a.title, style: a.style, config: a.config, appearance },
+    ])
+    const reset = { ...draftFrom(base), cards: [{ ...a, appearance: {} }, b] }
+    expect(changed(base, reset)).toBe(false)
+    expect(saveBody(styled, reset).cardUpdates).toEqual([
+      { cardId: a.id, title: a.title, style: a.style, config: a.config, appearance: {} },
+    ])
   })
 
   it('never sends a legacy public flag even when editing an existing card', () => {

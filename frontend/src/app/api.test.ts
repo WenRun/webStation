@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   ApiError, changeManagedAccountStatus, changePassword, createCard, deleteCard, loadAdminAudit, loadCard, loadCards,
   loadGuestLayout, publishGuestLayout, loadCardTemplates, loadHome, loadManagedAccounts, loadPersonalLayout, loadPing, loadProfile, saveCard, savePersonalLayout,
-  loadPublicSite, loadSession, login, logout, register, revokeManagedAccountSessions, saveAdminSite, saveProfile, uploadAvatar,
+  loadPublicSite, loadSession, login, logout, register, revokeManagedAccountSessions, saveAdminSite, saveProfile, testMediaStorage, uploadAvatar,
   commitWorkspaceImport, downloadWorkspaceBackup, previewWorkspaceImport,
 } from './api'
 
@@ -200,6 +200,25 @@ describe('site administration requests', () => {
     expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/admin/site', expect.objectContaining({
       method: 'PATCH', body: JSON.stringify(settings), headers: expect.objectContaining({ 'X-CSRF-TOKEN': 'admin-token' }),
     }))
+  })
+
+  it('sends image host drafts without the masked xxxSet markers and probes as a separate command', async () => {
+    const draft = {
+      backend: 'webdav' as const,
+      webdav: { baseUrl: 'https://dav.example.com/media/', username: 'dav', password: '' },
+    }
+    const saved = { registrationOpen: true, mediaStorage: { ...draft, webdav: { ...draft.webdav, passwordSet: true } } }
+    const probe = { ok: false, failedStage: 'put' }
+    const fetchMock = vi.fn().mockResolvedValueOnce(json({ token: 'admin-token', viewer: { username: 'FixtureAdmin' } }))
+      .mockResolvedValueOnce(json(saved))
+      .mockResolvedValueOnce(json({ token: 'admin-token', viewer: { username: 'FixtureAdmin' } }))
+      .mockResolvedValueOnce(json(probe))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await saveAdminSite('FixtureAdmin', { mediaStorage: draft })).toEqual(saved)
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ mediaStorage: draft })
+    expect(await testMediaStorage('FixtureAdmin', draft)).toEqual(probe)
+    expect(fetchMock.mock.calls[3][0]).toBe('/api/admin/media-storage/test')
+    expect(JSON.parse(fetchMock.mock.calls[3][1].body)).toEqual({ mediaStorage: draft })
   })
 
   it('keeps account status and session revocation as separate commands', async () => {

@@ -7,7 +7,7 @@ import { cardView } from '../cards/views'
 
 const props = defineProps<{ card: StationCardData; navigation?: CardNavigation }>()
 const view = computed(() => cardView(props.card.type))
-// 外观定制仅本人生效：首页与编辑画布共用本组件；访客页不经过这里，天然不受定制影响。
+// 画布、预览与首页统一按当前工作区返回的卡片实例渲染。
 const appearanceStyle = computed(() => appearanceInlineStyle(props.card.appearance))
 </script>
 

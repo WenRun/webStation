@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } fr
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import {
   ApiError, loadGuestLayout, publishGuestLayout, loadCardTemplates, loadPersonalLayout, loadSession, savePersonalLayout,
-  type CardDraft, type CardTemplate, type GridPosition, type GridRect, type PersonalLayout, type SavedCard, type StationAppearance,
+  type CardAppearance, type CardDraft, type CardTemplate, type GridPosition, type GridRect, type PersonalLayout, type SavedCard, type StationAppearance,
 } from '../app/api'
 import { useSessionRead } from '../app/session'
 import AppDialog from '../app/dialog/AppDialog.vue'
@@ -323,11 +323,15 @@ function applyDetails(details: CardDraft) {
 
 // 属性表单只更新名称与组件内容，布局与平台字段不随表单改变。
 function applyCardDetails(details: CardDraft) {
+  if (updateSelected({ title: details.title, config: details.config })) notify('资料已应用到草稿，尚未保存到首页。')
+}
+
+// 两个页签分别合并到最新草稿，应用配置时保留该实例刚刚调整的样式。
+function updateSelected(patch: Pick<CardDraft, 'title' | 'config'> | { appearance: CardAppearance }) {
   const current = draft.value, id = selectedId.value
-  if (!current || locked.value || !selectedPosition.value) return
-  draft.value = { ...current, cards: current.cards.map(card => card.id === id
-    ? { ...card, title: details.title, config: details.config } : card) }
-  notify('资料已应用到草稿，尚未保存到首页。')
+  if (!current || locked.value || !selectedPosition.value) return false
+  draft.value = { ...current, cards: current.cards.map(card => card.id === id ? { ...card, ...patch } : card) }
+  return true
 }
 
 function moveCard(id: string, rect: GridRect) {
@@ -633,14 +637,14 @@ function closePreview() {
           <div class="panel-head">
             <div>
               <h2 id="inspector-title" tabindex="-1">卡片属性</h2>
-              <p>修改内容后，请先应用到草稿。</p>
+              <p>配置需应用到草稿，样式调整即时预览。</p>
             </div>
             <button class="inspector-close" type="button" aria-label="关闭卡片属性" @click="selectedId = ''">×</button>
           </div>
           <!-- 同类型卡片也要重建组件，避免沿用上一张卡未提交的表单。 -->
           <CardInspector v-if="selected && selectedPosition" :key="selected.id" :card="selected" :guest="guest"
             :template="definition(selected.type)" :editor="cardEditor(selected.type)" :preview="cardView(selected.type)"
-            :disabled="locked || !!form" @details="applyCardDetails" @remove="removeFromLayout" />
+            :disabled="locked || !!form" @details="applyCardDetails" @appearance="updateSelected({ appearance: $event })" @remove="removeFromLayout" />
         </section>
 
         <!-- 站点配置抽屉：与卡片属性抽屉互斥（点卡片时收起），保存成功后画布顶栏与背景立即更新。 -->

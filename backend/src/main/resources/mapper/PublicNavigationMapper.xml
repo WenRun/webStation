@@ -9,6 +9,7 @@
             <arg column="style" javaType="string" />
             <arg column="config_version" javaType="_int" />
             <arg column="config" javaType="tools.jackson.databind.JsonNode" typeHandler="wenrun.webStation.card.CardConfigTypeHandler" />
+            <arg column="appearance" javaType="tools.jackson.databind.JsonNode" typeHandler="wenrun.webStation.card.CardConfigTypeHandler" />
             <arg column="x" javaType="_int" />
             <arg column="y" javaType="_int" />
             <arg column="w" javaType="_int" />
@@ -17,7 +18,7 @@
     </resultMap>
     <!-- 只读无个人归属的站点工作区，保留管理员排版。错误指向个人工作区时返回空页。 -->
     <select id="findPublishedCards" resultMap="candidate">
-        SELECT c.id, c.type, c.title, c.style, c.config_version, c.config, p.x, p.y, p.w, p.h
+        SELECT c.id, c.type, c.title, c.style, c.config_version, c.config, c.appearance, p.x, p.y, p.w, p.h
         FROM site_settings s
         JOIN workspaces w ON w.id = s.publishing_workspace_id
             AND w.owner_user_id IS NULL

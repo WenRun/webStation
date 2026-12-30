@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="wenrun.webStation.media.MediaAssetMapper">
-    <sql id="fields">a.id, a.workspace_id AS workspaceId, a.purpose, a.size_bytes AS sizeBytes, a.width, a.height, a.mobile_size_bytes AS mobileSizeBytes</sql>
+    <sql id="fields">a.id, a.workspace_id AS workspaceId, a.purpose, a.size_bytes AS sizeBytes, a.width, a.height,
+        a.mobile_size_bytes AS mobileSizeBytes, a.storage_type AS storageType, a.remote_url AS remoteUrl</sql>
     <sql id="usageFields">COUNT(*), COALESCE(SUM(size_bytes + COALESCE(mobile_size_bytes, 0)), 0)</sql>
     <select id="measureWorkspace" resultType="wenrun.webStation.media.MediaAssetMapper$Usage">
         SELECT <include refid="usageFields"/>,
@@ -14,13 +15,14 @@
         SELECT <include refid="usageFields"/>, 0, 0, 0 FROM media_assets
     </select>
     <insert id="insertStage">
-        INSERT INTO media_assets (id, workspace_id, purpose, state, size_bytes, width, height, mobile_size_bytes, expires_at)
+        INSERT INTO media_assets (id, workspace_id, purpose, state, size_bytes, width, height, mobile_size_bytes, storage_type, remote_url, expires_at)
         VALUES (#{asset.id}, #{asset.workspaceId}, #{asset.purpose}, 'STAGED', #{asset.sizeBytes}, #{asset.width}, #{asset.height}, #{asset.mobileSizeBytes},
-                DATE_ADD(CURRENT_TIMESTAMP(6), INTERVAL 15 MINUTE))
+                #{asset.storageType}, #{asset.remoteUrl}, DATE_ADD(CURRENT_TIMESTAMP(6), INTERVAL 15 MINUTE))
     </insert>
     <insert id="insertRestoredIcon">
-        INSERT INTO media_assets (id, workspace_id, purpose, state, size_bytes, width, height)
-        VALUES (#{asset.id}, #{asset.workspaceId}, 'card_icon', 'BOUND', #{asset.sizeBytes}, #{asset.width}, #{asset.height})
+        INSERT INTO media_assets (id, workspace_id, purpose, state, size_bytes, width, height, storage_type, remote_url)
+        VALUES (#{asset.id}, #{asset.workspaceId}, 'card_icon', 'BOUND', #{asset.sizeBytes}, #{asset.width}, #{asset.height},
+                #{asset.storageType}, #{asset.remoteUrl})
     </insert>
     <select id="boundCardIcons" resultType="wenrun.webStation.media.MediaAssetMapper$Asset">
         SELECT <include refid="fields"/> FROM media_assets a
@@ -83,9 +85,8 @@
             ))
         )
     </select>
-    <!-- V15 兼容：本分支的本地文件清理器无权回收外部图床登记。 -->
     <sql id="garbage">
-        a.storage_type = 'local' AND ((a.state IN ('STAGED', 'RETIRED') AND a.expires_at &lt;= CURRENT_TIMESTAMP(6)) OR
+        ((a.state IN ('STAGED', 'RETIRED') AND a.expires_at &lt;= CURRENT_TIMESTAMP(6)) OR
          (a.state = 'BOUND' AND a.created_at &lt;= DATE_SUB(CURRENT_TIMESTAMP(6), INTERVAL 15 MINUTE)))
         AND <include refid="noReferences"/>
     </sql>
@@ -98,6 +99,10 @@
     </sql>
     <select id="garbageCandidates" resultType="string">
         SELECT a.id FROM media_assets a WHERE <include refid="garbage"/> ORDER BY a.created_at, a.id LIMIT 32
+    </select>
+    <!-- 回收前先取定位符：removeGarbage 删行后记录即不可查，远端删除要用到定位符数组。 -->
+    <select id="selectById" resultType="wenrun.webStation.media.MediaAssetMapper$Asset">
+        SELECT <include refid="fields"/> FROM media_assets a WHERE a.id = #{id}
     </select>
     <delete id="removeGarbage">
         DELETE a FROM media_assets a WHERE a.id = #{id} AND <include refid="garbage"/>

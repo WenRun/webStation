@@ -10,11 +10,11 @@ import wenrun.webStation.http.RequestFailure;
 /**
  * 卡片外观定制的平台级白名单校验。定制样式不属于任何插件的业务配置：
  * 插件 normalize 只认自己的键，因此 appearance 由通用规则校验和重建，
- * 并且只在本人首页与画布生效，从不进入访客投影。
+ * 个人与访客工作区使用各自实例的样式，公开读取时重新校验。
  * 缺省键表示跟随平台样式；等于默认值的键（opacity 1、standard 档）在规范化时剔除，
  * 空对象与 NULL 等价于完全跟随平台。
  */
-final class CardAppearance {
+public final class CardAppearance {
     private static final Set<String> FONTS = Set.of("small", "standard", "large");
     private static final Set<String> PADDINGS = Set.of("compact", "standard", "wide");
     private static final Pattern HEX_COLOR = Pattern.compile("#[0-9a-f]{6}", Pattern.CASE_INSENSITIVE);
@@ -82,8 +82,18 @@ final class CardAppearance {
         return normalized;
     }
 
+    /** 公开读取时只返回白名单重建的样式。历史脏数据回退到平台默认，避免泄露未知字段或中断首页。 */
+    public static JsonNode publicFields(JsonNode appearance) {
+        try {
+            var style = normalize(appearance);
+            return style == null || style.isEmpty() ? null : style;
+        } catch (RequestFailure invalid) {
+            return null;
+        }
+    }
+
     private static boolean canonInt(JsonNode value, int max) {
-        return value.isNumber() && value.canConvertToInt() && value.intValue() >= 0 && value.intValue() <= max;
+        return value.isIntegralNumber() && value.canConvertToInt() && value.intValue() >= 0 && value.intValue() <= max;
     }
 
     private static RequestFailure invalid() {

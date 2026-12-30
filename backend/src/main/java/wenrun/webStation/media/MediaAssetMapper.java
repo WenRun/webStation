@@ -19,10 +19,13 @@ public interface MediaAssetMapper {
     Asset readPrivate(@Param("id") String id, @Param("workspaceId") String workspaceId, @Param("userId") String userId);
     Asset readPublic(@Param("id") String id);
     List<String> garbageCandidates();
+    Asset selectById(@Param("id") String id);
     int removeGarbage(@Param("id") String id);
     List<String> registeredInBucket(@Param("bucket") String bucket);
 
-    record Asset(String id, String workspaceId, String purpose, int sizeBytes, int width, int height, Integer mobileSizeBytes) {
+    // storageType 与 remoteUrl 标记资产的实际存储位置：local 走本地盘，远端类型按登记的定位符数组读取。
+    record Asset(String id, String workspaceId, String purpose, int sizeBytes, int width, int height, Integer mobileSizeBytes,
+                 String storageType, String remoteUrl) {
         boolean background() { return "background".equals(purpose); }
     }
     record Usage(long files, long bytes, long staged, long purposeFiles, long purposeBytes) {}

@@ -370,66 +370,187 @@
     }
     @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}}
 
-    /* 天气组件视觉 */
-    .weather{height:100%;padding:19px;position:relative;overflow:hidden}
-    .weather:after{content:"";position:absolute;width:190px;height:190px;border-radius:50%;right:-65px;top:-90px;background:#ffffff20;filter:blur(1px)}
-    .loc{font-size:12px;opacity:.8;letter-spacing:.3px}
-    .temp{font-size:51px;font-weight:300;letter-spacing:-3px;line-height:1;margin:13px 0 4px}
-    .desc{font-size:13px;opacity:.9}
-    .sun{font-size:55px;filter:drop-shadow(0 7px 10px #d78b3655)}
-    .mainrow{display:flex;justify-content:space-between;align-items:center;position:relative;z-index:1}
-    .meta{display:flex;gap:15px;margin-top:18px;font-size:11px;opacity:.85}
-    .glass{background:linear-gradient(135deg,#83b9ee,#647ed0);color:white}
-    .sunny{background:linear-gradient(135deg,#ffdc9a,#f4a96f);color:#694b3c}
-    .night{background:linear-gradient(145deg,#28385f,#526ca2);color:white}
-    .mint{background:linear-gradient(135deg,#c8eee1,#83c5b7);color:#315d57}
-    .lav{background:linear-gradient(135deg,#e9e4ff,#aaa1ec);color:#45416e}
-    .cloud{background:linear-gradient(135deg,#dce5f0,#a9b8cb);color:#43556d}
-    .forecast{height:100%;padding:18px 20px;background:linear-gradient(145deg,#fff,#f4f5fb);color:#34394d}
-    .cardtitle{font-size:13px;font-weight:700}
-    .days{display:flex;justify-content:space-between;gap:6px;margin-top:20px}
-    .day{flex:1;text-align:center;font-size:11px;color:#82889a}
-    .hourly{height:100%;padding:18px 20px;background:linear-gradient(135deg,#6b7fc7,#8f9bd9);color:white}
-    .hours{display:flex;justify-content:space-between;margin-top:22px}
-    .hour{text-align:center;font-size:11px;opacity:.88}
-    .air{height:100%;padding:19px;background:linear-gradient(140deg,#d9f1e8,#a6d7c7);color:#315d51}
-    .aqi{font-size:38px;font-weight:300;margin:9px 0 0}
-    .progress{height:6px;border-radius:9px;background:#ffffff80;margin:13px 0}
-    .progress:before{content:"";display:block;width:34%;height:100%;border-radius:9px;background:#4b9b7e}
-    .sunset{height:100%;padding:18px;background:linear-gradient(145deg,#ffcfaa,#e98b89 65%,#9a83b9);color:#fff}
-    .arc{height:53px;margin:13px 0 4px;position:relative;border-bottom:1px solid #ffffff9c}
-    .arc:before{content:"";position:absolute;width:150px;height:70px;border:2px dashed #ffffffa8;border-bottom:0;border-radius:100px 100px 0 0;left:50%;transform:translateX(-50%);bottom:0}
-    .sunball{position:absolute;bottom:13px;left:50%;font-size:22px;transform:translateX(-50%)}
-    .alert{height:100%;padding:18px;background:linear-gradient(135deg,#fff2d9,#ffd49d);color:#75542e}
-    .alertline{display:flex;gap:12px;align-items:center;margin-top:20px}
-    .alerticon{font-size:30px}
-    .weather-widget{min-width:0;position:relative;overflow:hidden;border-radius:24px;box-shadow:0 16px 36px rgba(39,42,67,.10);}
-    .weather-widget .weather{height:100%;min-height:100%;}
-    .weather-widget.size-2x2 .weather{padding:18px;}
-    .weather-widget.size-2x4{grid-column:span 2!important;grid-row:span 4!important;}
-    .weather-widget.size-2x4 .forecast{padding:20px;}
-    .weather-widget.size-2x4 .days{display:flex;flex-direction:column;gap:0;margin-top:12px;}
-    .weather-widget.size-2x4 .day{display:flex;align-items:center;justify-content:space-between;padding:9px 7px;border-bottom:1px solid #e9eaf1;}
-    .weather-widget.size-2x4 .day i{margin:0;}
-    .weather-widget.size-2x4 .day b{width:82px;text-align:right;}
-    .weather-widget.size-4x2 .weather{padding:22px 26px;}
-    .weather-widget.size-4x4 .weather{padding:26px;}
-    .weather-widget.size-4x2 .temp{font-size:66px;}
-    .weather-widget.size-4x2 .sun{font-size:72px;}
-    .weather-widget.size-4x4 .temp{font-size:76px;}
-    .weather-widget.size-4x4 .sun{font-size:88px;}
-    .weather-widget.size-4x4 .days{margin-top:28px;}
-    .weather-widget.size-2x2 .days{gap:2px;margin-top:12px;}
-    .weather-widget.size-2x2 .day{font-size:9px;}
-    .weather-widget.size-2x2 .day i{font-size:18px;margin:5px 0;}
-    .weather-widget.size-2x2 .hourly{padding:14px;}
-    .weather-widget.size-2x2 .hours{gap:9px;overflow:hidden;margin-top:14px;}
-    .weather-widget.size-2x2 .hour:nth-child(n+5){display:none;}
-    .weather-widget .forecast,.weather-widget .hourly,.weather-widget .air,.weather-widget .sunset,.weather-widget .alert{height:100%;}
-    .weather-widget.size-4x4 .days{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));row-gap:14px;}
-    .weather-widget.size-4x4 .day{padding:10px;border-radius:13px;background:#ffffff80;}
-    .weather-widget .weather:after{pointer-events:none;}
-    @media(max-width:760px){.widget-grid{grid-template-columns:repeat(4,minmax(0,1fr));}.weather-widget.size-4x2,.weather-widget.size-4x4{grid-column:span 4!important;}}
+    /* 天气组件。按卡片的实际宽高排版，独立导出时也能适配不同的网格列宽。 */
+    .weather-widget{container-type:size;border:0;color:white;font-variant-numeric:tabular-nums}
+    .wx,.mini-preview[class*="wx-"]{
+      background:var(--sky,linear-gradient(165deg,#155fae,#438ed4 54%,#649cd0));color:white;isolation:isolate;
+      box-shadow:inset 0 1px 1px #ffffff54,inset 0 0 0 1px #fff2;
+    }
+    .wx{
+      position:relative;height:100%;display:flex;flex-direction:column;
+      padding:clamp(12px,9cqh,22px) clamp(10px,8cqw,23px);
+      font-size:clamp(12px,6cqw,15px);line-height:1.25;font-weight:500;
+      text-shadow:0 1px 4px #10274b2e;border-radius:inherit;
+    }
+    .wx-icon{width:1em;height:1em;display:block;flex:none;filter:drop-shadow(0 1px 2px #14366814)}
+    .mini-preview[class*="wx-"] .wx-icon{font-size:26px}
+    .wx-wide,.wx-weekly{--sky:linear-gradient(162deg,#175397,#377ec4 55%,#71a4d4)}
+    .wx-hourly{--sky:radial-gradient(ellipse at 75% 125%,#d99a91,transparent 59%),linear-gradient(#23386d,#506395 70%,#867ca1)}
+    .wx-air{--sky:linear-gradient(160deg,#196598,#378faf 65%,#71b9c0)}
+    .wx-sunset{--sky:radial-gradient(ellipse at 72% 68%,#ffb263,transparent 46%),linear-gradient(#374779,#9b7294 47%,#e49179 68%,#664d76)}
+    .wx-alert{--sky:radial-gradient(ellipse at 95% 0,#8ba3b9,transparent 66%),linear-gradient(155deg,#495f7c,#243752)}
+    .wx-weeklist{--sky:linear-gradient(160deg,#244f85,#527da7 70%,#7f9fbb)}
+    .wx::before,.mini-preview[class*="wx-"]::before{
+      content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;
+      background:radial-gradient(ellipse at 93% 4%,#fff4,transparent 44%),
+        radial-gradient(ellipse 39% 21% at 102% 67%,#ffffffe6,transparent),
+        radial-gradient(ellipse 25% 14% at 81% 73%,#ffffff9c,transparent),
+        radial-gradient(ellipse 43% 12% at 86% 80%,#ffffff7a,transparent),
+        radial-gradient(ellipse 50% 13% at 2% 100%,#fff7,transparent);
+      opacity:.54;
+    }
+    /* 轻微扰动云层边缘，让晴空背景在不同宽高比下自然铺满。 */
+    .wx:is(.wx-current,.wx-wide)::before{
+      background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 200' preserveAspectRatio='none'%3E%3Cfilter id='mist' x='-40%25' y='-80%25' width='180%25' height='260%25'%3E%3CfeTurbulence baseFrequency='.027 .048' type='fractalNoise' numOctaves='4' seed='12' result='n'/%3E%3CfeDisplacementMap in='SourceGraphic' in2='n' scale='42' xChannelSelector='R' yChannelSelector='G'/%3E%3CfeGaussianBlur stdDeviation='2'/%3E%3C/filter%3E%3Cg filter='url(%23mist)' fill='white'%3E%3Cpath d='M110 132Q166 130 179 121T208 115Q225 92 247 99Q268 74 312 85L363 97V145L222 143Z' opacity='.45'/%3E%3Cpath d='M168 138Q196 134 219 122T254 113Q273 95 289 103T325 95L350 144Z' opacity='.56'/%3E%3Cpath d='M-50 192Q-8 155 61 179L134 195L-20 202ZM60 53L257 7Q233 23 144 41Z' opacity='.34'/%3E%3C/g%3E%3C/svg%3E") center/100% 100%,radial-gradient(ellipse at 96% 4%,#fff5,transparent 58%);
+      opacity:.72;
+    }
+    .wx.wx-wide::before{opacity:.32}
+    @container (height >= 280px){.wx.wx-current::before{opacity:.24}}
+    .wx:is(.wx-weekly,.wx-weeklist,.wx-air)::before{opacity:.12}
+    .wx-sunset::before{display:none}
+    .wx-hourly::before{background:radial-gradient(1px 1px at 70% 18%,white,transparent),radial-gradient(1px 1px at 20% 13%,#fff8,transparent);background-size:89px 61px,47px 43px;mask-image:linear-gradient(black,transparent)}
+    .wx-alert::before{background:repeating-linear-gradient(112deg,transparent 0 11px,#cde8ff3d 12px,transparent 13px 24px);mask-image:linear-gradient(30deg,transparent 20%,black)}
+    .wx-title,.wx-city{display:flex;align-items:center;gap:.35em}
+    .wx-title{font-size:clamp(11px,5.5cqw,14px);color:#ffffffcd;font-weight:600}
+    .wx-title .wx-icon{font-size:1.12em}
+    .wx-city{font-size:clamp(16px,8cqw,21px);font-weight:600;gap:4px}
+    .wx-city .wx-icon{font-size:.72em}
+    .wx-now{display:flex;justify-content:space-between;flex:1;flex-direction:column}
+    .wx-temp,.wx-value{font-size:clamp(40px,27cqh,64px);line-height:1.05;letter-spacing:-.045em;font-weight:300;font-variant-numeric:proportional-nums}
+    .wx-sky .wx-icon{font-size:clamp(24px,15cqh,36px);margin-bottom:2px}
+    .wx-extremes{margin-top:3px;font-size:clamp(11px,5.8cqw,14px);white-space:nowrap}
+    .wx-details{display:flex;justify-content:space-between;font-size:clamp(10px,4.8cqw,14px);color:#ffffffe0}
+    .wx-now ~ .wx-details{margin-top:5px}
+    .wx-now ~ .wx-details span:last-child,.wx-now ~ .wx-hours,.wx-now ~ .wx-days,.wx-hourly .wx-details{display:none}
+    .wx-hours,.wx-days{display:flex;flex:1;justify-content:space-between}
+    .wx-hours>div,.wx-weekly .wx-day{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;gap:3px}
+    .wx-hours .wx-icon,.wx-day .wx-icon{font-size:clamp(18px,6cqw,26px)}
+    .wx-hours span,.wx-weekly .wx-day>span:first-child{font-size:clamp(10px,3.6cqw,13px);color:#ffffffe0}
+    .wx-hours b{font-weight:550;font-size:clamp(13px,4cqw,17px)}
+    .wx-note{margin:8px 0 10px;font-size:clamp(13px,5cqw,17px)}
+    .wx-hourly .wx-hours,.wx-weekly .wx-days{border-top:1px solid #ffffff42;padding-top:7px}
+    .wx-weekly .wx-days{margin-top:11px}
+    .wx-low{color:#ffffffb8}
+    .wx-range{position:relative;height:5px;border-radius:10px;background:#15376047}
+    .wx-range::before{content:"";position:absolute;inset:0 var(--end) 0 var(--start);border-radius:inherit;background:linear-gradient(90deg,#8ce5cf,#fdde63,#ffb34a)}
+    .wx-weekly .wx-range{display:none}
+    .wx-weekly .wx-low{order:1}
+    .wx:not(.wx-weekly) .wx-days{flex-direction:column;margin-top:10px}
+    .wx:not(.wx-weekly) .wx-day{
+      display:grid;grid-template-columns:2.4em 1.6em 2em 1fr 2em;align-items:center;
+      gap:clamp(2px,2cqw,12px);flex:1;border-top:1px solid #ffffff38;
+    }
+    .wx-day span:last-child{text-align:right}
+    .wx-day .wx-low{text-align:right}
+    .wx-info{font-size:clamp(11px,5.6cqw,16px);line-height:1.45;text-wrap:pretty}
+    .wx-caption{font-size:clamp(10px,5cqw,14px);color:#ffffffda}
+    .wx:is(.wx-air,.wx-sunset,.wx-alert){justify-content:space-between}
+    .wx-value{font-size:clamp(32px,22cqh,64px)}
+    .wx-value span{font-size:.53em;font-weight:500}
+    .wx-scale{position:relative;height:clamp(5px,3.4cqh,9px);border-radius:10px;background:linear-gradient(90deg,#60eb9c 4%,#ffdf5a 27%,#ff9440 45%,#ff545e 63%,#b860c6 81%,#832457)}
+    .wx-scale::after{content:"";position:absolute;top:50%;left:11%;width:1.1em;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:#fff;border:2px solid #276689;box-sizing:border-box}
+    .wx-path{height:30%;position:relative;margin:0 max(-3cqw,-16px)}
+    .wx-path svg{width:100%;height:100%;display:block}
+    .wx-path::before{content:"";position:absolute;top:64%;left:0;right:0;height:1px;background:#ffffffb3}
+    .wx-path i{position:absolute;top:26%;left:67%;width:clamp(12px,8cqh,24px);aspect-ratio:1;transform:translate(-50%,-50%);background:#fffceb;box-shadow:0 0 8px #ffe7a0,0 0 20px 6px #ffb860;border-radius:50%}
+    .wx-warning{display:flex;flex-direction:column;gap:6px}
+    .wx-warning .wx-icon{font-size:clamp(30px,19cqh,66px)}
+    .wx-warning strong{font-size:clamp(15px,8cqw,26px);font-weight:600}
+    .wx-alert .wx-title .wx-icon{color:#ffd56e}
+    .wx-alert .wx-info{border-top:1px solid #ffffff40;padding-top:8px}
+    @container (width < 285px){
+      .wx-hours>div:nth-child(n+5){display:none}
+      .wx-weekly .wx-days,.wx-weeklist .wx-days{font-size:clamp(10px,5.7cqw,14px)}
+      .wx-weekly .wx-days{flex-direction:column;padding-top:0;margin-top:6px}
+      .wx-weekly .wx-day{flex-direction:row;justify-content:space-between}
+      .wx-weekly .wx-day .wx-range{display:block;flex:1}
+      .wx-weekly .wx-day .wx-low{order:0}
+      .wx-weekly .wx-day>span:first-child{font-size:inherit}
+      .wx-weekly .wx-day .wx-icon{font-size:15px}
+      .wx-weeklist .wx-day{grid-template-columns:2.2em 1.5em 1.9em 1fr 1.9em;gap:1.4cqw}
+      .wx-weeklist .wx-day .wx-icon{font-size:1.4em}
+      .wx-air .wx-value,.wx-sunset .wx-value{font-size:clamp(30px,19cqw,44px)}
+    }
+    @container (width < 285px) and (height < 230px){
+      .wx-temp{font-size:clamp(36px,25cqh,48px)}
+      .wx-sky .wx-icon{font-size:23px}
+      .wx-now{font-size:12px}
+    }
+    @container (width >= 285px){
+      .wx-now{flex-direction:row;align-items:flex-start;flex:none}
+      .wx-sky{text-align:right;font-size:14px}
+      .wx-sky .wx-icon{margin-left:auto}
+      .wx-now ~ .wx-details span:last-child{display:inline}
+      .wx-current .wx-details{margin-top:auto;border-top:1px solid #fff5;padding-top:11px}
+      .wx-wide .wx-details{display:none}
+      .wx-wide .wx-hours{display:flex;margin-top:8px;border-top:1px solid #ffffff45;padding-top:6px}
+      .wx-wide .wx-hours .wx-icon{font-size:20px}
+      .wx-wide .wx-hours span{font-size:11px}
+      .wx-wide .wx-hours b{font-size:13px}
+      .wx-wide .wx-temp{font-size:clamp(36px,23cqh,54px)}
+      .wx-wide .wx-sky .wx-icon{font-size:24px}
+      .wx-warning{flex-direction:row;align-items:center;gap:12px}
+      .wx-sunset .wx-caption{position:absolute;bottom:9cqh;right:23px}
+    }
+    @container (height >= 280px) and (width >= 285px){
+      .wx-now ~ .wx-details{display:flex;margin:13px 0 0;padding:0;border:0}
+      .wx-now ~ .wx-hours{display:flex;flex:none;margin-top:13px;border-top:1px solid #fff4;padding-top:12px}
+      .wx-now ~ .wx-days{display:flex;font-size:13px}
+      .wx-now ~ .wx-days .wx-day:nth-child(n+6){display:none}
+      .wx-now ~ .wx-days .wx-icon{font-size:17px}
+      .wx-hourly .wx-details{display:flex;border-top:1px solid #fff4;padding-top:17px}
+      .wx-note{font-size:25px;margin:24px 0}
+      .wx-hourly .wx-icon,.wx-weekly .wx-icon{font-size:34px}
+      .wx-title .wx-icon{font-size:1.12em}
+      .wx-weekly .wx-range{display:block;width:6px;height:38%}
+      .wx-weekly .wx-range::before{inset:var(--end) 0 var(--start);background:linear-gradient(#ffb34a,#fdde63,#8ce5cf)}
+      .wx-weekly .wx-day>span:last-child{order:-1}
+      .wx-weekly .wx-day>span:first-child{order:-3}
+      .wx-weekly .wx-day .wx-icon{order:-2}
+      .wx-info{font-size:clamp(16px,5cqw,20px)}
+      .wx-warning{flex-direction:column;align-items:flex-start}
+      .wx-warning strong{font-size:32px}
+      .wx-alert .wx-info{padding-top:20px}
+    }
+    @container (height < 230px){
+      .wx-weeklist .wx-days{margin-top:6px;font-size:clamp(10px,5.7cqw,12px);line-height:1.1}
+      .wx-weeklist .wx-day .wx-icon{font-size:14px}
+      .wx-weeklist .wx-day{min-height:0}
+    }
+    @container (width < 160px){
+      .wx-weeklist .wx-days,.wx-weekly .wx-days,.wx-hours span{font-size:10px}
+      .wx-hours b{font-size:11px}
+      .wx-hours .wx-icon{font-size:16px}
+      .wx-info{font-size:10px}
+      .wx-caption{letter-spacing:-.04em}
+      .wx-warning strong{font-size:14px}
+      .wx-sunset .wx-caption{font-size:9px}
+    }
+    @media(max-width:560px){
+      @container (width >= 285px){
+        .wx-wide .wx-hours{margin-top:5px;padding-top:4px}
+        .wx-wide .wx-hours .wx-icon{font-size:17px}
+        .wx-sky{padding-top:2px}
+        .wx-sunset .wx-info{font-size:12px}
+        .wx-sunset .wx-caption{font-size:10px}
+      }
+      .weather-widget:has(.widget-actions) .wx{padding-top:34px;padding-bottom:10px}
+      .weather-widget .wx-now{font-size:11px}
+      .weather-widget .wx-city{font-size:14px}
+      .weather-widget .wx-temp{font-size:34px}
+      .weather-widget .wx-sky .wx-icon{font-size:19px}
+      .weather-widget .wx-extremes{font-size:10px}
+      .weather-widget .wx-warning .wx-icon{font-size:25px}
+      .weather-widget .wx-weeklist .wx-days{margin-top:4px}
+      .weather-widget .wx-weeklist .wx-day,.weather-widget .wx-weekly .wx-day{line-height:1.05}
+      .weather-widget .wx-weeklist .wx-day .wx-icon{font-size:13px}
+      .weather-widget:has(.widget-actions) .wx-sunset .wx-caption{bottom:11px;font-size:10px}
+      .weather-widget .wx-sunset .wx-value{font-size:32px}
+      .weather-widget .wx-sunset .wx-info{font-size:11px}
+      .weather-widget .wx-weekly .wx-days{margin-top:4px}
+      .weather-widget .wx-weekly .wx-day .wx-icon{font-size:14px}
+    }
+
 
     /* Countdown collection */
     .countdown-widget{position:relative;overflow:hidden;border-radius:24px;padding:22px 24px;box-shadow:0 16px 36px rgba(39,42,67,.10);min-width:0;font-variant-numeric:tabular-nums}
@@ -513,7 +634,7 @@
       <div><div class="brand-name">栖时组件库</div><div class="brand-sub">网页桌面组件库 · 自由组合你的时间面板</div></div>
     </div>
     <div class="top-actions">
-      <button class="btn btn-quiet" id="resetBtn" title="恢复初始示例布局"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3.5 11a8.5 8.5 0 1 1 2.3 5.8M3.5 4.8V11h6.2" stroke-linecap="round" stroke-linejoin="round"/></svg>恢复示例</button>
+      <button class="btn btn-quiet" id="exampleBtn" title="用 6 个示例组件替换当前布局"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3.5 11a8.5 8.5 0 1 1 2.3 5.8M3.5 4.8V11h6.2" stroke-linecap="round" stroke-linejoin="round"/></svg>加载示例</button>
       <button class="btn btn-primary" id="exportBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v11m0 0 4-4m-4 4-4-4M5 16v4h14v-4" stroke-linecap="round" stroke-linejoin="round"/></svg>导出网页</button>
     </div>
   </header>
@@ -521,13 +642,13 @@
   <section class="intro">
     <div class="eyebrow">把时间，设计成一道风景</div>
     <h1>让每一刻，都有自己的样子。</h1>
-    <p>挑选时钟、天气、倒计时或简约搜索框，拖入画布，自由组合你的网页桌面。</p>
+    <p>点击或拖入时钟、天气、倒计时或简约搜索框，组合你的网页桌面。</p>
   </section>
 
   <main class="workspace">
     <aside class="panel library">
       <div class="panel-heading"><h2>网页组件库</h2><span class="count">共 21 款</span></div>
-      <p class="panel-desc">拖动卡片到右侧，或点击卡片上的加号快速添加。</p>
+      <p class="panel-desc">点击卡片即可添加，也可以拖入画布。</p>
       <div class="library-tabs">
         <button class="library-tab active" data-filter="all">全部组件</button>
         <button class="library-tab" data-filter="clock">时钟</button>
@@ -543,14 +664,14 @@
         <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加日历时钟" data-type="calendar" data-category="clock"><div class="mini-preview calendar"><div class="mini-date">14<small>日期</small></div></div><div class="item-copy"><div class="item-title">日历时钟</div><div class="item-meta">方形 · 暖纸质感</div></div><span class="item-add" aria-hidden="true">+</span></div>
         <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加极光时刻时钟" data-type="aurora" data-category="clock"><div class="mini-preview aurora"><div class="mini-aurora">09:41</div></div><div class="item-copy"><div class="item-title">极光时刻</div><div class="item-meta">横向 · 蓝紫光影</div></div><span class="item-add" aria-hidden="true">+</span></div>
 
-        <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加实时天气" data-type="weather-current" data-category="weather"><div class="mini-preview" style="background:linear-gradient(135deg,#ffdc9a,#f4a96f);font-size:23px">☀️</div><div class="item-copy"><div class="item-title">实时天气</div><div class="item-meta">温度 · 体感 · 湿度</div></div><span class="item-add">+</span></div>
-        <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加横向天气" data-type="weather-wide" data-category="weather"><div class="mini-preview" style="background:linear-gradient(135deg,#83b9ee,#647ed0);font-size:23px">🌤️</div><div class="item-copy"><div class="item-title">横向天气</div><div class="item-meta">大温度 · 城市 · 天气详情</div></div><span class="item-add">+</span></div>
-        <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加逐小时预报" data-type="weather-hourly" data-category="weather"><div class="mini-preview" style="background:linear-gradient(135deg,#6b7fc7,#8f9bd9);font-size:23px">🌦️</div><div class="item-copy"><div class="item-title">逐小时预报</div><div class="item-meta">未来 12 小时变化</div></div><span class="item-add">+</span></div>
-        <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加七日天气" data-type="weather-weekly" data-category="weather"><div class="mini-preview" style="background:linear-gradient(135deg,#e9e4ff,#aaa1ec);font-size:23px">📅</div><div class="item-copy"><div class="item-title">七日天气</div><div class="item-meta">一周温度趋势</div></div><span class="item-add">+</span></div>
-        <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加空气质量" data-type="weather-air" data-category="weather"><div class="mini-preview" style="background:linear-gradient(135deg,#c8eee1,#83c5b7);font-size:23px">🍃</div><div class="item-copy"><div class="item-title">空气质量</div><div class="item-meta">空气指数 · 优良提示</div></div><span class="item-add">+</span></div>
-        <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加日出日落" data-type="weather-sunset" data-category="weather"><div class="mini-preview" style="background:linear-gradient(135deg,#ffcfaa,#9a83b9);font-size:23px">🌇</div><div class="item-copy"><div class="item-title">日出日落</div><div class="item-meta">昼夜时长 · 太阳轨迹</div></div><span class="item-add">+</span></div>
-        <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加天气预警" data-type="weather-alert" data-category="weather"><div class="mini-preview" style="background:linear-gradient(135deg,#fff2d9,#ffd49d);font-size:23px">⚠️</div><div class="item-copy"><div class="item-title">天气预警</div><div class="item-meta">预警等级 · 出行提醒</div></div><span class="item-add">+</span></div>
-        <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加纵向天气预报" data-type="weather-weeklist" data-category="weather"><div class="mini-preview" style="background:linear-gradient(135deg,#dce5f0,#a9b8cb);font-size:23px">🌥️</div><div class="item-copy"><div class="item-title">纵向天气预报</div><div class="item-meta">每日天气 · 高低温</div></div><span class="item-add">+</span></div>
+        <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加实时天气" data-type="weather-current" data-category="weather"><div class="mini-preview"></div><div class="item-copy"><div class="item-title">实时天气</div><div class="item-meta">温度 · 体感 · 湿度</div></div><span class="item-add">+</span></div>
+        <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加横向天气" data-type="weather-wide" data-category="weather"><div class="mini-preview"></div><div class="item-copy"><div class="item-title">横向天气</div><div class="item-meta">大温度 · 城市 · 天气详情</div></div><span class="item-add">+</span></div>
+        <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加逐小时预报" data-type="weather-hourly" data-category="weather"><div class="mini-preview"></div><div class="item-copy"><div class="item-title">逐小时预报</div><div class="item-meta">未来 12 小时变化</div></div><span class="item-add">+</span></div>
+        <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加七日天气" data-type="weather-weekly" data-category="weather"><div class="mini-preview"></div><div class="item-copy"><div class="item-title">七日天气</div><div class="item-meta">一周温度趋势</div></div><span class="item-add">+</span></div>
+        <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加空气质量" data-type="weather-air" data-category="weather"><div class="mini-preview"></div><div class="item-copy"><div class="item-title">空气质量</div><div class="item-meta">空气指数 · 优良提示</div></div><span class="item-add">+</span></div>
+        <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加日出日落" data-type="weather-sunset" data-category="weather"><div class="mini-preview"></div><div class="item-copy"><div class="item-title">日出日落</div><div class="item-meta">昼夜时长 · 太阳轨迹</div></div><span class="item-add">+</span></div>
+        <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加天气预警" data-type="weather-alert" data-category="weather"><div class="mini-preview"></div><div class="item-copy"><div class="item-title">天气预警</div><div class="item-meta">预警等级 · 出行提醒</div></div><span class="item-add">+</span></div>
+        <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加纵向天气预报" data-type="weather-weeklist" data-category="weather"><div class="mini-preview"></div><div class="item-copy"><div class="item-title">纵向天气预报</div><div class="item-meta">每日天气 · 高低温</div></div><span class="item-add">+</span></div>
         <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加重要日子倒计时" data-type="countdown-event" data-category="countdown"><div class="mini-preview" style="background:linear-gradient(135deg,#f9d8c9,#e9a98f);font-size:23px">🎉</div><div class="item-copy"><div class="item-title">重要日子</div><div class="item-meta">大数字 · 温暖纪念感</div></div><span class="item-add">+</span></div>
         <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加极简数字倒计时" data-type="countdown-digital" data-category="countdown"><div class="mini-preview" style="background:linear-gradient(135deg,#252b40,#59627b);font-size:15px;color:white;font-weight:800">12:08:36</div><div class="item-copy"><div class="item-title">极简数字</div><div class="item-meta">时分秒 · 深色科技感</div></div><span class="item-add">+</span></div>
         <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加环形进度倒计时" data-type="countdown-ring" data-category="countdown"><div class="mini-preview" style="background:linear-gradient(135deg,#e5e2ff,#c8c3f3);font-size:23px">◉</div><div class="item-copy"><div class="item-title">环形进度</div><div class="item-meta">进度可视化 · 目标感</div></div><span class="item-add">+</span></div>
@@ -571,7 +692,7 @@
       <div class="canvas" id="canvas">
         <div class="widget-grid" id="widgetGrid"></div>
       </div>
-      <div class="footer-note"><span>将左侧组件拖入画布 · 使用组件右上角按钮调整尺寸</span><span id="widgetCount">4 个组件</span></div>
+      <div class="footer-note"><span>点击或拖入组件 · 使用组件右上角按钮调整尺寸</span><span id="widgetCount">0 个组件</span></div>
     </section>
   </main>
 </div>
@@ -586,6 +707,84 @@
     let draggedWidget = null;
     let nextId = 1;
     bindSearchInteractions(grid);
+
+    // 天气卡片与缩略图使用同一套内联图标。导出网页只复制卡片，不能依赖编辑器里的 SVG 定义。
+    function weatherIcon(kind) {
+      const sun = `<g fill="#ffda48" stroke="#ffda48" stroke-width="2.6" stroke-linecap="round">
+        <circle cx="20" cy="20" r="9" stroke="none"/>
+        <path d="M20 3v4m0 26v4M3 20h4m26 0h4M8 8l3 3m18 18 3 3M8 32l3-3m18-18 3-3"/></g>`;
+      const cloud = '<path fill="#fff" d="M9 33a7 7 0 0 1-1-14 10.9 10.9 0 0 1 20.9-2.4A8.3 8.3 0 1 1 31 33Z"/>';
+      const icons = {
+        sun, cloud,
+        partly: `<g transform="translate(14 -1) scale(.67)">${sun}</g><g transform="translate(0 6) scale(.88)">${cloud}</g>`,
+        rain: `<g transform="translate(2 -3) scale(.9)">${cloud}</g><path d="M12 30l-2 5m11-5-3 8m11-8-2 5" stroke="#73ddff" stroke-width="3" stroke-linecap="round"/>`,
+        moon: '<path fill="#fff6cd" d="M16 4a16.8 16.8 0 1 0 20 21A16 16 0 0 1 16 4"/>',
+        place: '<path fill="currentColor" d="M3 20 37 3 22 37l-4-13Z"/>',
+        clock: '<circle cx="20" cy="20" r="16"/><path d="M20 10v11l7 4"/>',
+        calendar: '<rect x="4" y="7" width="32" height="29" rx="6"/><path d="M4 15h32M12 4v6m16-6v6M12 22h2m5 0h2m5 0h2M12 29h2m5 0h2"/>',
+        air: '<path d="M4 14h14a5 5 0 1 0-5-5M3 21h28a5 5 0 1 0-5-5M7 28h15a4.5 4.5 0 1 1-4.5 4.5"/>',
+        sunset: '<path d="M2 28h36M9 34h22M10 28a10 10 0 0 1 20 0M3 19l3 1m28 0 3-1M20 3v10m-4-4 4 4 4-4"/>',
+        alert: '<path d="M17 6q3-5 6 0l15 25q2 4-3 4H5q-5 0-3-4Z"/><path d="M20 14v9m0 6v.2"/>',
+        list: '<path d="M5 9h2m7 0h21M5 20h2m7 0h21M5 31h2m7 0h21"/>'
+      };
+      const label = {sun:'晴',partly:'晴间多云',cloud:'多云',rain:'雨',moon:'晴夜'}[kind];
+      return `<svg class="wx-icon" viewBox="0 0 40 40" fill="none" ${label ? `role="img" aria-label="${label}"` : 'aria-hidden="true" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"'}>${icons[kind]}</svg>`;
+    }
+
+    // 仅为原型示例。横排和纵排共用温度范围，温度条按全周的最低、最高温定位。
+    const forecastDays = [
+      ['周一','partly',21,29], ['周二','partly',20,28], ['周三','rain',19,25],
+      ['周四','rain',18,23], ['周五','cloud',19,26], ['周六','sun',22,30], ['周日','sun',23,31]
+    ];
+    const low = Math.min(...forecastDays.map(day => day[2]));
+    const high = Math.max(...forecastDays.map(day => day[3]));
+    const dayRows = forecastDays.map(([day,icon,min,max],i) =>
+      `<div class="wx-day"><span>${i ? day : '今天'}</span>${weatherIcon(icon)}<span class="wx-low">${min}°</span>
+        <span class="wx-range" style="--start:${100*(min-low)/(high-low)}%;--end:${100*(high-max)/(high-low)}%"></span><span>${max}°</span></div>`
+    ).join('');
+    const hours = [
+      ['现在','partly',26], ['15时','sun',27], ['16时','sun',28], ['17时','partly',27],
+      ['18时','cloud',25], ['19时','moon',23], ['20时','moon',22]
+    ];
+    const hourStrip = `<div class="wx-hours">${hours.map(([time,icon,temp]) =>
+      `<div><span>${time}</span>${weatherIcon(icon)}<b>${temp}°</b></div>`).join('')}</div>`;
+    const city = `<div class="wx-city">上海${weatherIcon('place')}</div>`;
+    const conditions = `<div class="wx-now"><div>${city}<div class="wx-temp">26°</div></div>
+      <div class="wx-sky">${weatherIcon('partly')}<div>晴间多云</div><div class="wx-extremes">最高 29°　最低 21°</div></div></div>`;
+    const details = '<div class="wx-details"><span>体感 28°</span><span>湿度 62%</span><span>风速 3.2 m/s</span></div>';
+    const daily = `<div class="wx-days">${dayRows}</div>`;
+    const heading = (icon,title) => `<div class="wx-title">${weatherIcon(icon)}${title}</div>`;
+    const sunPath = `<div class="wx-path" aria-hidden="true">
+      <svg viewBox="0 0 300 80" preserveAspectRatio="none">
+        <path d="M0 73Q26 73 52 51M248 51Q274 73 300 73" fill="none" stroke="#fff6" stroke-width="3"/>
+        <path d="M52 51C76 32 103 8 150 8S224 32 248 51" fill="none" stroke="#ffebbb" stroke-width="3"/>
+      </svg><i></i></div>`;
+    const weatherCards = {
+      current: ['partly', '实时天气', 2,2, conditions + details + hourStrip + daily],
+      wide: ['sun', '横向天气', 4,2, conditions + details + hourStrip + daily],
+      hourly: ['clock', '逐小时预报', 4,2,
+        heading('clock','逐小时预报') + '<div class="wx-note">降雨概率较低</div>' + hourStrip + details],
+      weekly: ['calendar', '七日天气', 4,2, heading('calendar','七日天气') + daily],
+      air: ['air', '空气质量', 2,2, `${heading('air','空气质量')}
+        <div class="wx-value">32 <span>优</span></div>
+        <div class="wx-scale" aria-label="空气质量指数 32"></div>
+        <div class="wx-info">空气清新，适宜户外活动</div><div class="wx-caption">PM2.5　12 μg/m³</div>`],
+      sunset: ['sunset', '日出日落', 2,2, `${heading('sunset','日落')}<div class="wx-value">19:18</div>${sunPath}
+        <div class="wx-info">日出　05:02</div><div class="wx-caption">白昼时长　14 小时 16 分钟</div>`],
+      alert: ['alert', '天气预警', 2,2, `${heading('alert','天气预警')}
+        <div class="wx-warning">${weatherIcon('rain')}<strong>暴雨蓝色预警</strong></div>
+        <div class="wx-info">预计未来 6 小时有明显降雨，请注意出行安全。</div>`],
+      weeklist: ['list', '纵向天气预报', 2,4, heading('calendar','一周天气') + daily]
+    };
+    const weatherConfigs = {};
+    for(const [key,[icon,name,w,h,content]] of Object.entries(weatherCards)) {
+      const type = 'weather-' + key;
+      const preview = library.querySelector(`[data-type="${type}"] .mini-preview`);
+      preview.classList.add('wx-' + key);
+      preview.innerHTML = weatherIcon(icon);
+      weatherConfigs[type] = {name,w,h,cls:'weather-widget',html:`<div class="wx wx-${key}">${content}</div>`};
+    }
+
 
     const configs = {
       analog: {
@@ -619,14 +818,7 @@
       'countdown-progress': {name:'目标进度',w:4,h:2,cls:'countdown-widget',target:'2027-05-01T00:00:00',html:`<div class="cd-progress"><div class="countdown-kicker">MILESTONE TRACKER</div><div class="countdown-title">年度目标 · 完成最后一段冲刺</div><div class="countdown-number"><span class="cd-days">--</span><span style="font-size:14px;letter-spacing:0"> 天后截止</span></div><div class="progress-track"><div class="progress-fill"></div></div><div class="progress-foot"><span>已完成 68%</span><span>目标日 2027.05.01</span></div></div>`},
       'countdown-birthday': {name:'生日纪念',w:2,h:2,cls:'countdown-widget',target:'2027-04-20T00:00:00',html:`<div class="cd-birthday"><div class="countdown-kicker">HAPPY BIRTHDAY</div><div class="countdown-title">距离生日还有</div><div class="birthday-days"><span class="cd-days">--</span><small>天</small></div><div class="countdown-sub">下一次吹蜡烛的日子，正在靠近 🎂</div></div>`},
       'search-bar': {name:'简约搜索框',w:4,h:1,cls:'search-widget',html:`<div class="search-content"><form class="search-form" data-engine="google" role="search"><div class="search-field"><span class="search-engine-icon" aria-label="Google 搜索引擎"><svg viewBox="0 0 48 48" role="img" aria-hidden="true"><path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11c-.5 2.5-1.9 4.6-4.1 6v5.1h6.6c3.9-3.6 6.1-8.8 6.1-14.8Z"/><path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.5-4.8l-6.6-5.1c-1.8 1.2-4.1 2-6.9 2-5.3 0-9.8-3.6-11.4-8.4H5.8v5.3C9.2 39.6 16 44 24 44Z"/><path fill="#FBBC05" d="M12.6 27.7c-.4-1.2-.7-2.4-.7-3.7s.2-2.5.7-3.7V15H5.8C4.4 17.7 3.6 20.8 3.6 24s.8 6.3 2.2 9l6.8-5.3Z"/><path fill="#EA4335" d="M24 11.2c3 0 5.7 1 7.8 3.1l5.8-5.8C34.1 5.2 29.5 3.4 24 3.4c-8 0-14.8 4.4-18.2 11.6l6.8 5.3c1.6-4.8 6.1-9.1 11.4-9.1Z"/></svg></span><input name="q" type="search" placeholder="搜索网页或输入关键词" autocomplete="off" aria-label="搜索网页或输入关键词"><button class="search-submit" type="submit" aria-label="搜索"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg></button></div></form></div>`},
-      'weather-current': {name:'实时天气',w:2,h:2,cls:'weather-widget',html:`<div class="weather sunny"><div class="loc">📍 上海 · 中国</div><div class="mainrow"><div><div class="temp">26°</div><div class="desc">晴间多云 · 体感 28°</div></div><div class="sun">🌤️</div></div><div class="meta"><span>最高 29°</span><span>最低 21°</span><span>湿度 62%</span></div></div>`},
-      'weather-wide': {name:'横向天气',w:4,h:2,cls:'weather-widget',html:`<div class="weather glass"><div class="loc">📍 上海 · 中国　　周一 6月16日</div><div class="mainrow"><div><div class="temp">26°</div><div class="desc">晴间多云　空气清新，适合户外活动</div><div class="meta"><span>最高 29°</span><span>最低 21°</span><span>湿度 62%</span><span>风速 3.2 m/s</span></div></div><div class="sun">🌤️</div></div></div>`},
-      'weather-hourly': {name:'逐小时预报',w:4,h:2,cls:'weather-widget',html:`<div class="hourly"><div class="cardtitle">未来 12 小时 <span style="float:right;opacity:.7;font-weight:400">降雨概率较低</span></div><div class="hours">${[['现在','🌤️','26°'],['15时','☀️','27°'],['16时','☀️','28°'],['17时','🌤️','27°'],['18时','🌥️','25°'],['19时','🌙','23°'],['20时','🌙','22°']].map(x=>`<div class="hour">${x[0]}<i>${x[1]}</i><b>${x[2]}</b></div>`).join('')}</div></div>`},
-      'weather-weekly': {name:'七日天气',w:4,h:2,cls:'weather-widget',html:`<div class="forecast"><div class="cardtitle">未来七天 <span style="float:right;color:#9a9db0;font-weight:400">本周天气趋势</span></div><div class="days">${[['周一','☀️','29°','21°'],['周二','🌤️','28°','20°'],['周三','🌦️','25°','19°'],['周四','🌧️','23°','18°'],['周五','⛅','26°','19°'],['周六','☀️','30°','22°'],['周日','☀️','31°','23°']].map(x=>`<div class="day">${x[0]}<i>${x[1]}</i><b>${x[2]}</b><br>${x[3]}</div>`).join('')}</div></div>`},
-      'weather-air': {name:'空气质量',w:2,h:2,cls:'weather-widget',html:`<div class="air"><div class="cardtitle">空气质量 <span style="float:right;font-size:11px;font-weight:500">实时监测</span></div><div class="aqi">32 <small style="font-size:14px">优</small></div><div style="font-size:11px;opacity:.75">空气清新，适宜户外活动</div><div class="progress"></div><div style="font-size:11px;display:flex;justify-content:space-between"><span>PM2.5　12 μg/m³</span><span>良好</span></div></div>`},
-      'weather-sunset': {name:'日出日落',w:2,h:2,cls:'weather-widget',html:`<div class="sunset"><div class="cardtitle">日出 · 日落</div><div class="arc"><span class="sunball">☀️</span></div><div style="display:flex;justify-content:space-between;font-size:12px"><span>日出 <b style="display:block;font-size:18px;margin-top:4px">05:02</b></span><span style="text-align:right">日落 <b style="display:block;font-size:18px;margin-top:4px">19:18</b></span></div><div style="font-size:11px;opacity:.8;margin-top:9px">今日白昼时长 14小时16分钟</div></div>`},
-      'weather-alert': {name:'天气预警',w:2,h:2,cls:'weather-widget',html:`<div class="alert"><div class="cardtitle">天气预警 <span style="float:right;font-size:11px;font-weight:500">当前生效</span></div><div class="alertline"><div class="alerticon">🌧️</div><div><strong>暴雨蓝色预警</strong><p>预计未来 6 小时有明显降雨，请注意出行安全。</p></div></div></div>`},
-      'weather-weeklist': {name:'纵向天气预报',w:2,h:4,cls:'weather-widget',html:`<div class="forecast"><div class="cardtitle">一周天气</div><div class="days">${[['今天','🌤️','29° / 21°'],['周二','☀️','28° / 20°'],['周三','🌦️','25° / 19°'],['周四','🌧️','23° / 18°'],['周五','⛅','26° / 19°'],['周六','☀️','30° / 22°']].map(x=>`<div class="day">${x[0]}<i>${x[1]}</i><b>${x[2]}</b></div>`).join('')}</div></div>`}
+      ...weatherConfigs
     };
 
     function formatDate(date, options) {
@@ -752,7 +944,7 @@
       countLabel.textContent = `${n} 个组件`;
       const empty = grid.querySelector('.empty-state');
       if(n === 0 && !empty) {
-        grid.innerHTML = `<div class="empty-state"><div class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2" stroke-linecap="round" stroke-linejoin="round"/></svg></div><strong>画布还是空的</strong><span>从左侧挑选时钟、天气、倒计时或简约搜索框，<br>拖到这里，开始搭建你的专属网页桌面。</span></div>`;
+        grid.innerHTML = `<div class="empty-state"><div class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2" stroke-linecap="round" stroke-linejoin="round"/></svg></div><strong>画布还是空的</strong><span>点击组件库中的卡片，或将它拖到这里。</span></div>`;
       } else if(n > 0 && empty) {
         empty.remove();
       }
@@ -859,7 +1051,7 @@
       }
     });
 
-    function addDefaults() {
+    function loadExample() {
       grid.innerHTML = '';
       addWidget('analog');
       addWidget('digital');
@@ -900,7 +1092,7 @@
       setTimeout(() => URL.revokeObjectURL(url),1000);
     }
 
-    document.getElementById('resetBtn').addEventListener('click',addDefaults);
+    document.getElementById('exampleBtn').addEventListener('click',loadExample);
     document.getElementById('exportBtn').addEventListener('click',exportBoard);
 
     const tick = () => {
@@ -908,8 +1100,7 @@
       grid.querySelectorAll('.clock-widget').forEach(widget => updateWidget(widget,now));
       todayLabel.textContent = formatDate(now,{year:'numeric',month:'long',day:'numeric',weekday:'long'});
     };
-    if(grid.querySelectorAll('.clock-widget').length === 0) addDefaults();
-    else refreshCount();
+    refreshCount();
     tick();
     setInterval(tick,1000);
   })();

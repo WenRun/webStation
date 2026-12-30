@@ -62,9 +62,6 @@ public class CardRules {
 
     public void checkGuestCard(CardRow card) {
         plugins.require(card.getType()).validateGuest(card.getConfig());
-        if (card.getAppearance() != null) {
-            throw new RequestFailure(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "访客工作区不使用个人卡片外观。");
-        }
     }
 
     public void checkQuota(long count, long dataBytes) {

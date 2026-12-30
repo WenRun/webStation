@@ -21,6 +21,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 import wenrun.webStation.account.SessionIdentity;
 import wenrun.webStation.http.RequestFailure;
+import wenrun.webStation.media.storage.MediaStorageService;
+import wenrun.webStation.media.storage.MediaStorageTypes;
 import wenrun.webStation.site.SiteMapper;
 import wenrun.webStation.workspace.WorkspaceAccess;
 
@@ -38,15 +40,17 @@ public class MediaAssetService {
     private final MediaStore store;
     private final SiteMapper site;
     private final WorkspaceAccess workspaces;
+    private final MediaStorageService storage;
     private final TransactionTemplate transaction;
     private final Semaphore processors = new Semaphore(2);
 
     public MediaAssetService(MediaAssetMapper assets, MediaStore store, SiteMapper site, WorkspaceAccess workspaces,
-                             PlatformTransactionManager transactions) {
+                             MediaStorageService storage, PlatformTransactionManager transactions) {
         this.assets = assets;
         this.store = store;
         this.site = site;
         this.workspaces = workspaces;
+        this.storage = storage;
         transaction = new TransactionTemplate(transactions);
     }
 
@@ -113,15 +117,81 @@ public class MediaAssetService {
     }
 
     private List<Upload> stageAll(SessionIdentity identity, MediaPurpose purpose, List<Prepared> images) {
-        return transaction.execute(status -> {
-            // 只有暂存登记会增加全站存量；先锁站点单例，再锁账号和工作区。
-            if (site.lockSettings() == null) throw storageUnavailable();
-            workspaces.lockForWrite(identity);
-            long bytes = images.stream().mapToLong(Prepared::size).sum();
-            int count = images.size();
-            requireStorage(identity.workspaceId(), purpose, count, bytes, true);
-            return images.stream().map(image -> stage(identity, purpose, image)).toList();
-        });
+        // 存储写入（远端是秒级网络 I/O）放在事务外，不拿站点锁等待远端；
+        // 登记失败或回滚时按已写入位置回滚清理，不留孤儿版本。
+        var placed = images.stream().map(image -> place(identity.workspaceId(), purpose, image)).toList();
+        try {
+            return transaction.execute(status -> {
+                // 只有暂存登记会增加全站存量；先锁站点单例，再锁账号和工作区。
+                if (site.lockSettings() == null) throw storageUnavailable();
+                workspaces.lockForWrite(identity);
+                long bytes = placed.stream().mapToLong(item -> item.asset().sizeBytes()
+                        + (item.asset().mobileSizeBytes() == null ? 0 : item.asset().mobileSizeBytes())).sum();
+                requireStorage(identity.workspaceId(), purpose, placed.size(), bytes, true);
+                var uploads = new ArrayList<Upload>(placed.size());
+                for (var item : placed) {
+                    registerRollback(item);
+                    uploads.add(upload(item));
+                }
+                return uploads;
+            });
+        } catch (RuntimeException failure) {
+            placed.forEach(item -> item.cleanup().run());
+            throw failure;
+        }
+    }
+
+    /** 已写入存储待登记的版本：带存储位置与回滚清理动作。 */
+    private record Placed(MediaAssetMapper.Asset asset, Runnable cleanup) {}
+
+    /** 在事务外把消毒产物写入当前后端（本地盘或站点配置的图床），远端任一版本失败即清掉已传版本。 */
+    private Placed place(String workspaceId, MediaPurpose purpose, Prepared image) {
+        String id = UUID.randomUUID().toString();
+        String type = storage.backendType();
+        boolean background = purpose == MediaPurpose.BACKGROUND;
+        byte[] primary = image.primary().bytes();
+        byte[] mobile = image.mobile() == null ? null : image.mobile().bytes();
+        if (MediaStorageService.LOCAL.equals(type)) {
+            var asset = asset(id, workspaceId, purpose, image, mobile, type, null);
+            try {
+                store.write(asset, primary, mobile);
+            } catch (IOException failed) {
+                throw storageUnavailable();
+            }
+            return new Placed(asset, () -> store.remove(id));
+        }
+        var locators = new ArrayList<String>(background ? 2 : 1);
+        try {
+            var remote = storage.require(type);
+            locators.add(remote.put(MediaPaths.objectKey(id, background, false),
+                    background ? "image/jpeg" : "image/png", primary));
+            if (mobile != null) {
+                locators.add(remote.put(MediaPaths.objectKey(id, true, true), "image/jpeg", mobile));
+            }
+        } catch (RuntimeException failure) {
+            cleanupLocators(type, locators);
+            throw storageUnavailable();
+        }
+        var asset = asset(id, workspaceId, purpose, image, mobile, type, MediaStorageTypes.writeLocators(locators));
+        return new Placed(asset, () -> storage.cleanupQuietly(type, asset.remoteUrl()));
+    }
+
+    private static MediaAssetMapper.Asset asset(String id, String workspaceId, MediaPurpose purpose, Prepared image,
+                                                byte[] mobile, String storageType, String remoteUrl) {
+        var primary = image.primary();
+        return new MediaAssetMapper.Asset(id, workspaceId, purpose.code, primary.bytes().length,
+                primary.width(), primary.height(), mobile == null ? null : mobile.length, storageType, remoteUrl);
+    }
+
+    /** 远端上传中断时删除已传出的版本；删除本身失败只记日志，不留死循环。 */
+    private void cleanupLocators(String type, List<String> locators) {
+        if (locators.isEmpty()) return;
+        try {
+            var remote = storage.require(type);
+            for (String locator : locators) remote.delete(locator);
+        } catch (RuntimeException failure) {
+            // 与 cleanupQuietly 相同的兜底：对象键由随机 ID 派生，孤儿对象不影响站点运行。
+        }
     }
 
     private void requireStorage(String workspaceId, MediaPurpose purpose, int count, long bytes, boolean staged) {
@@ -144,32 +214,35 @@ public class MediaAssetService {
         }
     }
 
-    private Upload stage(SessionIdentity identity, MediaPurpose purpose, Prepared image) {
-        var asset = persist(identity.workspaceId(), purpose, image, false);
-        return new Upload(asset.id(), MediaPaths.privateUrl(asset.id()), asset.width(), asset.height());
+    /** 在已开启的事务内登记一个版本；导入恢复批量小且罕见，接受事务内等待远端上传。 */
+    private MediaAssetMapper.Asset persist(String workspaceId, MediaPurpose purpose, Prepared image, boolean restored) {
+        var placed = place(workspaceId, purpose, image);
+        registerRollback(placed);
+        int inserted = restored ? assets.insertRestoredIcon(placed.asset()) : assets.insertStage(placed.asset());
+        if (inserted != 1) {
+            placed.cleanup().run();
+            throw new IllegalStateException("无法登记已校验的媒体资源。");
+        }
+        return placed.asset();
     }
 
-    private MediaAssetMapper.Asset persist(String workspaceId, MediaPurpose purpose, Prepared image, boolean restored) {
-        String id = UUID.randomUUID().toString();
-        var file = image.primary();
-        byte[] mobile = image.mobile() == null ? null : image.mobile().bytes();
-        var asset = new MediaAssetMapper.Asset(id, workspaceId, purpose.code, file.bytes().length,
-                file.width(), file.height(), mobile == null ? null : mobile.length);
+    /** 回滚才清理已写入的版本；提交后由暂存过期与回收流程接管。 */
+    private void registerRollback(Placed placed) {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCompletion(int status) {
-                // 确认回滚才删除文件；任一版本写入失败也清除已经落盘的版本。
-                if (status == STATUS_ROLLED_BACK) store.remove(id);
+                if (status == STATUS_ROLLED_BACK) placed.cleanup().run();
             }
         });
-        try {
-            store.write(asset, file.bytes(), mobile);
-        } catch (IOException failed) {
-            throw storageUnavailable();
+    }
+
+    private Upload upload(Placed placed) {
+        var asset = placed.asset();
+        if (assets.insertStage(asset) != 1) {
+            placed.cleanup().run();
+            throw new IllegalStateException("无法登记已校验的媒体资源。");
         }
-        int inserted = restored ? assets.insertRestoredIcon(asset) : assets.insertStage(asset);
-        if (inserted != 1) throw new IllegalStateException("无法登记已校验的媒体资源。");
-        return asset;
+        return new Upload(asset.id(), MediaPaths.privateUrl(asset.id()), asset.width(), asset.height());
     }
 
     /** 备份也要通过同一静态 PNG 解码、尺寸与并行限制，不信任文件声明。 */
@@ -188,7 +261,9 @@ public class MediaAssetService {
         long bytes = 0;
         for (var asset : assets.boundCardIcons(workspaceId)) {
             if (!ids.contains(asset.id())) continue;
-            var content = store.read(asset);
+            byte[] content = MediaStorageService.LOCAL.equals(asset.storageType())
+                    ? store.read(asset)
+                    : storage.readRemote(asset.storageType(), asset.remoteUrl(), asset.id(), false);
             if (content == null || (bytes += content.length) > CARD_ICON_BYTES) throw backupIconUnavailable();
             files.put(asset.id(), content);
         }
@@ -249,7 +324,9 @@ public class MediaAssetService {
 
     private void bind(SessionIdentity identity, String id, MediaPurpose purpose) {
         var next = MediaPaths.validId(id) ? assets.lockStage(id, identity.workspaceId(), purpose.code) : null;
-        if (next == null || !store.available(next) || assets.bindStage(id, identity.workspaceId(), purpose.code) != 1) throw notFound();
+        // 远端暂存刚由本服务写入且在 15 分钟窗口内，没有本地文件可核对，信任登记即可。
+        if (next == null || (MediaStorageService.LOCAL.equals(next.storageType()) && !store.available(next))
+                || assets.bindStage(id, identity.workspaceId(), purpose.code) != 1) throw notFound();
     }
 
     public Content readPrivate(SessionIdentity identity, String id, String variant) {
@@ -262,9 +339,14 @@ public class MediaAssetService {
         return read(assets.readPublic(id), variant);
     }
 
+    /** 按登记的存储位置取字节：本地盘直读，远端走代理回源（带界缓存）；回源失败按 503 上抛。 */
     private Content read(MediaAssetMapper.Asset asset, String variant) {
         if (variant != null && !"mobile".equals(variant)) throw notFound();
-        byte[] bytes = asset == null ? null : store.read(asset, variant != null);
+        boolean mobile = variant != null;
+        byte[] bytes;
+        if (asset == null) bytes = null;
+        else if (MediaStorageService.LOCAL.equals(asset.storageType())) bytes = store.read(asset, mobile);
+        else bytes = storage.readRemote(asset.storageType(), asset.remoteUrl(), asset.id(), mobile);
         if (bytes == null) throw notFound();
         return new Content(bytes, asset.background() ? "image/jpeg" : "image/png");
     }

@@ -22,7 +22,7 @@ function stableJson(value: unknown) {
 
 const sameContent = (a: SavedCard, b: SavedCard) => a.title === b.title && a.style === b.style
   && stableJson(a.config) === stableJson(b.config)
-  && stableJson(a.appearance ?? null) === stableJson(b.appearance ?? null)
+  && stableJson(a.appearance ?? {}) === stableJson(b.appearance ?? {})
 
 function samePosition(a?: GridPosition, b?: GridPosition) {
   return a === b || (!!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h)
