@@ -1,309 +1,173 @@
-/*
- * 时钟卡的六种样式，取自 docs/plugin/clock-widget-studio.html（时光组件设计稿）。
- * 外壳沿用平台 .tile 盒子（14px 圆角、溢出裁剪、容器查询容器），内部配色、渐变与排版逐样式还原。
- * 设计稿的 2×2 / 4×2 / 4×4 尺寸变体改写为四档密度：
- *   ≤239px 紧凑（优先保留时间）、240–419px 默认、420–559px 加宽、≥560px 大幅面。
- * 档位由 View 组件按卡片外宽测量后写入根元素 data-tier（容器查询不能作用于容器自身，
- * 根级 padding 与布局必须按属性选择器分层）；后代样式仍可用 cqw 单位按内容盒缩放。
- */
-.tile.clock { container-type: inline-size; isolation: isolate; }
+/* 时钟视觉基线 docs/plugin/clock-widget-studio.html，按卡片内容盒尺寸响应。 */
+.tile.clock {
+  container-type: size; border: 0; padding: 0; gap: 0; border-radius: 23px;
+  box-shadow: 0 13px 29px rgba(33,39,68,.12), inset 0 1px 0 rgba(255,255,255,.22);
+  font-variant-numeric: tabular-nums; letter-spacing: -.015em;
+}
+.tile.clock:hover { box-shadow: 0 17px 35px rgba(33,39,68,.16), inset 0 1px 0 rgba(255,255,255,.28); }
+    .tile.clock{container-type:size;border:0;font-variant-numeric:tabular-nums;letter-spacing:-.015em}
+    .tile.clock .clock-panel{width:100%;height:100%;display:flex;align-items:center;justify-content:center;position:relative;isolation:isolate;overflow:hidden;border-radius:inherit}
+    .tile.clock .clock-panel::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 1px 1px #fff6,inset 0 0 0 1px #1424480d;pointer-events:none}
+    .tile.clock .local-date{font-size:clamp(10px,min(5.6cqw,7.5cqh),20px);font-weight:500;white-space:nowrap;letter-spacing:.025em}
+    .tile.clock time{white-space:nowrap;line-height:1}
+    @media(max-width:560px){.tile.clock:has(.widget-actions) .clock-panel{padding-top:26px}}
 
-.widget-head {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  font-size: 10px; font-weight: 800; letter-spacing: .025em; position: relative; z-index: 2; min-width: 0;
-}
-/* 左侧是样式固定标签（不入实例名称），超窄档可省略，右侧标语始终完整。 */
-.widget-head span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.widget-head span:last-child { font-size: 9px; font-weight: 650; opacity: .68; white-space: nowrap; }
+    /* 经典指针：精钢表圈、陶瓷盘面、三点位日期窗。 */
+    .tile.clock.style-analog{--tile-background:radial-gradient(ellipse at 25% 0,#515963,#262b34 58%,#171b21);color:#fcfaf5}
+    .tile.clock .bezel{
+      flex:none;aspect-ratio:1;width:min(89cqw,88cqh);border-radius:50%;padding:min(2.1cqw,2.1cqh);
+      background:repeating-conic-gradient(#fff2 0deg,#1112 .16deg,transparent .32deg),
+        conic-gradient(#797f89,#fafaf4 11%,#959ba6 25%,#414653 33%,#dad9d1 45%,#868c93 55%,#e6e6e3 68%,#4e545f 76%,#eeede5 91%,#797f89);
+      box-shadow:0 0 0 1px #090b1170,0 3px 5px #090c116b,0 9px 25px #07091166,inset 0 1px 1px white,inset 0 -2px 2px #10121888
+    }
+    .tile.clock .dial{width:100%;height:100%;display:block;color:#22252b;border-radius:50%;font-size:18px;font-weight:550;
+      background:radial-gradient(circle at 46% 43%,#fffef9,#f4f2ea 72%,#d4d3d1);
+      box-shadow:0 0 0 1px #202129ad,inset 0 2px 5px #161a2447}
+    .tile.clock .dial .dial-date{font-size:13px;font-weight:700}
+    .tile.clock .dial-hands{filter:drop-shadow(0 2px 1.1px #14141438)}
+    .tile.clock .analog-summary{position:absolute;width:1px;height:1px;clip-path:inset(100%);overflow:hidden}
+    @container (aspect-ratio > 1.55){
+      .tile.clock.style-analog .clock-panel{gap:7cqw}
+      .tile.clock.style-analog .bezel{width:min(40cqw,81cqh)}
+      .tile.clock .analog-summary{position:static;display:grid;gap:10px;width:auto;height:auto;clip-path:none;overflow:visible}
+      .tile.clock .analog-summary time{font-size:min(14cqw,32cqh);font-weight:240;letter-spacing:-.045em}
+      .tile.clock .analog-summary .local-date{font-size:min(3.6cqw,7cqh);color:#d3d6de}
+    }
+    @media(prefers-color-scheme:dark){
+      .tile.clock.style-analog .dial{background:radial-gradient(circle at 34% 20%,#363a44,#0c0f15);color:#fffdf5}
+    }
 
-/* 经典指针：深海蓝灰、金属刻度与纤细秒针 */
-.tile.clock.style-analog {
-  --tile-background: radial-gradient(circle at 82% 5%, #586382 0, #303954 34%, #1b2339 78%);
-  color: #fff; padding: 15px 16px 13px; display: flex; flex-direction: column;
-  border-color: rgba(255, 255, 255, .12);
-}
-.tile.clock.style-analog::before {
-  content: ""; position: absolute; inset: 0; background: linear-gradient(135deg, rgba(255, 255, 255, .1), transparent 38%);
-  pointer-events: none; z-index: 0;
-}
-.tile.clock.style-analog::after {
-  content: ""; position: absolute; width: 210px; height: 210px; border: 1px solid rgba(255, 255, 255, .075);
-  border-radius: 50%; right: -120px; top: -35px;
-  box-shadow: 0 0 0 18px rgba(255, 255, 255, .018), 0 0 0 42px rgba(255, 255, 255, .012); pointer-events: none;
-}
-.style-analog .widget-head { color: #dbe1f4; }
-.analog-bottom { display: flex; align-items: flex-end; justify-content: space-between; margin-top: auto; gap: 8px; position: relative; z-index: 2; }
-.analog-date { font-size: 10px; line-height: 1.5; color: #b8c1d9; }
-.analog-date strong { display: block; color: #fff; font-size: 12px; font-weight: 700; }
-.analog-zone { font-size: 9px; color: #9da9c8; white-space: nowrap; }
-.clock-face {
-  position: relative; width: clamp(88px, 48%, 116px); aspect-ratio: 1; border-radius: 50%; margin: 5px auto 1px;
-  background: radial-gradient(circle at 34% 25%, #56617f, #29334f 66%, #202941); border: 1px solid rgba(255, 255, 255, .36);
-  box-shadow: inset 0 0 0 5px rgba(255, 255, 255, .045), inset 0 -8px 20px rgba(0, 0, 0, .16), 0 8px 22px rgba(0, 0, 0, .19);
-  flex: none; z-index: 1;
-}
-.clock-face::before {
-  content: ""; position: absolute; inset: 8%; border-radius: 50%;
-  background: repeating-conic-gradient(from 0deg, rgba(255, 255, 255, .8) 0deg 1deg, transparent 1deg 6deg);
-  -webkit-mask: radial-gradient(circle, transparent 0 86%, #000 87% 100%);
-  mask: radial-gradient(circle, transparent 0 86%, #000 87% 100%);
-  opacity: .52;
-}
-.clock-face::after { content: ""; position: absolute; inset: 15%; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .075); }
-.dial-number { position: absolute; color: #e4e8f5; font-size: 8px; font-weight: 700; z-index: 1; transform: translate(-50%, -50%); opacity: .85; }
-.dial-number.n12 { left: 50%; top: 18%; }
-.dial-number.n3 { left: 81%; top: 50%; }
-.dial-number.n6 { left: 50%; top: 82%; }
-.dial-number.n9 { left: 19%; top: 50%; }
-.hand { position: absolute; left: 50%; bottom: 50%; width: 2px; border-radius: 5px; transform-origin: bottom center; z-index: 3; }
-.hand.hour { height: 25%; background: linear-gradient(#fff, #d7dced); width: 4px; margin-left: -2px; box-shadow: 0 0 5px rgba(255, 255, 255, .2); }
-.hand.minute { height: 34%; background: #e9edf8; width: 2px; margin-left: -1px; }
-.hand.second { height: 37%; background: #ff8c83; width: 1.5px; margin-left: -.75px; box-shadow: 0 0 5px rgba(255, 140, 131, .55); }
-.clock-pin {
-  position: absolute; width: 8px; height: 8px; background: #ff9188; border: 2px solid #f5f6ff; border-radius: 50%;
-  left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 4; box-shadow: 0 1px 4px rgba(0, 0, 0, .2);
-}
+    /* 轻盈数字：柔光玻璃与半透明弧面。 */
+    .tile.clock.style-digital{
+      --tile-background:radial-gradient(ellipse at 25% 100%,#b8f3fcce,transparent 47%),
+        radial-gradient(ellipse at 88% 0,#ffcfdfd9,transparent 50%),linear-gradient(130deg,#a3b8f4ba,#f8f6ff94 46%,#a49beecc);
+      backdrop-filter:blur(18px) saturate(135%);color:#1b2343
+    }
+    .tile.clock.style-digital .clock-panel{flex-direction:column;gap:min(5cqh,3cqw);
+      background:radial-gradient(ellipse 77% 142% at 19% -47%,transparent 76%,#fff4 85%,#fff9 85.4%,transparent 86%,#fff6 92%,transparent 94%),
+        radial-gradient(ellipse 70% 124% at 79% 157%,transparent 70%,#ffffff98 77%,transparent 78%,#ffffff65 85%,transparent 86%);
+      box-shadow:inset 0 0 1px 1px white,inset 0 4px 16px #fff9,inset 0 -5px 9px #7975c52e}
+    .tile.clock .glass-reading{display:flex;align-items:baseline;gap:.07em;font-size:min(27.5cqw,53cqh);line-height:1}
+    .tile.clock .glass-reading time{font-size:inherit;font-weight:210;letter-spacing:-.046em;text-shadow:0 1px 1px #fff9}
+    .tile.clock .glass-reading .seconds{font-size:.32em;font-weight:350;color:#444973;letter-spacing:-.05em}
+    .tile.clock.style-digital .local-date{color:#424966;font-weight:540;letter-spacing:.09em}
 
-/* 轻盈数字：高对比字阶、柔和紫雾和清爽信息侧栏 */
-.tile.clock.style-digital {
-  --tile-background: linear-gradient(125deg, #f7f5ff 0%, #eeedff 48%, #e7edff 100%);
-  color: #292b49; padding: 18px 21px; display: flex; flex-direction: column; isolation: isolate;
-  border-color: #e4e1f6;
-}
-.style-digital::before {
-  content: ""; position: absolute; width: 260px; height: 260px; border-radius: 50%; right: -95px; bottom: -185px;
-  background: rgba(255, 255, 255, .58); filter: blur(1px); z-index: -1;
-}
-.style-digital::after {
-  content: ""; position: absolute; width: 170px; height: 170px; border-radius: 50%; right: 8%; top: -130px;
-  border: 1px solid rgba(111, 105, 194, .1);
-  box-shadow: 0 0 0 18px rgba(111, 105, 194, .025), 0 0 0 36px rgba(111, 105, 194, .018); z-index: -1;
-}
-.style-digital .widget-head { color: #7772a8; }
-.digital-content { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: 1; position: relative; z-index: 1; min-height: 0; }
-.digital-time {
-  font-size: clamp(34px, 13cqw, 46px); line-height: 1; font-weight: 760; letter-spacing: -.085em;
-  font-variant-numeric: tabular-nums; white-space: nowrap; color: #292b49;
-}
-.digital-time .colon { display: inline-block; opacity: .7; animation: clockColonPulse 1.8s ease-in-out infinite; }
-@keyframes clockColonPulse { 50% { opacity: .28; } }
-.digital-right { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; min-width: 92px; }
-.digital-meridiem {
-  font-size: 10px; font-weight: 800; color: #7771b8; background: rgba(255, 255, 255, .64);
-  border: 1px solid rgba(128, 120, 201, .1); border-radius: 9px; padding: 5px 8px;
-}
-.digital-seconds {
-  font-size: 10px; font-weight: 800; color: #7771b8; background: rgba(255, 255, 255, .64);
-  border: 1px solid rgba(128, 120, 201, .1); border-radius: 9px; padding: 5px 8px; font-variant-numeric: tabular-nums;
-}
-.digital-date { font-size: 11px; color: #777991; white-space: nowrap; }
-.digital-greeting { font-size: 10px; color: #aaa9c1; }
+    /* 世界时钟：窄卡按行读，宽卡并排，方形大卡增加昼夜底图。 */
+    .tile.clock.style-world{--tile-background:linear-gradient(155deg,#eff2f5,#d5dce4);color:#222937}
+    .tile.clock.style-world .clock-panel{flex-direction:column}
+    .tile.clock .cities{display:flex;width:93%;justify-content:space-evenly;gap:2cqw}
+    .tile.clock .city{display:flex;align-items:center;flex:1;flex-direction:column;gap:min(2cqh,1.2cqw)}
+    .tile.clock .city .bezel{width:min(21cqw,44cqh);padding:0;background:none;box-shadow:0 1px 2px #26314035,0 4px 10px #283d5b21;margin-bottom:1cqh}
+    .tile.clock .city .dial{background:#fffefa;box-shadow:inset 0 0 0 1px #1423390d;font-size:26px}
+    .tile.clock .city.night .dial,.tile.clock .mini-world .dial:first-child{color:#fff;background:linear-gradient(130deg,#3c434e,#101723)}
+    .tile.clock .city-label{font-size:clamp(11px,min(3.4cqw,7cqh),17px);font-weight:600}
+    .tile.clock .city time{font-size:min(5.8cqw,12cqh);font-weight:450;letter-spacing:-.04em}
+    .tile.clock .city-offset{font-size:clamp(9px,min(2.7cqw,6cqh),13px);color:#5a6374;white-space:nowrap}
+    .tile.clock .city-map{display:none;width:90%;height:40%;color:#879eb5}
+    .tile.clock .city-map path:first-child{mask-image:radial-gradient(circle at center,#000 1.4px,transparent 1.55px);mask-size:4px 4px}
+    .tile.clock .night-region{fill:#435d8622}
+    @container (width < 280px){
+      .tile.clock .cities{flex-direction:column;width:89%;gap:5cqh}
+      .tile.clock .city{display:grid;grid-template-columns:auto 1fr auto;column-gap:2cqw;row-gap:0}
+      .tile.clock .city .bezel{grid-row:span 2;width:min(22cqw,19cqh);margin:0}
+      .tile.clock .city time{grid-column:3;grid-row:1/3;font-size:min(12cqw,11cqh);text-align:right}
+      .tile.clock .city-label{font-size:clamp(9px,7.5cqw,13px)}
+      .tile.clock .city-offset{font-size:clamp(8px,5.7cqw,11px)}
+    }
+    @container (height > 280px) and (width >= 280px){
+      .tile.clock .city-map{display:block;margin-bottom:3cqh;border-radius:14px;background:#ffffff47}
+      .tile.clock .city .bezel{width:min(20cqw,21cqh)}
+      .tile.clock .city{gap:1cqh}
+    }
 
-/* 世界时钟：分栏信息卡，城市、当地时间和日期一目了然 */
-.tile.clock.style-world {
-  --tile-background: linear-gradient(145deg, #f7faff, #edf3ff 68%, #e6edfc);
-  color: #34415f; padding: 17px 19px; display: flex; flex-direction: column; border-color: #e2e9f6;
-}
-.style-world::before {
-  content: ""; position: absolute; inset: 0; background: radial-gradient(circle at 100% 0%, rgba(255, 255, 255, .95), transparent 36%);
-  pointer-events: none;
-}
-.style-world .widget-head { color: #7d8bab; }
-.world-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 0; flex: 1; position: relative; z-index: 1; align-items: center; margin-top: 9px; min-height: 0; }
-.world-city { min-width: 0; padding: 2px 12px 2px 0; display: grid; grid-template-columns: 1fr; gap: 4px; position: relative; }
-.world-city + .world-city { padding-left: 15px; border-left: 1px solid rgba(123, 145, 188, .19); }
-.city-name { font-size: 11px; color: #4b5c7e; font-weight: 800; }
-.city-zone { font-size: 9px; color: #9aa8c4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.city-time {
-  font-size: clamp(19px, 9cqw, 28px); font-weight: 750; letter-spacing: -.065em; line-height: 1.05;
-  color: #34435f; font-variant-numeric: tabular-nums; white-space: nowrap;
-}
-.city-day { font-size: 9px; color: #8d9ab3; white-space: nowrap; }
+    /* 翻页数字：分割的上下半页使用同一条数字基线。 */
+    .tile.clock.style-flip{--tile-background:linear-gradient(150deg,#303033,#111113 70%);color:#f6f5ee}
+    .tile.clock.style-flip .clock-panel{flex-direction:column;gap:8cqh}
+    .tile.clock .flip-body{display:flex;align-items:center;justify-content:center;gap:min(2cqw,4cqh)}
+    .tile.clock .flip-body>span{width:min(1.5cqw,2.4cqh);aspect-ratio:1;border-radius:50%;background:#ff733a;box-shadow:0 min(6cqw,10cqh) #ff733a;transform:translateY(-200%)}
+    .tile.clock .flip-unit{
+      position:relative;width:min(39cqw,75cqh);height:min(41cqw,58cqh);perspective:520px;
+      font-size:min(28cqw,48cqh);font-weight:620;letter-spacing:-.055em;
+      background:#0e0e10;border-radius:.17em;box-shadow:0 1px 0 #ffffff18,0 0 0 2px #070709,0 8px 12px #0007
+    }
+    .tile.clock .flip-unit i{position:absolute;inset:0 0 50%;display:block;overflow:hidden;text-align:center;font-style:normal;backface-visibility:hidden;
+      background:linear-gradient(#454549,#343438);line-height:min(41cqw,58cqh);border-radius:.16em .16em 0 0;box-shadow:inset 0 1px 1px #ffffff30;transform-origin:bottom}
+    .tile.clock .flip-unit .lower{inset:50% 0 0;line-height:0;border-radius:0 0 .16em .16em;background:linear-gradient(#28282c,#3b3b40);transform-origin:top;color:#e8e7e1}
+    .tile.clock .flip-unit .upper.leaf{transform:rotateX(-90deg)}
+    .tile.clock .flip-unit .lower.leaf{transform:rotateX(90deg)}
+    .tile.clock .flip-unit::after{content:"";position:absolute;inset:50% 0 auto;height:2px;translate:0 -50%;background:#111115;box-shadow:0 1px #fff2}
+    .tile.clock .flip-unit::before{content:"";position:absolute;left:-2%;top:45%;width:104%;height:10%;border-radius:3px;z-index:2;
+      background:linear-gradient(90deg,#101014 2%,#808085 3%,#19191e 5%,transparent 5% 95%,#17171b 95%,#808085 97%,#101014 98%)}
+    .tile.clock.style-flip .local-date{color:#cbcbd0;letter-spacing:.07em}
 
-/* 翻页数字：深色机械翻牌与细微分割线 */
-.tile.clock.style-flip {
-  padding: 16px 17px; --tile-background: linear-gradient(145deg, #39425f, #252e49 58%, #1b2238);
-  color: #fff; display: flex; flex-direction: column; border-color: rgba(255, 255, 255, .12);
-}
-.style-flip::before {
-  content: ""; position: absolute; inset: 0; background: linear-gradient(130deg, rgba(255, 255, 255, .09), transparent 42%);
-  pointer-events: none;
-}
-.style-flip .widget-head { color: #d9def1; }
-.flip-body { flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px; position: relative; z-index: 1; min-height: 0; }
-.flip-meridiem { font-size: 11px; color: #9da8c8; align-self: flex-end; margin: 0 2px 9px; }
-.flip-digit {
-  font-size: clamp(30px, 14cqw, 45px); font-weight: 780; letter-spacing: -.07em;
-  background: linear-gradient(180deg, #28314d 0 49.2%, #161e34 49.5% 100%);
-  border: 1px solid rgba(255, 255, 255, .1); border-radius: 10px; padding: 10px 8px; min-width: 43px; text-align: center;
-  box-shadow: 0 8px 16px rgba(0, 0, 0, .25), inset 0 1px 0 rgba(255, 255, 255, .08);
-  font-variant-numeric: tabular-nums; position: relative;
-}
-.flip-digit::after {
-  content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px;
-  background: rgba(5, 10, 24, .5); box-shadow: 0 1px 0 rgba(255, 255, 255, .055);
-}
-.flip-colon { font-size: 27px; color: #9da8c8; margin: 0 1px 5px; }
-.flip-foot { display: flex; justify-content: space-between; color: #a7b1d0; font-size: 9px; letter-spacing: .02em; position: relative; z-index: 1; gap: 8px; }
+    /* 日历时钟：周一开周，宽卡增加本周，展开后按自然月排版。 */
+    .tile.clock.style-calendar{--tile-background:linear-gradient(154deg,#fff,#faf8f2);color:#282729}
+    .tile.clock.style-calendar .clock-panel{gap:6cqw;background:repeating-linear-gradient(0deg,#ac835006 0 1px,transparent 1px 3px)}
+    .tile.clock .tearoff{text-align:center;white-space:nowrap;display:grid;gap:4cqh}
+    .tile.clock .tearoff strong{font-size:clamp(10px,8cqw,8cqh);font-weight:600;color:#d43d30}
+    .tile.clock .tearoff b{font-size:min(44cqw,44cqh);letter-spacing:-.07em;line-height:.94;font-weight:430}
+    .tile.clock .tearoff time{font-size:min(8.6cqw,9cqh);letter-spacing:.015em;font-weight:450;color:#625e59}
+    .tile.clock .dates,.tile.clock .month-grid{display:none}
+    .tile.clock .dates>div{grid-template-columns:repeat(7,1fr);align-items:center;justify-items:center}
+    .tile.clock .dates span{display:grid;place-items:center;aspect-ratio:1;width:100%;line-height:1}
+    .tile.clock .dates span:nth-child(7n+6),.tile.clock .dates span:nth-child(7n){color:#af6157}
+    .tile.clock .dates span[aria-current]{background:#ef503f;color:white;border-radius:50%;font-weight:600}
+    .tile.clock .weekdays,.tile.clock .week-strip{display:grid}
+    .tile.clock .weekdays{color:#8b8783;font-size:.82em}
+    @container (width >= 270px) and (height < 280px){
+      .tile.clock .dates{display:block;width:57%;font-size:min(3.3cqw,8.5cqh)}
+      .tile.clock .tearoff strong,.tile.clock .tearoff time{font-size:min(3.3cqw,8cqh)}
+      .tile.clock .tearoff b{font-size:min(18cqw,40cqh)}
+    }
+    @container (height >= 280px){
+      .tile.clock.style-calendar .clock-panel{flex-direction:column;gap:3cqh}
+      .tile.clock .tearoff{display:flex;align-items:center;justify-content:space-between;width:86%}
+      .tile.clock .tearoff b,.tile.clock .week-strip{display:none}
+      .tile.clock .tearoff strong,.tile.clock .tearoff time{font-size:min(4.5cqw,5cqh)}
+      .tile.clock .dates{display:block;width:87%;font-size:min(4.3cqw,4.6cqh)}
+      .tile.clock .dates span{max-width:10cqh}
+      .tile.clock .month-grid{display:grid}
+    }
 
-/* 日历时钟：暖纸感底色、日期主视觉与时间陪衬 */
-.tile.clock.style-calendar {
-  padding: 16px 17px; --tile-background: linear-gradient(145deg, #fff9f4 0%, #ffefe7 62%, #fbe4dc 100%);
-  color: #795447; display: flex; flex-direction: column; border-color: #f4e2d8;
-}
-.style-calendar::before {
-  content: ""; position: absolute; width: 150px; height: 150px; border-radius: 50%; right: -72px; top: 33px;
-  background: rgba(255, 255, 255, .36); filter: blur(1px);
-}
-.style-calendar .widget-head { color: #b7806d; }
-.calendar-main { display: flex; align-items: center; justify-content: space-between; flex: 1; gap: 8px; position: relative; z-index: 1; min-height: 0; }
-.calendar-number {
-  font-size: clamp(49px, 21cqw, 67px); font-weight: 820; letter-spacing: -.09em; line-height: .96;
-  color: #d67e61; font-variant-numeric: tabular-nums;
-}
-.calendar-detail { text-align: right; }
-.calendar-month { font-size: 12px; font-weight: 800; color: #a86e58; }
-.calendar-week { font-size: 10px; color: #ba8b7b; margin-top: 5px; }
-.calendar-time { font-size: 11px; color: #9d766c; font-variant-numeric: tabular-nums; margin-top: 6px; }
-.calendar-bottom { font-size: 9px; color: #c09686; letter-spacing: .015em; position: relative; z-index: 1; }
-
-/* 极光时刻：蓝紫渐层、柔光与抽象光环 */
-.tile.clock.style-aurora {
-  padding: 18px 22px; color: #fff; display: flex; flex-direction: column;
-  --tile-background:
-    radial-gradient(ellipse at 80% 115%, rgba(244, 157, 192, .76), transparent 46%),
-    radial-gradient(ellipse at 12% -15%, rgba(121, 187, 210, .58), transparent 44%),
-    linear-gradient(118deg, #263e64 0%, #4d508b 59%, #70629c 100%);
-  border-color: rgba(255, 255, 255, .14);
-}
-.style-aurora::before {
-  content: ""; position: absolute; inset: -30% -10%;
-  background: linear-gradient(112deg, transparent 22%, rgba(255, 255, 255, .075) 43%, transparent 59%);
-  transform: rotate(-8deg); pointer-events: none;
-}
-.style-aurora::after {
-  content: ""; position: absolute; width: 220px; height: 220px; border: 1px solid rgba(255, 255, 255, .1);
-  border-radius: 50%; right: -72px; bottom: -160px;
-  box-shadow: 0 0 0 18px rgba(255, 255, 255, .025), 0 0 0 38px rgba(255, 255, 255, .02), 0 0 0 62px rgba(255, 255, 255, .015);
-}
-.style-aurora .widget-head { color: rgba(255, 255, 255, .8); }
-.aurora-content { display: flex; justify-content: space-between; align-items: center; gap: 15px; flex: 1; position: relative; z-index: 1; min-height: 0; min-width: 0; }
-.aurora-time {
-  font-size: clamp(43px, 20cqw, 65px); font-weight: 680; letter-spacing: -.085em; line-height: 1;
-  font-variant-numeric: tabular-nums; text-shadow: 0 4px 18px rgba(16, 22, 56, .12); white-space: nowrap;
-}
-.aurora-time .colon { opacity: .85; }
-.aurora-date { font-size: 11px; color: rgba(255, 255, 255, .76); margin-top: 9px; }
-.aurora-meridiem { margin-left: 7px; font-size: 10px; opacity: .82; }
-.aurora-orb {
-  width: 76px; height: 76px; border-radius: 50%; flex: none; margin-right: 10px; position: relative;
-  background: radial-gradient(circle at 34% 27%, #fff 0, #e6efff 9%, #b3b7ed 30%, #7776c4 61%, rgba(112, 100, 178, .12) 73%);
-  box-shadow: 0 0 36px rgba(201, 204, 255, .42), inset -10px -12px 18px rgba(26, 31, 75, .34);
-}
-.aurora-orb::after {
-  content: ""; position: absolute; inset: -18px; border: 1px solid rgba(255, 255, 255, .13);
-  border-radius: 50%; transform: rotate(-25deg) scaleY(.38);
-}
-
-/* 紧凑尺寸：优先保留时间，次要信息让位（对应设计稿 2×2 变体） */
-/* 以下 compact 档规则按卡片根元素上的 data-tier 生效（容器查询不能作用于容器自身）。 */
-  .tile.clock[data-tier="compact"].style-analog { padding: 13px 14px 11px; }
-  .clock-face { width: clamp(72px, 52%, 96px); }
-  .analog-zone { display: none; }
-
-  .tile.clock[data-tier="compact"].style-digital { padding: 14px 15px; }
-  .tile.clock[data-tier="compact"].style-digital .digital-content { align-items: flex-start; justify-content: center; flex-direction: column; gap: 10px; }
-  .tile.clock[data-tier="compact"].style-digital .digital-time { font-size: clamp(30px, 15cqw, 40px); }
-  .tile.clock[data-tier="compact"].style-digital .digital-right { flex-direction: row; align-items: center; gap: 7px; min-width: 0; flex-wrap: wrap; }
-  .tile.clock[data-tier="compact"].style-digital .digital-greeting { display: none; }
-
-  .tile.clock[data-tier="compact"].style-world { padding: 14px 15px; }
-  .tile.clock[data-tier="compact"].style-world .world-list { grid-template-columns: 1fr; gap: 8px; margin-top: 7px; }
-  .tile.clock[data-tier="compact"].style-world .world-city { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; gap: 2px 6px; padding: 0; border: 0; align-items: center; }
-  .tile.clock[data-tier="compact"].style-world .world-city:nth-child(n+3) { display: none; }
-  .tile.clock[data-tier="compact"].style-world .world-city + .world-city { padding-left: 0; }
-  .tile.clock[data-tier="compact"].style-world .city-zone { display: none; }
-  .tile.clock[data-tier="compact"].style-world .city-name { grid-column: 1; grid-row: 1; font-size: 10px; }
-  .tile.clock[data-tier="compact"].style-world .city-time { grid-column: 2; grid-row: 1 / 3; font-size: 20px; }
-  .tile.clock[data-tier="compact"].style-world .city-day { grid-column: 1; grid-row: 2; font-size: 8px; }
-
-  .tile.clock[data-tier="compact"].style-flip { padding: 13px 14px; }
-  .tile.clock[data-tier="compact"].style-flip .flip-digit { font-size: clamp(26px, 13cqw, 34px); min-width: 33px; padding: 8px 5px; }
-  .tile.clock[data-tier="compact"].style-flip .flip-colon { font-size: 20px; margin-bottom: 4px; }
-  .tile.clock[data-tier="compact"].style-flip .flip-foot { font-size: 8px; }
-
-  .tile.clock[data-tier="compact"].style-calendar { padding: 13px 14px; }
-  .tile.clock[data-tier="compact"].style-calendar .calendar-number { font-size: clamp(38px, 20cqw, 50px); }
-  .tile.clock[data-tier="compact"].style-calendar .calendar-bottom { display: none; }
-
-  .tile.clock[data-tier="compact"].style-aurora { padding: 14px 15px; }
-  .tile.clock[data-tier="compact"].style-aurora .aurora-time { font-size: clamp(30px, 14cqw, 40px); }
-  .tile.clock[data-tier="compact"].style-aurora .aurora-orb { width: 40px; height: 40px; margin: 0 3px 8px 0; }
-
-/* 加宽尺寸：横向展开信息（对应设计稿 4×2 变体） */
-/* 以下 wide 档规则按卡片根元素上的 data-tier 生效（容器查询不能作用于容器自身）。 */
-  .tile.clock[data-tier="wide"].style-analog { display: grid; grid-template-columns: 1fr 1.05fr; grid-template-rows: auto 1fr; column-gap: 12px; padding: 17px 19px; }
-  .tile.clock[data-tier="wide"].style-analog .widget-head { grid-column: 1 / -1; }
-  .tile.clock[data-tier="wide"].style-analog .clock-face { grid-column: 1; grid-row: 2; width: clamp(100px, 39%, 145px); align-self: center; margin: 0 auto; }
-  .tile.clock[data-tier="wide"].style-analog .analog-bottom { grid-column: 2; grid-row: 2; align-self: center; display: block; margin: 0; }
-  .tile.clock[data-tier="wide"].style-analog .analog-zone { display: inline-block; margin-top: 9px; }
-
-  .tile.clock[data-tier="wide"].style-digital { padding: 20px 23px; }
-  .tile.clock[data-tier="wide"].style-digital .digital-time { font-size: clamp(42px, 12cqw, 68px); }
-
-  .tile.clock[data-tier="wide"].style-flip { padding: 18px 20px; }
-  .tile.clock[data-tier="wide"].style-flip .flip-digit { font-size: clamp(45px, 11cqw, 57px); min-width: 74px; padding: 12px 13px; }
-  .tile.clock[data-tier="wide"].style-flip .flip-colon { font-size: 34px; }
-
-  .tile.clock[data-tier="wide"].style-calendar { padding: 18px 21px; }
-  .tile.clock[data-tier="wide"].style-calendar .calendar-main { justify-content: flex-start; gap: 25px; }
-  .tile.clock[data-tier="wide"].style-calendar .calendar-number { font-size: clamp(64px, 17cqw, 76px); }
-  .tile.clock[data-tier="wide"].style-calendar .calendar-detail { text-align: left; }
-  .tile.clock[data-tier="wide"].style-calendar .calendar-bottom { display: block; }
-
-  .tile.clock[data-tier="wide"].style-aurora { padding: 20px 24px; }
-  .tile.clock[data-tier="wide"].style-aurora .aurora-time { font-size: clamp(48px, 12cqw, 65px); }
-  .tile.clock[data-tier="wide"].style-aurora .aurora-orb { width: 88px; height: 88px; }
-
-/* 大幅面：进一步放大主视觉（对应设计稿 4×4 变体） */
-/* 以下 large 档规则按卡片根元素上的 data-tier 生效（容器查询不能作用于容器自身）。 */
-  .tile.clock[data-tier="large"].style-analog { padding: 21px 23px; }
-  .tile.clock[data-tier="large"].style-analog .clock-face { width: min(62%, 205px); margin: 26px auto 12px; }
-  .tile.clock[data-tier="large"].style-analog .analog-bottom { padding-top: 10px; }
-
-  .tile.clock[data-tier="large"].style-digital .digital-content { flex-direction: column; align-items: flex-start; justify-content: center; gap: 20px; }
-  .tile.clock[data-tier="large"].style-digital .digital-time { font-size: clamp(70px, 15cqw, 104px); }
-  .tile.clock[data-tier="large"].style-digital .digital-right { align-items: flex-start; flex-direction: row; flex-wrap: wrap; gap: 10px; }
-  .tile.clock[data-tier="large"].style-digital .digital-greeting { display: block; font-size: 12px; }
-
-  .tile.clock[data-tier="large"].style-world { padding: 22px 24px; }
-  .tile.clock[data-tier="large"].style-world .world-list { grid-template-columns: 1fr; gap: 0; margin-top: 13px; }
-  .tile.clock[data-tier="large"].style-world .world-city { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; align-items: center; gap: 4px 10px; padding: 13px 0; }
-  .tile.clock[data-tier="large"].style-world .world-city + .world-city { border-left: 0; border-top: 1px solid rgba(123, 145, 188, .19); padding-left: 0; }
-  .tile.clock[data-tier="large"].style-world .city-zone { display: block; grid-column: 1; grid-row: 2; }
-  .tile.clock[data-tier="large"].style-world .city-time { grid-column: 2; grid-row: 1 / 3; font-size: 37px; }
-  .tile.clock[data-tier="large"].style-world .city-day { display: none; }
-
-  .tile.clock[data-tier="large"].style-flip { padding: 23px 25px; }
-  .tile.clock[data-tier="large"].style-flip .flip-body { gap: 13px; }
-  .tile.clock[data-tier="large"].style-flip .flip-digit { font-size: clamp(78px, 17cqw, 112px); min-width: 130px; padding: 21px 20px; border-radius: 16px; }
-  .tile.clock[data-tier="large"].style-flip .flip-colon { font-size: 58px; }
-  .tile.clock[data-tier="large"].style-flip .flip-foot { font-size: 12px; }
-
-  .tile.clock[data-tier="large"].style-calendar { padding: 23px 25px; }
-  .tile.clock[data-tier="large"].style-calendar .calendar-main { justify-content: flex-start; gap: 35px; }
-  .tile.clock[data-tier="large"].style-calendar .calendar-number { font-size: clamp(100px, 24cqw, 150px); }
-  .tile.clock[data-tier="large"].style-calendar .calendar-month { font-size: 20px; }
-  .tile.clock[data-tier="large"].style-calendar .calendar-week { font-size: 14px; }
-  .tile.clock[data-tier="large"].style-calendar .calendar-time { font-size: 18px; }
-  .tile.clock[data-tier="large"].style-calendar .calendar-bottom { font-size: 11px; }
-
-  .tile.clock[data-tier="large"].style-aurora { padding: 23px 25px; }
-  .tile.clock[data-tier="large"].style-aurora .aurora-content { align-items: center; }
-  .tile.clock[data-tier="large"].style-aurora .aurora-time { font-size: clamp(74px, 16cqw, 104px); }
-  .tile.clock[data-tier="large"].style-aurora .aurora-date { font-size: 14px; margin-top: 13px; }
-  .tile.clock[data-tier="large"].style-aurora .aurora-orb { width: 130px; height: 130px; margin-right: 25px; }
-
-@media (prefers-reduced-motion: reduce) {
-  .digital-time .colon { animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
-}
+    /* 极光时刻：固定本地时段控制天色，不请求位置。 */
+    .tile.clock.style-aurora{--tile-background:linear-gradient(#253c76,#bc85aa 65%,#fdba93);color:white}
+    .tile.clock.style-aurora .clock-panel{flex-direction:column;gap:4cqh;text-shadow:0 1px 9px #1026505e}
+    .tile.clock.style-aurora time{font-size:min(29cqw,43cqh);font-weight:320;letter-spacing:-.055em}
+    .tile.clock.style-aurora .local-date{letter-spacing:.09em}
+    .tile.clock .landscape{position:absolute;inset:0;z-index:-1;background:linear-gradient(175deg,var(--top),var(--mid) 52%,var(--rim) 80%)}
+    .tile.clock .landscape::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 54% 46% at 50% 49%,#0d234820,transparent),linear-gradient(transparent 70%,#14223b30)}
+    .tile.clock .landscape svg{position:absolute;width:100%;height:48%;bottom:0;left:0;fill:var(--land)}
+    .tile.clock [data-sky="dawn"]{--top:#574996;--mid:#c080a1;--rim:#ffcca5;--land:#3e396c}
+    .tile.clock [data-sky="morning"]{--top:#3270b5;--mid:#74a9d0;--rim:#ffe6b9;--land:#34577c}
+    .tile.clock [data-sky="day"]{--top:#155397;--mid:#4795d6;--rim:#cce7f5;--land:#204475}
+    .tile.clock [data-sky="sunset"]{--top:#554781;--mid:#d47783;--rim:#ffb86f;--land:#36284c}
+    .tile.clock [data-sky="dusk"]{--top:#192957;--mid:#5a529c;--rim:#d69eb5;--land:#171e48}
+    .tile.clock [data-sky="night"]{--top:#09172e;--mid:#1e3666;--rim:#6387a5;--land:#0a1530}
+    .tile.clock .sky-orb{position:absolute;left:84%;top:17%;width:min(10cqw,15cqh);aspect-ratio:1;border-radius:50%;background:#fffde1;box-shadow:0 0 25px 7px #ffeda9aa,0 0 75px 25px #fff3c047}
+    .tile.clock [data-sky="dawn"] .sky-orb,.tile.clock [data-sky="sunset"] .sky-orb{top:57%;left:78%}
+    .tile.clock [data-sky="morning"] .sky-orb{left:9%;top:17%}
+    .tile.clock .sky-stars{display:none;position:absolute;inset:0;
+      background:radial-gradient(1px 1px at 10% 17%,white,transparent),radial-gradient(1.6px 1.6px at 64% 35%,#fff,transparent),radial-gradient(1px 1px at 43% 79%,#fffc,transparent);
+      background-size:43px 59px,111px 71px,73px 41px;mask-image:linear-gradient(black,transparent 88%)}
+    .tile.clock :is([data-sky="night"],[data-sky="dusk"]) .sky-stars{display:block}
+    .tile.clock :is([data-sky="night"],[data-sky="dusk"]) .sky-orb{top:14%;left:79%;background:transparent;box-shadow:inset -.38em -.2em #fffde4;transform:rotate(25deg)}
+    .tile.clock .sky-haze{position:absolute;inset:0 -10%;
+      background:radial-gradient(ellipse 34% 5% at 14% 35%,#fff5,transparent),radial-gradient(ellipse 24% 4% at 23% 32%,#fff4,transparent),radial-gradient(ellipse 36% 7% at 86% 55%,#fff6,transparent);
+      opacity:.66;animation:drift 32s ease-in-out infinite alternate}
+    .tile.clock [data-sky="night"] .sky-haze{background:radial-gradient(ellipse 80% 18% at 56% 52%,#48ffbf63,transparent);transform:rotate(-18deg)}
+    @keyframes drift{from{translate:-6% 0}to{translate:6% 0}}
+    @media(prefers-reduced-motion:reduce){.tile.clock *{animation:none!important;transition:none!important}}
+    @container (aspect-ratio < 1.8){
+      .tile.clock .clock-panel[data-sky] .sky-orb{top:10%;left:80%}
+      .tile.clock .clock-panel[data-sky="morning"] .sky-orb{left:11%}
+      .tile.clock .clock-panel:is([data-sky="dawn"],[data-sky="sunset"]) .sky-orb{top:64%;left:81%}
+    }
+    @container (width < 270px){
+      .tile.clock .flip-body{margin-top:3cqh}
+    }
+    @media(max-width:560px){
+      .tile.clock:has(.widget-actions) .bezel:not(.city .bezel){max-width:75cqh}
+      .tile.clock:has(.widget-actions) .clock-panel[data-sky] .sky-orb{left:10%;top:14%}
+      .tile.clock:has(.widget-actions) .clock-panel:is([data-sky="sunset"],[data-sky="dawn"]) .sky-orb{left:82%;top:61%}
+      .tile.clock:has(.widget-actions) .city .bezel{max-width:35cqh}
+    }
