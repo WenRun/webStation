@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, provide, ref, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import {
   ApiError, loadGuestLayout, publishGuestLayout, loadCardTemplates, loadPersonalLayout, loadSession, savePersonalLayout,
@@ -12,6 +12,7 @@ import StationIcon from '../app/StationIcon.vue'
 import { typeIcon } from '../app/icons'
 import { notify } from '../app/toast'
 import { cardEditor, cardView } from '../cards/registry'
+import { weatherPreviewKey } from '../cards/weatherRuntime'
 import { existingPlacementSize, knownTemplates } from '../cards/catalog'
 import { changed, compareDraft, draftFrom, saveBody, savedSnapshot, type LayoutDraft } from '../layout/draft'
 import { firstSlot, placementProblem } from '../layout/geometry'
@@ -29,6 +30,7 @@ import PageHeading from '../workspace/PageHeading.vue'
 import AppearanceEditor from '../workspace/AppearanceEditor.vue'
 
 const router = useRouter()
+provide(weatherPreviewKey, true)
 // 外壳按路由名重建页面。固定当前实例的接口，防止切换页面后把旧草稿提交给另一工作区。
 const { guest = false } = defineProps<{ guest?: boolean }>()
 const loadLayout = guest ? loadGuestLayout : loadPersonalLayout

@@ -3,14 +3,15 @@ import { computed, onUnmounted, ref, watch, watchEffect } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   ApiError, changeManagedAccountStatus, loadAdminAudit, loadAdminSite, loadManagedAccounts,
-  revokeManagedAccountSessions, saveAdminSite, testMediaStorage,
+  revokeManagedAccountSessions, saveAdminSite, testMediaStorage, loadQWeatherSettings, saveQWeatherSettings,
 } from '../app/api'
-import type { ManagedAccount, MediaStorageDraft, MediaStorageView } from '../app/api'
+import type { ManagedAccount, MediaStorageDraft, MediaStorageView, QWeatherDraft } from '../app/api'
 import { announceSessionChange } from '../app/session'
 import ConfirmDialog from '../app/dialog/ConfirmDialog.vue'
 import StationIcon from '../app/StationIcon.vue'
 import { notify } from '../app/toast'
 import PageHeading from '../workspace/PageHeading.vue'
+import QWeatherSettingsPanel from './QWeatherSettingsPanel.vue'
 import { useAdminRead } from '../workspace/context'
 
 const SEARCH_DELAY = 250
@@ -21,6 +22,7 @@ const userPage = ref(1)
 const auditPage = ref(1)
 const registrationOpen = ref(false)
 const storage = ref<MediaStorageDraft>({ backend: 'none' })
+const weather = ref<QWeatherDraft>({ enabled: false, host: '', key: '', perMinute: 30 })
 const busy = ref(false)
 const formError = ref('')
 const confirmation = ref<{ user: ManagedAccount; kind: 'status' | 'revoke' }>()
@@ -29,10 +31,11 @@ let typing: ReturnType<typeof setTimeout> | undefined
 
 // 管理员身份由后台外壳的会话确定；非管理员统一按 403 展示。
 const { value: state, error, pending, refresh } = useAdminRead(async (viewer, signal) => {
-  const [site, users, audit] = await Promise.all([
+  const [site, users, audit, weatherSettings] = await Promise.all([
     loadAdminSite(signal), loadManagedAccounts(query.value, userPage.value, signal), loadAdminAudit(auditPage.value, signal),
+    loadQWeatherSettings(signal),
   ])
-  return { viewer, site, users, audit }
+  return { viewer, site, users, audit, weatherSettings }
 })
 const statusDescription = computed(() => confirmation.value?.kind === 'revoke' ? '撤销会话'
   : confirmation.value?.user.status === 'ACTIVE' ? '停用账号' : '恢复账号')
@@ -44,7 +47,7 @@ const auditActions: Record<string, string> = {
   REGISTRATION_UPDATE: '更新开放注册', LAN_ORIGINS_UPDATE: '更新内网入口',
   ACCOUNT_STATUS_UPDATE: '修改账号状态', SESSIONS_REVOKE: '撤销会话',
   PLUGIN_DEFAULTS_UPDATE: '修改组件默认值', PLUGIN_DELIST: '下架组件', PLUGIN_RELIST: '重新上架组件',
-  MEDIA_STORAGE_UPDATE: '更新图床配置',
+  MEDIA_STORAGE_UPDATE: '更新图床配置', QWEATHER_UPDATE: '更新天气配置',
 }
 const backends: { value: MediaStorageDraft['backend']; label: string }[] = [
   { value: 'none', label: '本地磁盘（默认）' },
@@ -75,6 +78,8 @@ watch(state, (snapshot) => {
   busy.value = false
   registrationOpen.value = snapshot?.site.registrationOpen ?? false
   storage.value = toDraft(snapshot?.site.mediaStorage)
+  weather.value = { enabled: snapshot?.weatherSettings.enabled ?? false, host: snapshot?.weatherSettings.host ?? '',
+    key: '', perMinute: snapshot?.weatherSettings.perMinute ?? 30 }
   confirmation.value = undefined
   formError.value = ''
 }, { flush: 'sync' })
@@ -106,6 +111,7 @@ async function act(message: string, work: (username: string, signal: AbortSignal
     }
     formError.value = error?.code === 'LAST_ACTIVE_ADMIN' ? '不能停用最后一个有效管理员。'
       : error?.code === 'ACCOUNT_NOT_FOUND' ? '账号已不可用，请刷新列表。'
+      : error?.code === 'QWEATHER_CONFIG_INVALID' ? '请检查 API Host、密钥和每分钟限额。'
       : error?.code === 'MEDIA_STORAGE_INVALID' ? '图床配置不完整或格式不正确。'
       : '本次操作未完成，请稍后重试。'
   } finally {
@@ -153,6 +159,10 @@ watch(() => storage.value.backend, (backend) => {
     storage.value.imagehost = { uploadUrl: '', fileField: '', tokenHeader: '', token: '', urlField: '' }
   }
 })
+
+function saveWeather() {
+  void act('天气配置已保存。', (username, signal) => saveQWeatherSettings(username, weather.value, signal))
+}
 
 function saveStorage() {
   void act('图床设置已保存。', (username, signal) => saveAdminSite(username, { mediaStorage: storage.value }, signal))
@@ -214,7 +224,7 @@ function changePage(kind: 'users' | 'audit', direction: number) {
 </script>
 
 <template>
-  <PageHeading title="站点管理" lead="管理注册、图床、账号状态与近期操作。" />
+  <PageHeading title="站点管理" lead="管理注册、天气、图床、账号状态与近期操作。" />
   <p v-if="pending" class="page-state" role="status">正在加载管理信息…</p>
   <p v-else-if="accessDenied" class="page-state" role="alert">仅站点管理员可访问此页面。</p>
   <div v-else-if="error && !readUnauthorized" class="page-state">
@@ -229,6 +239,8 @@ function changePage(kind: 'users' | 'audit', direction: number) {
       <button class="button switch" type="button" role="switch" aria-label="开放注册" :aria-checked="registrationOpen" :disabled="busy"
         @click="toggleRegistration">{{ registrationOpen ? '已开放 · 暂停注册' : '已暂停 · 开放注册' }}</button>
     </section>
+
+    <QWeatherSettingsPanel v-model="weather" :busy="busy" :key-set="state.weatherSettings.keySet" @save="saveWeather" />
 
     <section class="panel setting-card media-storage" aria-labelledby="storage-title">
       <h2 id="storage-title">图床存储</h2>

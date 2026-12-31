@@ -21,6 +21,9 @@ public interface AdminMapper {
     @Update("UPDATE site_settings SET media_storage = #{json} WHERE id = 1")
     void updateMediaStorage(@Param("json") String json);
 
+    @Update("UPDATE site_settings SET qweather_settings = #{json} WHERE id = 1")
+    void updateQWeather(@Param("json") String json);
+
     // 仅列出允许出现在管理后台的字段；查询字符串不是 LIKE 通配符。
     @Select("""
             SELECT id, username, role, status, created_at AS createdAt

@@ -427,3 +427,29 @@ export const loadPersonalLayout = (signal?: AbortSignal) => load<PersonalLayout>
 
 export const savePersonalLayout = (username: string, data: LayoutSave, signal?: AbortSignal) =>
   writeWithCsrf('/api/me/layout', 'PUT', data, signal, username).then(jsonBody<LayoutSaved>)
+
+export interface WeatherLocation { city: string; latitude: number | null; longitude: number | null; lookupOnly?: boolean }
+export interface WeatherData {
+  temperature: number; feels: number; humidity: number; wind: number; code: number; day: boolean
+  hours: { time: string; temperature: number; code: number; precipitation: number }[]
+  days: { date: string; code: number; min: number; max: number; sunrise: string; sunset: string; daylight: number }[]
+  air: { aqi: number; pm25: number | null; standard?: string; category?: string | null } | null
+  source?: string; attributions?: string[]
+  alerts: { title: string; description: string }[] | null
+}
+export const searchWeatherLocations = (q: string, signal?: AbortSignal) =>
+  load<WeatherLocation[]>('/api/me/weather/locations?q=' + encodeURIComponent(q), signal)
+export const locateWeatherCity = (latitude: number, longitude: number, signal?: AbortSignal) =>
+  load<WeatherLocation[]>('/api/me/weather/locate?' + new URLSearchParams({
+    latitude: latitude.toFixed(2), longitude: longitude.toFixed(2),
+  }), signal)
+export const loadCardWeather = (ids: string[], personal: boolean) =>
+  load<Record<string, WeatherData | null>>((personal ? '/api/me/weather' : '/api/public/weather') + '?ids=' + ids.join(','))
+export const previewWeather = (params: URLSearchParams, signal?: AbortSignal) =>
+  load<WeatherData | null>('/api/me/weather/preview?' + params.toString(), signal)
+
+export interface QWeatherSettings { enabled: boolean; host: string; keySet: boolean; perMinute: number }
+export interface QWeatherDraft { enabled: boolean; host: string; key: string; perMinute: number }
+export const loadQWeatherSettings = (signal?: AbortSignal) => load<QWeatherSettings>('/api/admin/weather', signal)
+export const saveQWeatherSettings = (username: string, draft: QWeatherDraft, signal?: AbortSignal) =>
+  writeWithCsrf('/api/admin/weather', 'PATCH', draft, signal, username).then(jsonBody<QWeatherSettings>)

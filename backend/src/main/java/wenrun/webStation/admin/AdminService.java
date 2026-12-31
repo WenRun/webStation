@@ -36,18 +36,20 @@ public class AdminService {
     private final PluginCatalogService catalog;
     private final LayoutService layouts;
     private final MediaStorageService storage;
+    private final wenrun.webStation.weather.QWeatherSettings qweather;
     private final TransactionTemplate transaction;
     private final TransactionTemplate failureAuditTransaction;
 
     public AdminService(AdminMapper admin, SiteMapper site, AccountSessionMapper accounts,
                         PlatformTransactionManager manager, PluginCatalogService catalog,
-                        LayoutService layouts, MediaStorageService storage) {
+                        LayoutService layouts, MediaStorageService storage, wenrun.webStation.weather.QWeatherSettings qweather) {
         this.admin = admin;
         this.site = site;
         this.accounts = accounts;
         this.catalog = catalog;
         this.layouts = layouts;
         this.storage = storage;
+        this.qweather = qweather;
         transaction = new TransactionTemplate(manager);
         failureAuditTransaction = new TransactionTemplate(manager);
         failureAuditTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -85,6 +87,16 @@ public class AdminService {
                 mediaStorageView = MediaStorageTypes.maskedJson(result.config());
             }
             return new SiteSettings(open, mediaStorageView != null ? mediaStorageView : storage.maskedView());
+        });
+    }
+
+    /** 和风配置与审计在同一事务提交，审计不包含凭据。 */
+    public wenrun.webStation.weather.QWeatherSettings.View updateWeather(SessionIdentity actor, String requestId, JsonNode input) {
+        var action = new Action("QWEATHER_UPDATE", null);
+        return change(actor, requestId, List.of(action), () -> {
+            var result = qweather.update(input);
+            audit(actor, requestId, action, "SUCCESS", "OK");
+            return result;
         });
     }
 

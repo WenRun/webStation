@@ -15,6 +15,6 @@ const appearanceStyle = computed(() => appearanceInlineStyle(props.card.appearan
   <!-- 卡片盒子（含样式类）由各类型的 View 渲染，首页和编辑画布共用同一个盒子；定制样式经透传落在卡片根元素上。 -->
   <component
     v-if="view" :is="view" :title="card.title" :variant="card.style" :config="card.config"
-    :navigation="navigation" :style="appearanceStyle"
+    :navigation="navigation" :card-id="navigation ? card.id : undefined" :style="appearanceStyle"
   />
 </template>

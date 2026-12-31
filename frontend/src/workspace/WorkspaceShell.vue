@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, provide, watch } from 'vue'
+import { computed, onUnmounted, provide, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, loadSession } from '../app/api'
 import SiteBrand from '../app/SiteBrand.vue'
@@ -12,9 +12,45 @@ import '../styles/workspace.css'
 const route = useRoute()
 const router = useRouter()
 // 后台外壳统一读取会话：侧栏按身份显示分组，会话失效时跳转登录；各页面通过 injectWorkspace 复用这份结果。
-const session = useSessionRead(loadSession)
+const checking = ref(false)
+const checkFailed = ref(false)
+let probe: AbortController | undefined
+const session = useSessionRead(loadSession, { onForeground: () => { void confirmSession() } })
 const viewer = session.value
 provide(workspaceKey, { session })
+
+/** 回到前台只核对身份，避免同一账号的管理表单被重新加载。身份变化时仍清除旧会话数据。 */
+async function confirmSession() {
+  const previous = viewer.value
+  if (!previous) { void session.refresh(); return }
+  probe?.abort()
+  const request = new AbortController()
+  probe = request
+  checking.value = true
+  checkFailed.value = false
+  try {
+    const current = await loadSession(request.signal)
+    if (request.signal.aborted) return
+    if (current.username !== previous.username || current.canManageSite !== previous.canManageSite) {
+      await session.refresh()
+    }
+  } catch (failure) {
+    if (!request.signal.aborted && failure instanceof ApiError && failure.status === 401) {
+      await session.refresh()
+      return
+    }
+    // 无法确认时暂时遮住后台，保留内存中的输入供重新核对。
+    if (!request.signal.aborted) checkFailed.value = true
+  } finally {
+    if (probe === request) checking.value = false
+  }
+}
+watch(viewer, () => {
+  probe?.abort()
+  probe = undefined
+  checking.value = checkFailed.value = false
+}, { flush: 'sync' })
+onUnmounted(() => { probe?.abort() })
 
 watch(session.error, (failure) => {
   if (failure instanceof ApiError && failure.status === 401) void router.replace('/login')
@@ -27,7 +63,11 @@ const failed = computed(() => session.error.value !== undefined && !(session.err
 </script>
 
 <template>
-  <main id="main-content" tabindex="-1" class="admin-screen" aria-label="个人管理后台">
+  <div v-if="checking || checkFailed" class="page-state" role="status">
+    {{ checking ? '正在核对登录状态…' : '暂时无法确认登录状态。' }}
+    <button v-if="checkFailed" class="button" type="button" @click="confirmSession">重新核对</button>
+  </div>
+  <main v-show="!checking && !checkFailed" id="main-content" tabindex="-1" class="admin-screen" aria-label="个人管理后台">
     <aside class="admin-sidebar" aria-label="后台导航">
       <SiteBrand :name="viewer?.siteName ?? 'webStation'" :logo-url="viewer?.siteLogoUrl" />
       <template v-if="viewer">

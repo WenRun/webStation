@@ -98,6 +98,8 @@ class WebStationMysqlIT {
         properties.add("spring.datasource.username", () -> requireEnv("WEBSTATION_TEST_MYSQL_USERNAME"));
         properties.add("spring.datasource.password", () -> requireEnv("WEBSTATION_TEST_MYSQL_PASSWORD"));
         properties.add("webstation.storage.root", STORAGE::toString);
+        // 集成测试不访问外部天气服务，避免开发环境配置影响隔离断言。
+        properties.add("webstation.weather.enabled", () -> false);
     }
 
     @BeforeAll
@@ -175,7 +177,7 @@ class WebStationMysqlIT {
         jdbc.update("UPDATE site_settings SET media_storage = JSON_OBJECT('backend', 'none'), publishing_workspace_id = ? WHERE id = 1", workspaceId);
         jdbc.update("UPDATE card_instances SET is_public = TRUE WHERE id = ?", existingCard.id());
         assertThat(get("/readyz").statusCode()).isEqualTo(503);
-        assertThat(DatabaseMigration.migrate(dataSource).migrationsExecuted).isOne();
+        assertThat(DatabaseMigration.migrate(dataSource).migrationsExecuted).isEqualTo(3);
         assertThat(publishingWorkspace(jdbc)).isNotBlank().isNotEqualTo(workspaceId);
         assertThat(workspaces.findGuest().revision()).isZero();
         assertThat(jdbc.queryForObject("SELECT media_storage->>'$.backend' FROM site_settings WHERE id=1", String.class)).isEqualTo("none");
@@ -870,7 +872,7 @@ class WebStationMysqlIT {
         var b = cardOwner("CardOwnerB");
         var templates = successData(api("GET", "/api/me/plugins", a.cookie(), null, null));
         assertThat(templates).isEqualTo(successData(api("GET", "/api/me/plugins", b.cookie(), null, null)));
-        assertThat(templates.size()).isEqualTo(3);
+        assertThat(templates.size()).isEqualTo(4);
         JsonNode linkTemplate = null;
         for (JsonNode template : templates) {
             if ("link".equals(template.path("type").stringValue())) linkTemplate = template;
@@ -969,7 +971,7 @@ class WebStationMysqlIT {
         assertError(get("/api/me/plugins"), 401, "UNAUTHENTICATED");
         assertError(api("POST", path, owner.cookie(), null, valid), 403, "FORBIDDEN");
         assertError(api("GET", path + "?page=41", owner.cookie(), null, null), 400, "INVALID_REQUEST");
-        assertError(api("GET", path + "?type=weather", owner.cookie(), null, null), 400, "UNSUPPORTED_CARD_TYPE");
+        assertError(api("GET", path + "?type=memo", owner.cookie(), null, null), 400, "UNSUPPORTED_CARD_TYPE");
         for (String url : new String[] { "", "//example.test", "file:///tmp/data", "javascript:void(0)", "http:///no-host",
                 "https://@example.test/", "http://user:password@example.test/", "http://example.test:99999/", "http://example.test:/",
                 "https://example.test/a b", "https://example.test/%zz", "https://example.test/" + "a".repeat(2048) }) {
@@ -1305,6 +1307,67 @@ class WebStationMysqlIT {
         assertThat(layout(owner).path("revision").asLong()).isZero();
         assertThat(layout(owner).path("cards").size()).isEqualTo(999);
         assertThat(home(owner).path("cards").size()).isZero();
+    }
+
+    @Test
+    void qWeatherSettingsAreAdminOnlyAndNeverReturnTheKey() throws Exception {
+        var member = layoutOwner("QWeatherMemberProbe");
+        var admin = layoutOwner("QWeatherAdminProbe");
+        var jdbc = new JdbcTemplate(dataSource);
+        String previous = jdbc.queryForObject("SELECT qweather_settings FROM site_settings WHERE id=1", String.class);
+        jdbc.update("UPDATE users SET role='ADMIN' WHERE id=?", admin.account().id());
+        try {
+            assertError(get("/api/admin/weather"), 401, "UNAUTHENTICATED");
+            assertError(api("GET", "/api/admin/weather", member.cookie(), null, null), 403, "FORBIDDEN");
+            var draft = Map.of("enabled", true, "host", "example.qweatherapi.com", "key", "fixture-secret", "perMinute", 25);
+            var saved = api("PATCH", "/api/admin/weather", admin.cookie(), admin.token(), json.writeValueAsString(draft));
+            assertThat(saved.body()).doesNotContain("fixture-secret");
+            assertThat(successData(saved).path("keySet").asBoolean()).isTrue();
+            var keep = Map.of("enabled", true, "host", "example.qweatherapi.com", "key", "", "perMinute", 20);
+            assertThat(successData(api("PATCH", "/api/admin/weather", admin.cookie(), admin.token(), json.writeValueAsString(keep)))
+                    .path("keySet").asBoolean()).isTrue();
+            var bad = Map.of("enabled", true, "host", "127.0.0.1", "key", "fixture-secret", "perMinute", 25);
+            assertError(api("PATCH", "/api/admin/weather", admin.cookie(), admin.token(), json.writeValueAsString(bad)),
+                    400, "QWEATHER_CONFIG_INVALID");
+        } finally {
+            jdbc.update("UPDATE site_settings SET qweather_settings=? WHERE id=1", previous);
+        }
+    }
+
+    @Test
+    void weatherReadsOnlyOwnedOrPublishedCardsAndKeepsCoordinatesPrivate() throws Exception {
+        var owner = layoutOwner("WeatherOwnerProbe");
+        var publisher = layoutOwner("WeatherPublisherProbe");
+        var jdbc = new JdbcTemplate(dataSource);
+        String previousSource = publishingWorkspace(jdbc);
+        var config = Map.of("city", "上海", "unit", "C", "latitude", 31.2, "longitude", 121.5);
+        try {
+            assignPublishingFixture(jdbc, publisher);
+            var request = Map.of("baseRevision", 0, "type", "weather", "title", "个人天气", "style", "current", "config", config);
+            var personal = successData(api("POST", "/api/me/cards", owner.cookie(), owner.token(), json.writeValueAsString(request)));
+            String privateId = personal.path("card").path("id").stringValue();
+            assertThat(privateId).isNotBlank();
+            assertError(get("/api/me/weather?ids=" + privateId), 401, "UNAUTHENTICATED");
+            assertError(get("/api/me/weather/preview?city=Shanghai"), 401, "UNAUTHENTICATED");
+            assertThat(successData(api("GET", "/api/me/weather/preview?city=Shanghai&style=current", owner.cookie(), null, null)).isNull()).isTrue();
+            assertError(api("GET", "/api/me/weather/preview?city=Shanghai&style=invalid", owner.cookie(), null, null),
+                    400, "INVALID_CARD_CONFIG");
+            assertThat(successData(api("GET", "/api/me/weather?ids=" + privateId, publisher.cookie(), null, null)).size()).isZero();
+            assertThat(successData(api("GET", "/api/public/weather?ids=" + privateId, null, null, null)).size()).isZero();
+            var privateWeather = successData(api("GET", "/api/me/weather?ids=" + privateId, owner.cookie(), null, null)).path(privateId);
+            assertThat(privateWeather.isNull() || privateWeather.isMissingNode()).as("未启用服务时无天气").isTrue();
+            var saved = successData(putGuest(publisher, 0, List.of(temporaryPosition("weather", 0, 0, 6, 4)),
+                    List.of(Map.of("clientId", "weather", "type", "weather", "title", "访客天气", "style", "alert", "config", config)), List.of()));
+            String publicId = saved.path("newCardIds").path("weather").stringValue();
+            var published = guest(null).path("cards").get(0);
+            assertThat(published.path("config").toString()).contains("上海", "C").doesNotContain("latitude", "longitude");
+            var publicWeather = successData(api("GET", "/api/public/weather?ids=" + publicId, null, null, null)).path(publicId);
+            assertThat(publicWeather.isNull() || publicWeather.isMissingNode()).as("未启用服务时无天气").isTrue();
+            successData(putGuest(publisher, 1, List.of(), List.of(), List.of()));
+            assertThat(successData(api("GET", "/api/public/weather?ids=" + publicId, null, null, null)).size()).isZero();
+        } finally {
+            jdbc.update("UPDATE site_settings SET publishing_workspace_id = ? WHERE id = 1", previousSource);
+        }
     }
 
     @Test
@@ -1957,11 +2020,12 @@ class WebStationMysqlIT {
             assertThat(removed.path("listed").asBoolean()).isFalse();
             rev = removed.path("revision").asLong();
             for (var user : List.of(publisher, owner)) {
-                // 链接插件下架后不再出现在可用模板里；时钟与搜索框仍上架，不能被链接的下架波及。
+                // 链接下架后，时钟、搜索框和天气仍可用。
                 var remaining = successData(api("GET", "/api/me/plugins", user.cookie(), null, null));
-                assertThat(remaining.size()).isEqualTo(2);
+                assertThat(remaining.size()).isEqualTo(3);
                 assertThat(remaining.get(0).path("type").stringValue()).isEqualTo("clock");
                 assertThat(remaining.get(1).path("type").stringValue()).isEqualTo("search");
+                assertThat(remaining.get(2).path("type").stringValue()).isEqualTo("weather");
                 assertError(postLink(user, 1, "旧新增表单", Map.of("wanUrl", "https://example.test/") ), 409, "PLUGIN_NOT_LISTED");
             }
             var previousOwnerLayout = layout(owner);
@@ -2035,7 +2099,7 @@ class WebStationMysqlIT {
 
     private JsonNode adminPlugin(CardOwner admin) throws Exception {
         var items = successData(api("GET", "/api/admin/plugins", admin.cookie(), null, null));
-        assertThat(items.size()).isEqualTo(3);
+        assertThat(items.size()).isEqualTo(4);
         JsonNode link = null;
         for (JsonNode item : items) {
             if ("link".equals(item.path("template").path("type").stringValue())) link = item;
@@ -2385,6 +2449,8 @@ class WebStationMysqlIT {
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V13__add_search_plugin_catalog.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V15__add_media_storage.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V16__guest_workspace.sql")).isNotNull();
+            assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V17__add_weather_plugin_catalog.sql")).isNotNull();
+            assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V18__add_qweather_settings.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V15__guest_workspace.sql")).isNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V14__add_card_appearance.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/mapper/MediaAssetMapper.xml")).isNotNull();
