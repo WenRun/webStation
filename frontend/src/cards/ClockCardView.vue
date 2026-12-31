@@ -8,6 +8,7 @@ import ClockDial from './ClockDial.vue'
 import ClockFlipUnit from './ClockFlipUnit.vue'
 import ClockWorldMap from './ClockWorldMap.vue'
 import ClockLandscape from './ClockLandscape.vue'
+import ClockExtra from './ClockExtra.vue'
 import './clock.css'
 import '../styles/tile.css'
 
@@ -35,13 +36,15 @@ const cities = computed(() => {
     return { ...city, ...cityVisual(now.value, id, city.zone) }
   })
 })
-const variant = computed(() => ['analog', 'digital', 'world', 'flip', 'calendar', 'aurora'].includes(props.variant) ? props.variant : 'digital')
+const extra = ['clear', 'rings', 'nixie', 'matrix']
+const variant = computed(() => ['analog', 'digital', 'world', 'flip', 'calendar', 'aurora', ...extra].includes(props.variant) ? props.variant : 'digital')
 </script>
 
 <template>
   <article class="tile clock timepiece" :class="[`style-${variant}`, `${variant}-widget`]" :aria-label="`${title}时钟组件`">
     <span class="tile-background" aria-hidden="true"></span>
-    <div v-if="variant === 'analog'" class="clock-panel">
+    <ClockExtra v-if="extra.includes(variant)" :variant="variant" :now="now" :date-label="dateLabel" />
+    <div v-else-if="variant === 'analog'" class="clock-panel">
       <ClockDial :hour="now.getHours()" :minute="now.getMinutes()" :second="now.getSeconds()" :day="now.getDate()" :now="now" />
       <div class="analog-summary"><time>{{ now.getHours().toString().padStart(2, '0') }}:{{ parts.mm }}</time><div class="local-date">{{ dateLabel }}</div></div>
     </div>

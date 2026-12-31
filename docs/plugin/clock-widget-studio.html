@@ -299,6 +299,121 @@
       .timepiece:has(.widget-actions) .city .bezel{max-width:35cqh}
     }
 
+    /* 极简透明：保留画布本身的纹理，连同卡片外沿的阴影一起去掉。 */
+    .clear-widget,.clear-widget:hover{color:#22283c;background:transparent;box-shadow:none}
+    .clear-widget .clock-panel{flex-direction:column;gap:6cqh}
+    .clear-widget .clock-panel::after{box-shadow:none}
+    .clear-widget time{font-size:min(27cqw,56cqh);font-weight:180;letter-spacing:-.055em}
+    .clear-widget .local-date{font-weight:450;letter-spacing:.16em;color:#52596c}
+    @container (height < 110px){
+      .clear-widget .clock-panel{flex-direction:row;gap:5cqw}
+      .clear-widget time{font-size:min(13cqw,66cqh)}
+      .clear-widget .local-date{font-size:clamp(10px,3.1cqw,15px);letter-spacing:.04em}
+    }
+
+    /* 环形时光：圆弧起点统一在十二点，末端指示点与弧长使用同一角度。 */
+    .rings-widget,.mini-preview.rings{background:radial-gradient(ellipse at 0 0,#252748,#111426 65%,#0e1120);color:#f6f5ff}
+    .orbit{position:relative;display:grid;place-items:center;width:min(86cqw,85cqh);aspect-ratio:1;flex:none}
+    .orbit-track{position:absolute;inset:var(--inset);border-radius:50%;--line:min(3.2cqw,3.2cqh)}
+    .orbit-track:nth-child(1){--inset:0%;--ink:#c4aeff;--start:#7562ff;--dim:#36335c}
+    .orbit-track:nth-child(2){--inset:6%;--ink:#61f9df;--start:#119aad;--dim:#193945}
+    .orbit-track:nth-child(3){--inset:12%;--ink:#ffb590;--start:#fc516e;--dim:#462c40}
+    .orbit-track::before{content:"";position:absolute;inset:0;border-radius:50%;
+      background:conic-gradient(var(--start),var(--ink) var(--angle),var(--dim) var(--angle));
+      mask:radial-gradient(closest-side,transparent calc(100% - var(--line) - .4px),black calc(100% - var(--line) + .4px))}
+    .orbit-track::after,.orbit-track i{content:"";position:absolute;inset:0}
+    .orbit-track i{transform:rotate(var(--angle));z-index:1}
+    .orbit-track i::after,.orbit-track::after{width:var(--line);height:var(--line);border-radius:50%;margin-inline:auto;background:var(--start);transform:none}
+    .orbit-track i::after{content:"";display:block;background:var(--ink);box-shadow:0 0 7px var(--ink)}
+    .orbit-reading{text-align:center;display:grid;gap:min(2cqw,2cqh)}
+    .orbit-reading time{font-size:min(14cqw,14cqh);font-weight:500;letter-spacing:-.045em}
+    .orbit-reading small{color:#bdc2dc;font-size:clamp(9px,min(5cqw,5cqh),16px)}
+    .orbit-hands,.orbit-meta .local-date{display:none}
+    .orbit-meta{position:absolute}
+    .orbit-reading small::after{content:" 秒"}
+    @container (aspect-ratio > 1.5){
+      .rings-widget .clock-panel{gap:6cqw}
+      .orbit{width:min(40cqw,82cqh)}
+      .orbit-hands{display:block;width:53%;stroke:#fff;fill:none;stroke-linecap:round}
+      .orbit-meta{position:static;text-align:center}
+      .orbit-reading{display:flex;align-items:baseline;gap:1cqw}
+      .orbit-reading time{font-size:min(13cqw,33cqh);font-weight:340}
+      .orbit-reading small{color:#ffb590;font-size:min(5cqw,12cqh)}
+      .orbit-reading small::after{content:none}
+      .orbit-meta .local-date{display:block;margin-top:9px;font-size:min(3.4cqw,8cqh);color:#c3c5dd;letter-spacing:.06em}
+    }
+    /* 复古辉光管：分层绘制暗色阴极、点亮的灯丝、防护网和玻璃反光。 */
+    .nixie-widget,.mini-preview.nixie{
+      background:radial-gradient(ellipse at 50% 81%,#7c3319 0,#391c13 33%,transparent 69%),
+        linear-gradient(170deg,#281f1b,#120e0d 55%,#211611);color:#ffca88}
+    .nixie-widget .clock-panel{flex-direction:column}
+    .tubes{display:flex;align-items:center;justify-content:center;gap:.135em;position:relative;
+      font-size:min(18.6cqw,46cqh);padding-bottom:.12em}
+    .tubes::before{content:"";position:absolute;left:-6%;right:-6%;bottom:.06em;height:.18em;border-radius:50%;
+      background:radial-gradient(ellipse,#fd782c65,transparent 70%);filter:blur(3px)}
+    .tube{width:1em;height:1.54em;position:relative;isolation:isolate;border-radius:44% 44% 14% 14% / 29% 29% 9% 9%;
+      box-shadow:inset .025em 0 .03em #e0c5a969,inset -.03em .01em .04em #ffded657,inset 0 -.09em .12em #000b,0 0 0 1px #140f0b;
+      background:radial-gradient(ellipse at 50% 55%,#aa3f16 0,#59220c 38%,#170f0a 66%,#644636 85%,#221913 96%)}
+    .tube::before{content:"";position:absolute;inset:0;border-radius:inherit;z-index:2;
+      background:radial-gradient(ellipse 27% 4% at 49% 5%,#ffe8d398,transparent),
+        radial-gradient(ellipse 4% 29% at 12% 39%,#fff6e297,transparent),
+        radial-gradient(ellipse 6% 30% at 88% 57%,#ffd5a75c,transparent),
+        linear-gradient(97deg,#ffffff09 8%,#fff3dd28 22%,transparent 22.8% 70%,#fff5e412 88%,transparent 90%);
+      box-shadow:inset 0 .014em .014em #fff9df80}
+    .tube::after{content:"";position:absolute;bottom:-.035em;left:0;right:0;height:.19em;z-index:3;border-radius:11% 11% 23% 23%;
+      background:linear-gradient(0deg,#0d0806,#31211833 40%,#100904cf 53%,transparent 64%,#fcb8798f 92%,#351902),
+        linear-gradient(90deg,#1c120c,#94603b 9%,#4e2c1b 20%,#ce8a52 39%,#643d27 58%,#2d1a10 83%,#b47042 94%,#361f12);
+      box-shadow:0 .05em .045em #000d,0 -.02em .055em #ff702d50}
+    .tube svg{position:absolute;left:10%;width:80%;top:12%;height:72%;fill:none;stroke-linecap:round;stroke-linejoin:round;overflow:visible}
+    .tube .filament{stroke:#ffe8a9;stroke-width:2.6;filter:drop-shadow(0 0 1px #fff3b0) drop-shadow(0 0 3px #ff4d00) drop-shadow(0 0 6px #ff5100)}
+    .tube .cathodes{stroke:#d27a43;stroke-width:.9;opacity:.26}
+    .tube .mesh{position:absolute;inset:10% 10% 12%;border-radius:41% 41% 4% 4% / 30% 30% 5% 5%;
+      background:repeating-linear-gradient(60deg,#180d0657 0 .7px,transparent .9px .079em),
+        repeating-linear-gradient(-60deg,#180d0657 0 .7px,transparent .9px .079em);
+      border-inline:.02em solid #965022aa}
+    .tube-separator{width:.1em;height:.1em;margin:0 .03em .48em;border-radius:50%;background:#fff4b6;
+      box-shadow:0 0 .03em #ffad37,0 0 .12em .035em #ff5200,0 .45em #ffefac,0 .45em .03em #ffad37,0 .45em .12em .035em #ff5200}
+    .nixie-widget .local-date{display:none;color:#dca77a;letter-spacing:.13em}
+    @container (height >= 280px){
+      .nixie-widget .clock-panel{gap:6cqh}
+      .nixie-widget .local-date{display:block;font-size:min(4cqw,17px)}
+    }
+
+    /* 像素点阵：同一块 LED 面板显示亮点、暗点和星期指示灯。 */
+    .matrix-widget,.mini-preview.matrix{background:linear-gradient(152deg,#293437,#111919 48%,#283536);color:#95ffda}
+    .matrix-widget .clock-panel{flex-direction:column;gap:9cqh;background:linear-gradient(159deg,#c9fdff0c 36%,transparent 36.4%),
+      radial-gradient(ellipse at center,#12312e,#071313 85%);border:5px solid transparent;background-clip:padding-box;
+      box-shadow:inset 0 1px 0 #000,inset 0 0 14px #000b}
+    .led-board{width:min(85cqw,257cqh);display:block;overflow:visible}
+    .led-board path{fill:none;stroke:currentColor;stroke-linecap:round;stroke-width:.75}
+    .led-board .pixels-off{color:#183433;stroke-width:.65}
+    .led-board .pixels-on{filter:drop-shadow(0 0 .33px #2dfbc8)}
+    .led-board .pixels-on:last-child{color:#55c8c1}
+    .led-week{display:flex;justify-content:space-between;width:81%;font:500 clamp(9px,2.7cqw,15px) ui-monospace,monospace;letter-spacing:.08em;color:#668b85}
+    .led-week span{display:grid;justify-items:center;gap:5px}
+    .led-week span::before{content:"";width:4px;height:4px;background:#2b4644;border-radius:50%}
+    .led-week [aria-current]{color:#96ffde}
+    .led-week [aria-current]::before{background:#9dffdf;box-shadow:0 0 6px #4dfdc2}
+    @container (height < 110px){
+      .led-week{display:none}
+      .led-board{width:min(85cqw,315cqh)}
+    }
+    @media(max-width:560px){
+      .size-4x1:has(.widget-actions) .led-board{width:min(80cqw,184cqh)}
+      .clear-widget.size-4x1:has(.widget-actions) time{font-size:min(13cqw,46cqh)}
+      .nixie-widget:has(.widget-actions) .tubes{font-size:min(18.6cqw,41cqh)}
+      .rings-widget:has(.widget-actions) .orbit{max-width:75cqh}
+    }
+
+    .mini-preview.clear{background:radial-gradient(#aeb5c580 .8px,transparent .9px) 0 0/8px 8px;font-size:15px;font-weight:250}
+    .mini-preview.rings .orbit{width:72%;max-width:37px}
+    .mini-preview.rings .orbit-track{--line:2px}
+    .mini-preview.nixie .tubes{font-size:11px;gap:1px}
+    .mini-preview.nixie .mesh{display:none}
+    .mini-preview.nixie .filament{stroke-width:6}
+    .mini-preview.matrix .led-board{width:86%}
+    @media(max-width:560px){.mini-preview.nixie .tubes{font-size:8px}}
+
     .empty-state{grid-column:1/-1;grid-row:1/-1;min-height:560px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#a0a3b4;pointer-events:none}
     .empty-icon{width:72px;height:72px;border-radius:24px;background:linear-gradient(145deg,#f0eeff,#e8e7fb);color:#8178d4;display:grid;place-items:center;margin-bottom:17px;box-shadow:inset 0 1px 0 #fff,0 8px 18px rgba(103,96,177,.08)}
     .empty-icon svg{width:30px;height:30px}
@@ -638,7 +753,7 @@
 
   <main class="workspace">
     <aside class="panel library">
-      <div class="panel-heading"><h2>网页组件库</h2><span class="count">共 21 款</span></div>
+      <div class="panel-heading"><h2>网页组件库</h2><span class="count">共 25 款</span></div>
       <p class="panel-desc">点击卡片即可添加，也可以拖入画布。</p>
       <div class="library-tabs">
         <button class="library-tab active" data-filter="all">全部组件</button>
@@ -654,6 +769,11 @@
         <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加翻页数字时钟" data-type="flip" data-category="clock"><div class="mini-preview flip"><div class="mini-flip"><span>09</span><span>41</span></div></div><div class="item-copy"><div class="item-title">翻页数字</div><div class="item-meta">机械翻页 · 石墨黑</div></div><span class="item-add" aria-hidden="true">+</span></div>
         <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加日历时钟" data-type="calendar" data-category="clock"><div class="mini-preview calendar"><div class="mini-date"><small>星期一</small>14</div></div><div class="item-copy"><div class="item-title">日历时钟</div><div class="item-meta">暖白纸面 · 周历月历</div></div><span class="item-add" aria-hidden="true">+</span></div>
         <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加极光时刻时钟" data-type="aurora" data-category="clock"><div class="mini-preview aurora"><div class="mini-aurora">09:41</div></div><div class="item-copy"><div class="item-title">极光时刻</div><div class="item-meta">山间天色 · 随时变化</div></div><span class="item-add" aria-hidden="true">+</span></div>
+
+        <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加极简透明时钟" data-type="clear" data-category="clock"><div class="mini-preview clear" aria-hidden="true">09:41</div><div class="item-copy"><div class="item-title">极简透明</div><div class="item-meta">无底色 · 纤细字形</div></div><span class="item-add" aria-hidden="true">+</span></div>
+        <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加环形时光时钟" data-type="rings" data-category="clock"><div class="mini-preview rings" aria-hidden="true"></div><div class="item-copy"><div class="item-title">环形时光</div><div class="item-meta">三层光环 · 时分秒</div></div><span class="item-add" aria-hidden="true">+</span></div>
+        <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加复古辉光管时钟" data-type="nixie" data-category="clock"><div class="mini-preview nixie" aria-hidden="true"></div><div class="item-copy"><div class="item-title">复古辉光管</div><div class="item-meta">琥珀灯丝 · 玻璃管</div></div><span class="item-add" aria-hidden="true">+</span></div>
+        <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加像素点阵时钟" data-type="matrix" data-category="clock"><div class="mini-preview matrix" aria-hidden="true"></div><div class="item-copy"><div class="item-title">像素点阵</div><div class="item-meta">青绿点阵 · 星期灯</div></div><span class="item-add" aria-hidden="true">+</span></div>
 
         <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加实时天气" data-type="weather-current" data-category="weather"><div class="mini-preview"></div><div class="item-copy"><div class="item-title">实时天气</div><div class="item-meta">温度 · 体感 · 湿度</div></div><span class="item-add">+</span></div>
         <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加横向天气" data-type="weather-wide" data-category="weather"><div class="mini-preview"></div><div class="item-copy"><div class="item-title">横向天气</div><div class="item-meta">大温度 · 城市 · 天气详情</div></div><span class="item-add">+</span></div>
@@ -672,7 +792,7 @@
 
         <div class="library-item" draggable="true" tabindex="0" role="button" aria-label="添加简约搜索框" data-type="search-bar" data-category="search"><div class="mini-preview" style="background:linear-gradient(135deg,#f7f8fc,#e7ebf4);padding:7px;display:flex;align-items:center"><div style="height:20px;width:100%;border-radius:7px;background:#fff;border:1px solid #e6eaf1;display:flex;align-items:center;justify-content:space-between;padding:0 6px;color:#77829a;font-size:10px"><b style="color:#4285f4;font-size:12px">G</b><span style="font-size:8px">⌕</span></div></div><div class="item-copy"><div class="item-title">简约搜索框</div><div class="item-meta">长条输入 · 搜索引擎图标</div></div><span class="item-add">+</span></div>
       </div>
-      <div class="tip"><strong>排版小贴士</strong>悬停组件可切换尺寸或删除。尺寸按 2×2 → 4×2 → 4×4 循环；大尺寸会自动调整信息布局。</div>
+      <div class="tip"><strong>排版小贴士</strong>悬停组件可切换尺寸或删除。极简透明、像素点阵与搜索框可切换 4×1 和 4×2。其他时钟按 2×2、4×2、4×4 循环。</div>
     </aside>
 
     <section class="stage">
@@ -827,6 +947,51 @@
         <path d="M0 72Q84 92 147 119T287 145Q378 137 432 119T502 102L569 84 600 72V168H0Z"/>
       </svg></div>`;
 
+    // 辉光管按字形绘制独立的线形阴极。同一张卡可能重复添加，图形不依赖全局 SVG id。
+    const filaments = [
+      'M30 9C5 9 5 81 30 81S55 9 30 9Z',
+      'M16 25L32 9V81M20 81H45',
+      'M12 26C15 2 49 3 48 26C48 43 13 58 12 81H49',
+      'M12 10H48L26 41C55 35 56 82 30 81Q14 81 11 66',
+      'M39 81V9L9 60H51',
+      'M47 10H16L13 43C55 19 60 82 29 81Q14 81 11 66',
+      'M45 10C28 7 12 26 11 55C10 91 48 89 48 60C48 32 14 34 11 56',
+      'M11 10H49Q26 43 21 81',
+      'M30 43C4 32 11 9 30 9S56 32 30 43C1 55 8 81 30 81S59 55 30 43Z',
+      'M16 80C34 83 48 63 49 34C50 0 12 0 12 29C12 57 46 56 49 34'
+    ];
+    const tube = `<div class="tube"><svg viewBox="0 0 60 90"><path class="cathodes" d="${filaments.join(' ')}"/><path class="filament"/></svg><div class="mesh"></div></div>`;
+    const tubeRack = `<div class="tubes" role="img">${tube.repeat(2)}<span class="tube-separator"></span>${tube.repeat(2)}</div>`;
+    const rings = '<div class="orbit-track"><i></i></div>'.repeat(3);
+
+    // 5×7 点阵每行用五位二进制编码。预先生成十个数字的路径，走时只换发生变化的数字。
+    function pixels(rows) {
+      let path = '';
+      rows.forEach((row,y)=>{
+        for(let x=0;x<5;x++) if(row & (16>>x)) path += `M${x} ${y}h.001`;
+      });
+      return path;
+    }
+    const glyphs = [
+      [14,17,17,17,17,17,14],[4,12,4,4,4,4,14],[14,17,1,2,4,8,31],
+      [30,1,1,14,1,1,30],[2,6,10,18,31,2,2],[31,16,16,30,1,17,14],
+      [6,8,16,30,17,17,14],[31,1,2,4,8,8,8],[14,17,17,14,17,17,14],[14,17,17,15,1,2,12]
+    ].map(pixels);
+    const ledRow = Array.from({length:39},(_,x)=>`M${x} 0h.001`).join('');
+    const ledBoard = `<svg class="led-board" viewBox="-0.5 -0.5 39 7" role="img">
+      ${Array.from({length:7},(_,y)=>`<path class="pixels-off" transform="translate(0 ${y})" d="${ledRow}"/>`).join('')}
+      <path class="pixels-on" d="M12 2h.001M12 4h.001M26 2h.001M26 4h.001"/>
+      ${[0,6,14,20,28,34].map(x=>`<path class="pixels-on led-digit" transform="translate(${x} 0)"/>`).join('')}</svg>`;
+    const ledWeek = ['MON','TUE','WED','THU','FRI','SAT','SUN'].map(day=>`<span>${day}</span>`).join('');
+
+    library.querySelector('.mini-preview.rings').innerHTML = `<div class="orbit">${rings}</div>`;
+    library.querySelectorAll('.mini-preview .orbit-track').forEach((track,i)=>track.style.setProperty('--angle',[290,215,142][i]+'deg'));
+    library.querySelector('.mini-preview.nixie').innerHTML = tubeRack;
+    library.querySelectorAll('.mini-preview .filament').forEach((path,i)=>path.setAttribute('d',filaments['0941'[i]]));
+    library.querySelector('.mini-preview.matrix').innerHTML = ledBoard;
+    library.querySelectorAll('.mini-preview .led-digit').forEach((path,i)=>path.setAttribute('d',glyphs['094126'[i]]));
+
+
     const configs = {
       analog: {
         name:'经典指针',w:2,h:2,cls:'timepiece analog-widget',
@@ -852,6 +1017,30 @@
         name:'极光时刻',w:4,h:2,cls:'timepiece aurora-widget',
         html:`<div class="clock-panel">${mountainSky}<time></time><div class="local-date"></div></div>`
       },
+      clear: {
+        name:'极简透明',w:4,h:2,cls:'timepiece clear-widget',
+        html:'<div class="clock-panel"><time></time><div class="local-date"></div></div>'
+      },
+      rings: {
+        name:'环形时光',w:2,h:2,cls:'timepiece rings-widget',
+        html:`<div class="clock-panel"><div class="orbit">${rings}
+          <svg class="orbit-hands" viewBox="-100 -100 200 200" aria-hidden="true">
+            <circle r="90" pathLength="12" stroke-dasharray=".01 .99" stroke-width="7" opacity=".6"/>
+            <path class="hour-hand" d="M0 8V-48" stroke-width="10"/><path class="minute-hand" d="M0 8V-72" stroke-width="6"/>
+            <circle r="6" fill="#ffac8e" stroke="none"/>
+          </svg>
+          </div>
+          <div class="orbit-meta"><div class="orbit-reading"><time></time><small></small></div><div class="local-date"></div></div></div>`
+      },
+      nixie: {
+        name:'复古辉光管',w:4,h:2,cls:'timepiece nixie-widget',
+        html:`<div class="clock-panel">${tubeRack}<div class="local-date"></div></div>`
+      },
+      matrix: {
+        name:'像素点阵',w:4,h:2,cls:'timepiece matrix-widget',
+        html:`<div class="clock-panel">${ledBoard}<div class="led-week">${ledWeek}</div></div>`
+      },
+
       'countdown-event': {name:'重要日子',w:2,h:2,cls:'countdown-widget',target:'2027-06-18T00:00:00',html:`<div class="cd-event"><div class="countdown-kicker">SAVE THE DATE</div><div class="countdown-title">距离我们的重要日子</div><div class="countdown-number"><span class="cd-days">--</span><small>天</small></div><div class="countdown-sub">把期待，留给值得纪念的那一天</div></div>`},
       'countdown-digital': {name:'极简数字',w:4,h:2,cls:'countdown-widget',target:'2027-01-01T00:00:00',html:`<div class="cd-digital"><div class="countdown-kicker">COUNTING DOWN</div><div class="countdown-title">新年倒计时</div><div class="cd-digits"><div class="cd-unit"><b class="cd-days">000</b><span>DAYS</span></div><div class="cd-unit"><b class="cd-hours">00</b><span>HOURS</span></div><div class="cd-unit"><b class="cd-minutes">00</b><span>MINUTES</span></div><div class="cd-unit"><b class="cd-seconds">00</b><span>SECONDS</span></div></div><div class="countdown-sub">每一秒，都离新的开始更近一点</div></div>`},
       'countdown-ring': {name:'环形进度',w:2,h:2,cls:'countdown-widget',target:'2027-03-01T00:00:00',html:`<div class="cd-ring"><div class="ring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="49"/><circle class="ring-progress" cx="60" cy="60" r="49" stroke="#7770ca" stroke-linecap="round" stroke-dasharray="308" stroke-dashoffset="92"/></svg><div class="ring-value"><span class="cd-days">--</span><small>剩余天数</small></div></div><div class="ring-copy"><div class="countdown-kicker">YOUR NEXT GOAL</div><div class="countdown-title">春日计划</div><div class="countdown-sub">目标日期 · 2027.03.01</div></div></div>`},
@@ -871,7 +1060,7 @@
     }
 
     // 编辑器与独立导出的 HTML 共享同一运行时。导出只包含 DOM 和此函数，不依赖模板生成代码。
-    function clockRuntime() {
+    function clockRuntime(filaments, glyphs) {
       const zones = new Map();
       const reduced = matchMedia('(prefers-reduced-motion: reduce)');
       const pad = n => String(n).padStart(2,'0');
@@ -955,6 +1144,23 @@
         }
         panel.querySelector('.night-region').setAttribute('d',path+' L360 '+pole+'Z');
       }
+      // 导出页只带静态图形和时钟运行时，字形数据由导出函数显式传入。
+      function setDigits(panel,selector,values,paths) {
+        panel.querySelectorAll(selector).forEach((path,i)=>{
+          if(path.dataset.digit===values[i]) return;
+          path.dataset.digit = values[i];
+          path.setAttribute('d',paths[values[i]]);
+        });
+      }
+      function updateRings(panel,h,m,s,hm) {
+        const minutes = m+s/60;
+        const degrees = [((h%12)+minutes/60)*30,minutes*6,s*6];
+        panel.querySelectorAll('.orbit-track').forEach((ring,i)=>ring.style.setProperty('--angle',degrees[i]+'deg'));
+        panel.querySelector('time').textContent = hm;
+        panel.querySelector('.orbit-reading small').textContent = pad(s);
+        point(panel,h,m,s);
+      }
+
       const last = new WeakMap();
       return function renderClock(el,now) {
         const panel = el.querySelector('.clock-panel'), type = el.dataset.type;
@@ -965,6 +1171,18 @@
         const date = now.toDateString();
         const minute = Math.floor(now.getTime()/60000);
         last.set(el,{date,minute,hm});
+        if(type==='matrix') {
+          setDigits(panel,'.led-digit',pad(h)+pad(m)+pad(s),glyphs);
+          panel.querySelector('.led-board').setAttribute('aria-label',time);
+          if(prev?.date!==date) {
+            panel.querySelectorAll('.led-week span').forEach((day,i)=>{
+              if(i===(now.getDay()+6)%7) day.setAttribute('aria-current','date');
+              else day.removeAttribute('aria-current');
+            });
+          }
+          return;
+        }
+        if(type==='rings') updateRings(panel,h,m,s,hm);
         if(type==='analog') {
           point(panel,h,m,s);
           sweep(panel,now);
@@ -976,6 +1194,11 @@
         const label = panel.querySelector('.local-date');
         if(label) label.textContent = dateLabel;
         if(type==='world') return world(panel,now);
+        if(type==='nixie') {
+          setDigits(panel,'.filament',pad(h)+pad(m),filaments);
+          panel.querySelector('.tubes').setAttribute('aria-label',hm);
+          return;
+        }
         if(type==='flip') {
           const units = panel.querySelectorAll('.flip-unit');
           const instant = !prev || minute!==prev.minute+1;
@@ -995,7 +1218,7 @@
         }
       };
     }
-    const renderClock = clockRuntime();
+    const renderClock = clockRuntime(filaments, glyphs);
 
 
     function updateWidget(el, now) {
@@ -1182,7 +1405,7 @@
       }
       if(action.dataset.action === 'resize') {
         const w = Number(widget.dataset.w), h = Number(widget.dataset.h);
-        if(widget.dataset.type === 'search-bar') {
+        if(['search-bar','clear','matrix'].includes(widget.dataset.type)) {
           setSize(widget,4,h === 1 ? 2 : 1);
         } else if(w === 2 && h === 2) setSize(widget,4,2);
         else if(w === 4 && h === 2) setSize(widget,4,4);
@@ -1212,7 +1435,7 @@
       const runtime = `(() => {
       ${formatDate.toString()}
       ${clockRuntime.toString()}
-      const renderClock = clockRuntime();
+      const renderClock = clockRuntime(${JSON.stringify(filaments)}, ${JSON.stringify(glyphs)});
       ${updateWidget.toString()}
       ${bindSearchInteractions.toString()}
       const grid = document.getElementById('widgetGrid');

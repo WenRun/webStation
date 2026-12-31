@@ -171,3 +171,109 @@
       .tile.clock:has(.widget-actions) .clock-panel:is([data-sky="sunset"],[data-sky="dawn"]) .sky-orb{left:82%;top:61%}
       .tile.clock:has(.widget-actions) .city .bezel{max-width:35cqh}
     }
+
+    /* 极简透明：保留画布本身的纹理，连同卡片外沿的阴影一起去掉。 */
+    .tile.clock.style-clear,.tile.clock.style-clear:hover{color:#22283c;--tile-background:transparent;box-shadow:none}
+    .tile.clock.style-clear .clock-panel{flex-direction:column;gap:6cqh}
+    .tile.clock.style-clear .clock-panel::after{box-shadow:none}
+    .tile.clock.style-clear time{font-size:min(27cqw,56cqh);font-weight:180;letter-spacing:-.055em}
+    .tile.clock.style-clear .local-date{font-weight:450;letter-spacing:.16em;color:#52596c}
+    @container (height < 110px){
+      .tile.clock.style-clear .clock-panel{flex-direction:row;gap:5cqw}
+      .tile.clock.style-clear time{font-size:min(13cqw,66cqh)}
+      .tile.clock.style-clear .local-date{font-size:clamp(10px,3.1cqw,15px);letter-spacing:.04em}
+    }
+
+    /* 环形时光：圆弧起点统一在十二点，末端指示点与弧长使用同一角度。 */
+    .tile.clock.style-rings{--tile-background:radial-gradient(ellipse at 0 0,#252748,#111426 65%,#0e1120);color:#f6f5ff}
+    .tile.clock .orbit{position:relative;display:grid;place-items:center;width:min(86cqw,85cqh);aspect-ratio:1;flex:none}
+    .tile.clock .orbit-track{position:absolute;inset:var(--inset);border-radius:50%;--line:min(3.2cqw,3.2cqh)}
+    .tile.clock .orbit-track:nth-child(1){--inset:0%;--ink:#c4aeff;--start:#7562ff;--dim:#36335c}
+    .tile.clock .orbit-track:nth-child(2){--inset:6%;--ink:#61f9df;--start:#119aad;--dim:#193945}
+    .tile.clock .orbit-track:nth-child(3){--inset:12%;--ink:#ffb590;--start:#fc516e;--dim:#462c40}
+    .tile.clock .orbit-track::before{content:"";position:absolute;inset:0;border-radius:50%;
+      background:conic-gradient(var(--start),var(--ink) var(--angle),var(--dim) var(--angle));
+      mask:radial-gradient(closest-side,transparent calc(100% - var(--line) - .4px),black calc(100% - var(--line) + .4px))}
+    .tile.clock .orbit-track::after,.tile.clock .orbit-track i{content:"";position:absolute;inset:0}
+    .tile.clock .orbit-track i{transform:rotate(var(--angle));z-index:1}
+    .tile.clock .orbit-track i::after,.tile.clock .orbit-track::after{width:var(--line);height:var(--line);border-radius:50%;margin-inline:auto;background:var(--start);transform:none}
+    .tile.clock .orbit-track i::after{content:"";display:block;background:var(--ink);box-shadow:0 0 7px var(--ink)}
+    .tile.clock .orbit-reading{text-align:center;display:grid;gap:min(2cqw,2cqh)}
+    .tile.clock .orbit-reading time{font-size:min(14cqw,14cqh);font-weight:500;letter-spacing:-.045em}
+    .tile.clock .orbit-reading small{color:#bdc2dc;font-size:clamp(9px,min(5cqw,5cqh),16px)}
+    .tile.clock .orbit-hands,.tile.clock .orbit-meta .local-date{display:none}
+    .tile.clock .orbit-meta{position:absolute}
+    .tile.clock .orbit-reading small::after{content:" 秒"}
+    @container (aspect-ratio > 1.5){
+      .tile.clock.style-rings .clock-panel{gap:6cqw}
+      .tile.clock .orbit{width:min(40cqw,82cqh)}
+      .tile.clock .orbit-hands{display:block;width:53%;stroke:#fff;fill:none;stroke-linecap:round}
+      .tile.clock .orbit-meta{position:static;text-align:center}
+      .tile.clock .orbit-reading{display:flex;align-items:baseline;gap:1cqw}
+      .tile.clock .orbit-reading time{font-size:min(13cqw,33cqh);font-weight:340}
+      .tile.clock .orbit-reading small{color:#ffb590;font-size:min(5cqw,12cqh)}
+      .tile.clock .orbit-reading small::after{content:none}
+      .tile.clock .orbit-meta .local-date{display:block;margin-top:9px;font-size:min(3.4cqw,8cqh);color:#c3c5dd;letter-spacing:.06em}
+    }
+    /* 复古辉光管：分层绘制暗色阴极、点亮的灯丝、防护网和玻璃反光。 */
+    .tile.clock.style-nixie{
+      --tile-background:radial-gradient(ellipse at 50% 81%,#7c3319 0,#391c13 33%,transparent 69%),
+        linear-gradient(170deg,#281f1b,#120e0d 55%,#211611);color:#ffca88}
+    .tile.clock.style-nixie .clock-panel{flex-direction:column}
+    .tile.clock .tubes{display:flex;align-items:center;justify-content:center;gap:.135em;position:relative;
+      font-size:min(18.6cqw,46cqh);padding-bottom:.12em}
+    .tile.clock .tubes::before{content:"";position:absolute;left:-6%;right:-6%;bottom:.06em;height:.18em;border-radius:50%;
+      background:radial-gradient(ellipse,#fd782c65,transparent 70%);filter:blur(3px)}
+    .tile.clock .tube{width:1em;height:1.54em;position:relative;isolation:isolate;border-radius:44% 44% 14% 14% / 29% 29% 9% 9%;
+      box-shadow:inset .025em 0 .03em #e0c5a969,inset -.03em .01em .04em #ffded657,inset 0 -.09em .12em #000b,0 0 0 1px #140f0b;
+      background:radial-gradient(ellipse at 50% 55%,#aa3f16 0,#59220c 38%,#170f0a 66%,#644636 85%,#221913 96%)}
+    .tile.clock .tube::before{content:"";position:absolute;inset:0;border-radius:inherit;z-index:2;
+      background:radial-gradient(ellipse 27% 4% at 49% 5%,#ffe8d398,transparent),
+        radial-gradient(ellipse 4% 29% at 12% 39%,#fff6e297,transparent),
+        radial-gradient(ellipse 6% 30% at 88% 57%,#ffd5a75c,transparent),
+        linear-gradient(97deg,#ffffff09 8%,#fff3dd28 22%,transparent 22.8% 70%,#fff5e412 88%,transparent 90%);
+      box-shadow:inset 0 .014em .014em #fff9df80}
+    .tile.clock .tube::after{content:"";position:absolute;bottom:-.035em;left:0;right:0;height:.19em;z-index:3;border-radius:11% 11% 23% 23%;
+      background:linear-gradient(0deg,#0d0806,#31211833 40%,#100904cf 53%,transparent 64%,#fcb8798f 92%,#351902),
+        linear-gradient(90deg,#1c120c,#94603b 9%,#4e2c1b 20%,#ce8a52 39%,#643d27 58%,#2d1a10 83%,#b47042 94%,#361f12);
+      box-shadow:0 .05em .045em #000d,0 -.02em .055em #ff702d50}
+    .tile.clock .tube svg{position:absolute;left:10%;width:80%;top:12%;height:72%;fill:none;stroke-linecap:round;stroke-linejoin:round;overflow:visible}
+    .tile.clock .tube .filament{stroke:#ffe8a9;stroke-width:2.6;filter:drop-shadow(0 0 1px #fff3b0) drop-shadow(0 0 3px #ff4d00) drop-shadow(0 0 6px #ff5100)}
+    .tile.clock .tube .cathodes{stroke:#d27a43;stroke-width:.9;opacity:.26}
+    .tile.clock .tube .mesh{position:absolute;inset:10% 10% 12%;border-radius:41% 41% 4% 4% / 30% 30% 5% 5%;
+      background:repeating-linear-gradient(60deg,#180d0657 0 .7px,transparent .9px .079em),
+        repeating-linear-gradient(-60deg,#180d0657 0 .7px,transparent .9px .079em);
+      border-inline:.02em solid #965022aa}
+    .tile.clock .tube-separator{width:.1em;height:.1em;margin:0 .03em .48em;border-radius:50%;background:#fff4b6;
+      box-shadow:0 0 .03em #ffad37,0 0 .12em .035em #ff5200,0 .45em #ffefac,0 .45em .03em #ffad37,0 .45em .12em .035em #ff5200}
+    .tile.clock.style-nixie .local-date{display:none;color:#dca77a;letter-spacing:.13em}
+    @container (height >= 280px){
+      .tile.clock.style-nixie .clock-panel{gap:6cqh}
+      .tile.clock.style-nixie .local-date{display:block;font-size:min(4cqw,17px)}
+    }
+
+    /* 像素点阵：同一块 LED 面板显示亮点、暗点和星期指示灯。 */
+    .tile.clock.style-matrix{--tile-background:linear-gradient(152deg,#293437,#111919 48%,#283536);color:#95ffda}
+    .tile.clock.style-matrix .clock-panel{flex-direction:column;gap:9cqh;background:linear-gradient(159deg,#c9fdff0c 36%,transparent 36.4%),
+      radial-gradient(ellipse at center,#12312e,#071313 85%);border:5px solid transparent;background-clip:padding-box;
+      box-shadow:inset 0 1px 0 #000,inset 0 0 14px #000b}
+    .tile.clock .led-board{width:min(85cqw,257cqh);display:block;overflow:visible}
+    .tile.clock .led-board path{fill:none;stroke:currentColor;stroke-linecap:round;stroke-width:.75}
+    .tile.clock .led-board .pixels-off{color:#183433;stroke-width:.65}
+    .tile.clock .led-board .pixels-on{filter:drop-shadow(0 0 .33px #2dfbc8)}
+    .tile.clock .led-board .pixels-on:last-child{color:#55c8c1}
+    .tile.clock .led-week{display:flex;justify-content:space-between;width:81%;font:500 clamp(9px,2.7cqw,15px) ui-monospace,monospace;letter-spacing:.08em;color:#668b85}
+    .tile.clock .led-week span{display:grid;justify-items:center;gap:5px}
+    .tile.clock .led-week span::before{content:"";width:4px;height:4px;background:#2b4644;border-radius:50%}
+    .tile.clock .led-week [aria-current]{color:#96ffde}
+    .tile.clock .led-week [aria-current]::before{background:#9dffdf;box-shadow:0 0 6px #4dfdc2}
+    @container (height < 110px){
+      .tile.clock .led-week{display:none}
+      .tile.clock .led-board{width:min(85cqw,315cqh)}
+    }
+    @media(max-width:560px){
+      .tile.clock .size-4x1:has(.widget-actions) .led-board{width:min(80cqw,184cqh)}
+      .tile.clock.style-clear.size-4x1:has(.widget-actions) time{font-size:min(13cqw,46cqh)}
+      .tile.clock.style-nixie:has(.widget-actions) .tubes{font-size:min(18.6cqw,41cqh)}
+      .tile.clock.style-rings:has(.widget-actions) .orbit{max-width:75cqh}
+    }

@@ -24,12 +24,14 @@ final class ClockCardPlugin implements CardPlugin {
             "los-angeles", "new-york", "sao-paulo", "london", "paris", "moscow",
             "dubai", "tokyo", "seoul", "singapore", "sydney", "auckland");
     private static final CardDefinition DEFINITION = new CardDefinition("clock", "1.0.0", 1,
-            "时钟", "本地时间和日期，六种时钟样式", "clock",
+            "时钟", "本地时间和日期，十种时钟类型", "clock",
             List.of(new CardDefinition.Style("analog", "经典指针"), new CardDefinition.Style("digital", "轻盈数字"),
                     new CardDefinition.Style("world", "世界时钟"), new CardDefinition.Style("flip", "翻页数字"),
-                    new CardDefinition.Style("calendar", "日历时钟"), new CardDefinition.Style("aurora", "极光时刻")),
+                    new CardDefinition.Style("calendar", "日历时钟"), new CardDefinition.Style("aurora", "极光时刻"),
+                    new CardDefinition.Style("clear", "极简透明"), new CardDefinition.Style("rings", "环形时光"),
+                    new CardDefinition.Style("nixie", "复古辉光管"), new CardDefinition.Style("matrix", "像素点阵")),
             "digital",
-            new CardDefinition.Size(6, 4), new CardDefinition.Size(4, 2));
+            new CardDefinition.Size(6, 4), new CardDefinition.Size(4, 1));
 
     @Override
     public CardDefinition definition() {

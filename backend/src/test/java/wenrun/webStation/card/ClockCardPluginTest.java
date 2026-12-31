@@ -24,9 +24,9 @@ class ClockCardPluginTest {
         assertThat(definition.configVersion()).isOne();
         assertThat(definition.name()).isEqualTo("时钟");
         assertThat(definition.defaultSize()).isEqualTo(new CardDefinition.Size(6, 4));
-        assertThat(definition.minSize()).isEqualTo(new CardDefinition.Size(4, 2));
+        assertThat(definition.minSize()).isEqualTo(new CardDefinition.Size(4, 1));
         assertThat(definition.styles().stream().map(CardDefinition.Style::id))
-                .containsExactly("analog", "digital", "world", "flip", "calendar", "aurora");
+                .containsExactly("analog", "digital", "world", "flip", "calendar", "aurora", "clear", "rings", "nixie", "matrix");
         assertThat(definition.defaultStyle()).isEqualTo("digital");
         assertThatThrownBy(() -> new CardPluginRegistry(List.of(clock, new ClockCardPlugin())))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("clock");
