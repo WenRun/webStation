@@ -25,11 +25,16 @@ final class ClockCardPlugin implements CardPlugin {
             "dubai", "tokyo", "seoul", "singapore", "sydney", "auckland");
     private static final CardDefinition DEFINITION = new CardDefinition("clock", "1.0.0", 1,
             "时钟", "本地时间和日期，十种时钟类型", "clock",
-            List.of(new CardDefinition.Style("analog", "经典指针"), new CardDefinition.Style("digital", "轻盈数字"),
-                    new CardDefinition.Style("world", "世界时钟"), new CardDefinition.Style("flip", "翻页数字"),
-                    new CardDefinition.Style("calendar", "日历时钟"), new CardDefinition.Style("aurora", "极光时刻"),
-                    new CardDefinition.Style("clear", "极简透明"), new CardDefinition.Style("rings", "环形时光"),
-                    new CardDefinition.Style("nixie", "复古辉光管"), new CardDefinition.Style("matrix", "像素点阵")),
+            List.of(new CardDefinition.Style("analog", "经典指针", "带日期窗的模拟表盘", 5, 4, 4, 2),
+                    new CardDefinition.Style("digital", "轻盈数字", "时分、秒数与当天日期", 6, 2, 4, 1),
+                    new CardDefinition.Style("world", "世界时钟", "对照一至三地的时间与昼夜", 9, 4, 6, 2),
+                    new CardDefinition.Style("flip", "翻页数字", "按分钟翻动的数字时钟", 6, 3, 4, 2),
+                    new CardDefinition.Style("calendar", "日历时钟", "时间与本周或整月日历", 7, 4, 4, 2),
+                    new CardDefinition.Style("aurora", "极光时刻", "随时段变化的天空与时间", 8, 4, 4, 2),
+                    new CardDefinition.Style("clear", "极简透明", "透明底的时分与日期", 5, 1, 4, 1),
+                    new CardDefinition.Style("rings", "环形时光", "三层圆环显示时分秒", 5, 4, 4, 2),
+                    new CardDefinition.Style("nixie", "复古辉光管", "琥珀色灯管显示时分", 6, 2, 4, 1),
+                    new CardDefinition.Style("matrix", "像素点阵", "点阵显示时分秒与星期", 6, 2, 4, 1)),
             "digital",
             new CardDefinition.Size(6, 4), new CardDefinition.Size(4, 1));
 

@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -81,31 +82,32 @@ public class LayoutService {
     @Transactional
     public Saved save(SessionIdentity identity, Save input) {
         workspaces.lockWriterAccount(identity);
-        var creation = prepare(input);
+        var selection = prepare(input);
         long revision = workspaces.lockOwnedWorkspace(identity);
         workspaces.requireRevision(revision, input.baseRevision());
-        var ids = apply(identity.workspaceId(), input, creation, false);
+        var ids = apply(identity.workspaceId(), input, selection, false);
         return new Saved(workspaces.advance(identity, revision), ids);
     }
 
     /** 仅在 AdminService 已锁定站点、重验管理员身份的发布事务内调用。 */
     @Transactional(propagation = Propagation.MANDATORY)
     public Saved publishGuest(SessionIdentity identity, Save input) {
-        var creation = prepare(input);
+        var selection = prepare(input);
         var guest = workspaces.guest(identity, true);
         workspaces.requireRevision(guest.revision(), input.baseRevision());
-        var ids = apply(guest.id(), input, creation, true);
+        var ids = apply(guest.id(), input, selection, true);
         return new Saved(workspaces.advanceGuest(guest), ids);
     }
 
-    private Map<String, CardDefinition> prepare(Save input) {
+    private PluginCatalogService.Selection prepare(Save input) {
         if (input.items().size() > CardRules.MAX_CARDS || input.newCards().size() > CardRules.MAX_CARDS
                 || input.cardUpdates().size() > CardRules.MAX_CARDS) throw tooMany();
         input.cardUpdates().forEach(edit -> rules.rejectPublication(edit.input()));
-        return catalog.lockForCreation(input.newCards().stream().map(card -> card.input().type()).toList());
+        return catalog.lockForWrite(input.newCards().stream().map(NewCard::input).toList(),
+                input.cardUpdates().stream().map(edit -> edit.input().style()).filter(Objects::nonNull).distinct().toList());
     }
 
-    private Map<String, String> apply(String workspaceId, Save input, Map<String, CardDefinition> creation, boolean guest) {
+    private Map<String, String> apply(String workspaceId, Save input, PluginCatalogService.Selection selection, boolean guest) {
         Set<String> existingIds = new HashSet<>();
         for (Item item : input.items()) if (item.cardId() != null) existingIds.add(item.cardId());
         for (Update edit : input.cardUpdates()) {
@@ -122,9 +124,11 @@ public class LayoutService {
         var created = new LinkedHashMap<String, CardRow>();
         for (NewCard create : input.newCards()) {
             if (!CLIENT_ID.matcher(create.clientId()).matches() || created.containsKey(create.clientId())) throw invalidReference();
-            created.put(create.clientId(), rules.prepareNew(workspaceId, create.input(), creation.get(create.input().type()).defaultStyle()));
+            var resolved = selection.defaults(create.input());
+            created.put(create.clientId(), rules.prepareNew(workspaceId, resolved, resolved.style()));
         }
-        List<LayoutMapper.PositionRow> positions = validatePositions(input.items(), existing, created);
+        var finalCards = new HashMap<>(existing);
+        var switched = new HashSet<String>();
 
         long bytesDelta = created.values().stream().mapToLong(CardRow::getDataBytes).sum();
         var changedIds = new HashSet<String>();
@@ -134,10 +138,17 @@ public class LayoutService {
             CardRow before = existing.get(edit.cardId());
             CardRow after = rules.prepareEdit(before, edit.input());
             if (after != before) {
+                selection.checkSwitch(before, after);
+                if (!before.getStyle().equals(after.getStyle())) switched.add(edit.cardId());
+                finalCards.put(edit.cardId(), after);
                 bytesDelta += (long) after.getDataBytes() - before.getDataBytes();
                 changed.add(after);
             }
         }
+        // 按最终款式校验；历史小卡允许原尺寸移动，但不能继续缩小或借换款绕过最小尺寸。
+        var saved = new HashMap<String, GridPosition>();
+        if (!existing.isEmpty()) layouts.findSavedPositions(workspaceId).forEach(p -> saved.put(p.cardId(), p));
+        var positions = validatePositions(input.items(), finalCards, created, saved, switched);
         if (guest) {
             // 整页替换按最终集合计量，允许一次发布同时移除旧卡和添加新卡。
             rules.checkQuota(positions.size(), existing.values().stream().mapToLong(CardRow::getDataBytes).sum() + bytesDelta);
@@ -161,7 +172,8 @@ public class LayoutService {
     }
 
     private List<LayoutMapper.PositionRow> validatePositions(List<Item> items, Map<String, CardRow> existing,
-                                                             Map<String, CardRow> created) {
+                                                             Map<String, CardRow> created, Map<String, GridPosition> saved,
+                                                             Set<String> switched) {
         var grid = new GridRules();
         var seen = new HashSet<String>();
         var usedNew = new HashSet<String>();
@@ -173,7 +185,11 @@ public class LayoutService {
             if (!seen.add(card.getId())) throw GridRules.invalid("GRID_DUPLICATE_CARD", "同一张卡片只能放置一次。");
             if (item.clientId() != null) usedNew.add(item.clientId());
             var position = new GridPosition(card.getId(), item.x(), item.y(), item.w(), item.h());
-            grid.place(position, rules.definition(card.getType()).minSize());
+            var min = rules.definition(card.getType()).minimum(card.getStyle());
+            var prior = saved.get(card.getId());
+            if (prior != null && !switched.contains(card.getId()))
+                min = new CardDefinition.Size(Math.min(prior.w(), min.w()), Math.min(prior.h(), min.h()));
+            grid.place(position, min);
             result.add(new LayoutMapper.PositionRow(UUID.randomUUID().toString(), position));
         }
         // 未落到画布的临时引用不入库；防止配置成功、放置失败后出现幽灵资料。

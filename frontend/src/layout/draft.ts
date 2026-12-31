@@ -1,4 +1,5 @@
 import type { CardDraft, CardTemplate, GridPosition, LayoutSave, LayoutSaved, PersonalLayout, SavedCard } from '../app/api'
+import { forInstance } from '../cards/catalog'
 import { readingOrder } from '../station/grid'
 import { describeRect, placementProblem } from './geometry'
 
@@ -124,7 +125,8 @@ export function compareDraft(base: PersonalLayout, draft: LayoutDraft, latest: P
     for (const item of layout) {
       const card = mergedCards.get(item.cardId)
       const template = templates.find(value => value.type === card?.type)
-      const issue = !template ? '找不到对应组件。' : placementProblem(item, template.minSize, accepted, undefined, latest.maxRows)
+      const variant = template && card && forInstance(template, templates, card.style, theirCards.get(card.id)?.style, item, theirs.get(card.id))
+      const issue = !variant ? '找不到对应组件。' : placementProblem(item, variant.minSize, accepted, undefined, latest.maxRows)
       if (issue) { conflicts.push(`合并后「${card?.title ?? '卡片'}」无法放置：${issue}`); break }
       accepted.push(item)
     }

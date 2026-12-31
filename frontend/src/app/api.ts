@@ -90,20 +90,30 @@ export interface ResultPage<T> {
 }
 
 export interface CardTemplate {
+  templateId?: string
+  category?: string
+  sortOrder?: number
+  recommended?: boolean
+  defaultConfig?: Record<string, unknown> | null
+  defaultAppearance?: CardAppearance | null
   type: string
   releaseVersion: string
   configVersion: number
   name: string
   description: string
   icon: string
-  styles: { id: string; label: string }[]
+  styles: { id: string; label: string; defaultSize?: GridSize; minSize?: GridSize; disabled?: boolean }[]
   defaultStyle: string
   defaultSize: { w: number; h: number }
   minSize: { w: number; h: number }
 }
 
-export interface PluginCatalogEntry { template: CardTemplate; listed: boolean; revision: number }
+type GridSize = Pick<GridRect, 'w' | 'h'>
+export type CatalogTemplate = CardTemplate & { templateId: string; category: string; sortOrder: number; recommended: boolean }
+export interface PluginCatalogEntry { template: CatalogTemplate; listed: boolean; revision: number }
 export interface PluginDefaultsPatch {
+  sortOrder?: number; recommended?: boolean
+  defaultConfig?: Record<string, unknown> | null; defaultAppearance?: CardAppearance | null
   name?: string | null; description?: string | null; defaultStyle?: string | null
   defaultWidth?: number | null; defaultHeight?: number | null
 }
@@ -390,12 +400,17 @@ export const commitWorkspaceImport = (username: string, id: string, signal?: Abo
   writeWithCsrf(`/api/me/imports/${encodeURIComponent(id)}/commit`, 'POST', { confirm: true }, signal, username)
     .then(jsonBody<WorkspaceRestoreResult>)
 
-export const loadCardTemplates = (signal?: AbortSignal) => load<CardTemplate[]>('/api/me/plugins', signal)
+export const loadCardTemplates = (signal?: AbortSignal) => load<CatalogTemplate[]>('/api/me/plugins', signal)
 export const loadAdminPlugins = (signal?: AbortSignal) => load<PluginCatalogEntry[]>('/api/admin/plugins', signal)
 
 export const savePluginDefaults = (username: string, type: string, baseRevision: number, patch: PluginDefaultsPatch, signal?: AbortSignal) =>
   writeWithCsrf(`/api/admin/plugins/${encodeURIComponent(type)}`, 'PATCH', { baseRevision, ...patch }, signal, username)
     .then(jsonBody<PluginCatalogEntry>)
+
+export const saveTemplateListings = (username: string, rows: PluginCatalogEntry[], listed: boolean, signal?: AbortSignal) =>
+  writeWithCsrf('/api/admin/plugins/listing', 'PUT', {
+    items: rows.map(row => ({ templateId: row.template.templateId, baseRevision: row.revision })), listed, confirm: !listed,
+  }, signal, username).then(jsonBody<PluginCatalogEntry[]>)
 
 export const savePluginListing = (username: string, type: string, baseRevision: number, listed: boolean, confirm: boolean, signal?: AbortSignal) =>
   writeWithCsrf(`/api/admin/plugins/${encodeURIComponent(type)}/listing`, 'PUT', { baseRevision, listed, confirm }, signal, username)

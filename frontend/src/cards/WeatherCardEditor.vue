@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, provide, reactive, ref, watch, type Component } from 'vue'
 import { locateWeatherCity, searchWeatherLocations, type CardDraft, type CardTemplate, type WeatherLocation } from '../app/api'
 import { CARD_TITLE_LIMIT, codePointLength } from './linkDraft'
+import VariantSelect from './VariantSelect.vue'
 import { useAutomaticCardDraft } from './useAutomaticCardDraft'
 import { weatherPreviewKey } from './weatherRuntime'
 
@@ -117,14 +118,7 @@ function save() {
     <label class="field">卡片名称
       <input v-model="fields.title" :maxlength="CARD_TITLE_LIMIT * 2" required :disabled="disabled" :readonly="stale" />
     </label>
-    <fieldset class="card-styles" :disabled="disabled || stale">
-      <legend>天气类型</legend>
-      <div class="card-style-options">
-        <label v-for="option in definition.styles" :key="option.id">
-          <input v-model="fields.style" type="radio" :value="option.id" /><span class="card-swatch">{{ option.label }}</span>
-        </label>
-      </div>
-    </fieldset>
+    <VariantSelect v-model="fields.style" :styles="definition.styles" :disabled="disabled || stale" />
     <fieldset class="card-styles" :disabled="disabled || stale">
       <legend>城市</legend>
       <button type="button" class="button" :disabled="locating" @click="locateCity">{{ locating ? '定位中' : '定位当前城市' }}</button>

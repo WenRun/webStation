@@ -13,6 +13,7 @@ import wenrun.webStation.site.SiteMapper;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
@@ -131,11 +132,24 @@ public class AdminService {
 
     public PluginCatalogService.Entry savePluginListing(SessionIdentity actor, String requestId, String type, long revision,
                                                          boolean listed, boolean confirmed) {
-        var action = new Action(listed ? "PLUGIN_RELIST" : "PLUGIN_DELIST", null, catalog.auditType(type));
-        return change(actor, requestId, List.of(action), () -> {
-            var saved = catalog.changeListing(type, revision, listed, confirmed);
-            if (saved.revision() != revision) audit(actor, requestId, action, "SUCCESS", "OK");
-            return saved;
+        return saveTemplateListings(actor, requestId, Map.of(type, revision), listed, confirmed).getFirst();
+    }
+
+    /** 单项与批量上下架共用授权、事务和审计。按模板键排序加锁，任一项修订冲突时整批回滚。 */
+    public List<PluginCatalogService.Entry> saveTemplateListings(SessionIdentity actor, String requestId,
+            Map<String, Long> revisions, boolean listed, boolean confirmed) {
+        var keys = revisions.keySet().stream().sorted().toList();
+        var actions = keys.stream().map(key -> new Action(listed ? "PLUGIN_RELIST" : "PLUGIN_DELIST", null, catalog.auditType(key))).toList();
+        return change(actor, requestId, actions, () -> {
+            var result = new ArrayList<PluginCatalogService.Entry>();
+            for (int i = 0; i < keys.size(); i++) {
+                String key = keys.get(i);
+                long revision = revisions.get(key);
+                var saved = catalog.changeListing(key, revision, listed, confirmed);
+                if (saved.revision() != revision) audit(actor, requestId, actions.get(i), "SUCCESS", "OK");
+                result.add(saved);
+            }
+            return result;
         });
     }
 

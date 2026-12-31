@@ -13,7 +13,8 @@ import { typeIcon } from '../app/icons'
 import { notify } from '../app/toast'
 import { cardEditor, cardView } from '../cards/registry'
 import { weatherPreviewKey } from '../cards/weatherRuntime'
-import { existingPlacementSize, knownTemplates } from '../cards/catalog'
+import TemplatePicker from '../cards/TemplatePicker.vue'
+import { existingPlacementSize, forInstance, initialDraft, instanceLabel, knownTemplates } from '../cards/catalog'
 import { changed, compareDraft, draftFrom, saveBody, savedSnapshot, type LayoutDraft } from '../layout/draft'
 import { firstSlot, placementProblem } from '../layout/geometry'
 import { fitScale, homeGap, homeRow, virtualShellWidth } from '../layout/canvasScale'
@@ -84,16 +85,32 @@ const definitions = computed(() => knownTemplates(templates.value, seenDefinitio
 const review = computed(() => base.value && draft.value && latest.value
   ? compareDraft(base.value, draft.value, latest.value, definitions.value) : undefined)
 
-function definition(type: string) { return definitions.value.find(template => template.type === type) }
+function definition(card: SavedCard) {
+  const group = definitions.value.find(t => t.type === card.type)
+  if (!group) return
+  const original = base.value?.cards.find(c => c.id === card.id)
+  return forInstance(group, templates.value, card.style, original?.style,
+    currentGrid.value.items.find(p => p.cardId === card.id), base.value?.layout.items.find(p => p.cardId === card.id))
+}
+function startExistingDrag(event: PointerEvent, card: SavedCard) {
+  const template = definition(card)
+  if (template) dragFrom(event, template, rect => place(card, rect), existingSize(card, template))
+}
+function startTemplateDrag(event: PointerEvent, template: CardTemplate) {
+  dragFrom(event, template, rect => openNew(template, rect))
+}
 function existingSize(card: SavedCard, template: CardTemplate) {
   return existingPlacementSize(base.value?.layout.items.find(item => item.cardId === card.id),
-    base.value?.installed?.find(item => item.type === card.type), template)
+    base.value?.installed?.find(item => item.type === card.type), template, card.style)
 }
 function useCatalog(listed: CardTemplate[]) {
   // 新建入口跟随目录，但保存前的草稿仍认识原先的代码定义，可手动移除已下架的新卡。
   seenDefinitions.value = knownTemplates(listed, seenDefinitions.value)
   templates.value = listed
 }
+const availableRows = computed(() => available.value.slice(0, libraryLimit.value).map(card => ({
+  card, group: definitions.value.find(t => t.type === card.type),
+})))
 const available = computed(() => {
   const placed = new Set(currentGrid.value.items.map(item => item.cardId))
   const q = libraryQuery.value.trim().toLocaleLowerCase()
@@ -296,7 +313,7 @@ function slotFor(template: CardTemplate, proposed?: GridRect, except?: string, s
 }
 
 function place(card: SavedCard, proposed?: GridRect) {
-  const template = definition(card.type)
+  const template = definition(card)
   if (!draft.value || boardBlocked.value || !template || draft.value.items.some(item => item.cardId === card.id)) return
   const rect = slotFor(template, proposed, undefined, existingSize(card, template))
   if (!rect) return
@@ -308,13 +325,13 @@ function place(card: SavedCard, proposed?: GridRect) {
 
 function openNew(template: CardTemplate, proposed?: GridRect) {
   if (!draft.value || boardBlocked.value || !cardEditor(template.type)
-      || !templates.value.some(entry => entry.type === template.type)) return
+      || !templates.value.some(entry => entry.templateId === template.templateId)) return
   if (draft.value.cards.length >= 1000) { notify('已达 1000 张卡片上限。'); return }
   const rect = slotFor(template, proposed)
   if (rect) {
     // 两类工作区均先编辑本地草稿，不逐卡发布。
     formProblem.value = ''
-    form.value = { definition: template, rect, initial: { title: '', style: template.defaultStyle, config: {} } }
+    form.value = { definition: template, rect, initial: initialDraft(template) }
   }
 }
 
@@ -322,7 +339,7 @@ function openNew(template: CardTemplate, proposed?: GridRect) {
 function applyDetails(details: CardDraft) {
   const active = form.value, current = draft.value
   if (!active || !current || locked.value) return
-  if (!templates.value.some(template => template.type === active.definition.type)) {
+  if (!templates.value.some(template => template.templateId === active.definition.templateId)) {
     formProblem.value = '该组件已不在新增目录中，请取消新建表单。'
     return
   }
@@ -330,7 +347,7 @@ function applyDetails(details: CardDraft) {
   if (!rect) { formProblem.value = '预留的位置已被占用或不再有效，请关闭表单后重新放置。'; return }
   const id = `tmp-${++tempId}`
   draft.value = { items: [...current.items, { ...rect, cardId: id }], cards: [...current.cards,
-    { id, ...details, type: active.definition.type, configVersion: active.definition.configVersion, isPublic: false }] }
+    { id, ...details, appearance: active.initial.appearance, type: active.definition.type, configVersion: active.definition.configVersion, isPublic: false }] }
   selectedId.value = id
   revealSelected(id)
   form.value = undefined
@@ -353,7 +370,7 @@ function updateSelected(patch: CardDraft | { appearance: CardAppearance }) {
 function moveCard(id: string, rect: GridRect) {
   const current = draft.value
   const card = current?.cards.find(card => card.id === id)
-  const template = card && definition(card.type)
+  const template = card && definition(card)
   if (!current || !template || locked.value || !slotFor(template, rect, id)) return
   draft.value = { ...current, items: current.items.map(item => item.cardId === id ? { ...rect, cardId: id } : item) }
   reportStatus('位置和尺寸已应用到草稿。')
@@ -379,7 +396,7 @@ function tapHandle(add: () => void) {
 }
 
 function dragPlaced(event: PointerEvent, item: GridPosition, card: SavedCard, kind: 'move' | 'resize') {
-  const template = definition(card.type)
+  const template = definition(card)
   if (boardBlocked.value || !template) return
   // 拖动手柄不打开属性抽屉，避免在窄屏遮住落点。
   drag.start(event, { kind, rect: item, currentId: item.cardId, minimum: template.minSize, drop: rect => moveCard(item.cardId, rect) })
@@ -421,7 +438,7 @@ async function run(job: (signal: AbortSignal) => Promise<void>) {
     const problem = error instanceof ApiError ? error : undefined
     if (problem?.status === 401) { expireSession(); return }
     if (problem?.code === 'PLUGIN_NOT_LISTED') {
-      failure.value = '草稿包含已下架的新卡片。请移出这些新卡后再保存，已有卡片不受影响。'
+      failure.value = '草稿包含已下架的款式。请选择其他款式、恢复原款或移出新增卡片后再保存。'
       try {
         const listed = await loadCardTemplates(controller.signal)
         if (!controller.signal.aborted) useCatalog(listed)
@@ -438,6 +455,7 @@ async function run(job: (signal: AbortSignal) => Promise<void>) {
       failure.value = '工作区已在别处更新，本次未覆盖任何资料。草稿仍在，请检查最新版本。'
     } else {
       const messages: Record<string, string> = {
+        GRID_MIN_SIZE: '卡片尺寸不足，请放大后再保存。',
         GRID_OVERLAP: '卡片位置有重叠。请调整后重试，草稿仍在。',
         GRID_BOUNDS: '卡片越出画布。请调整后重试，草稿仍在。',
         CARD_COUNT_LIMIT: '超过 1000 张卡片限额，草稿仍在。',
@@ -579,35 +597,25 @@ function closePreview() {
           <section class="panel library" aria-labelledby="library-title">
           <div class="panel-head">
             <h2 id="library-title">组件库</h2>
-            <p>拖入画布或点「＋」放入草稿。</p>
+            <p>选择分类，点选或拖入卡片。</p>
           </div>
           <div class="library-items">
-            <p class="lib-heading">平台组件</p>
-            <div v-for="template in templates" :key="template.type" class="lib-row">
-              <!-- 把手同时是拖动起点：按住组件图标拖入画布，或点「＋」放到第一个空位。 -->
-              <button v-if="cardEditor(template.type)" type="button" class="editor-handle" :aria-label="`拖放${template.name}到画布`"
-                @pointerdown="dragFrom($event, template, rect => openNew(template, rect))" @click="tapHandle(() => openNew(template))">
-                <StationIcon :name="typeIcon(template.icon)" />
-              </button>
-              <span class="lib-text"><strong>{{ template.name }}</strong><small>{{ template.description }}</small></span>
-              <button class="lib-add" type="button" :aria-label="`新建${template.name}卡`" :disabled="boardBlocked || !cardEditor(template.type)"
-                @click="openNew(template)"><StationIcon name="add" /></button>
-            </div>
-            <p v-if="!templates.length" class="small-note">暂无可添加的组件。</p>
+            <TemplatePicker :templates="templates.filter(item => cardEditor(item.type))" :disabled="boardBlocked" draggable-cards
+              @drag="startTemplateDrag" @choose="item => tapHandle(() => openNew(item))" />
             <template v-if="!guest">
             <p class="lib-heading">我的未放置卡片</p>
             <label class="search">
               <StationIcon name="search" />
               <input v-model="libraryQuery" type="search" aria-label="按名称查找未放置卡片" placeholder="按名称查找" maxlength="128" autocomplete="off" />
             </label>
-            <div v-for="card in available.slice(0, libraryLimit)" :key="card.id" class="lib-row">
+            <div v-for="{ card, group } in availableRows" :key="card.id" class="lib-row">
               <button type="button" class="editor-handle" :aria-label="`拖放${card.title}到画布`"
-                @pointerdown="definition(card.type) && dragFrom($event, definition(card.type)!, rect => place(card, rect), existingSize(card, definition(card.type)!))"
-                @click="definition(card.type) && tapHandle(() => place(card))">
-                <StationIcon :name="typeIcon(definition(card.type)?.icon)" />
+                @pointerdown="startExistingDrag($event, card)"
+                @click="group && tapHandle(() => place(card))">
+                <StationIcon :name="typeIcon(group?.icon)" />
               </button>
-              <span class="lib-text"><strong>{{ card.title }}</strong><small>{{ definition(card.type)?.name ?? card.type }}</small></span>
-              <button class="lib-add" type="button" :aria-label="`放置 ${card.title}`" :disabled="boardBlocked || !definition(card.type)"
+              <span class="lib-text"><strong>{{ card.title }}</strong><small>{{ instanceLabel(group, card) }}</small></span>
+              <button class="lib-add" type="button" :aria-label="`放置 ${card.title}`" :disabled="boardBlocked || !group"
                 @click="place(card)"><StationIcon name="add" /></button>
             </div>
             <p v-if="!available.length" class="small-note">{{ libraryQuery ? '没有符合条件的卡片。' : '没有未放置的卡片。' }}</p>
@@ -673,7 +681,7 @@ function closePreview() {
           </div>
           <!-- 同类型卡片也要重建组件，避免沿用上一张卡未提交的表单。 -->
           <CardInspector v-if="selected && selectedPosition" :key="selected.id" :card="selected" :guest="guest"
-            :template="definition(selected.type)" :editor="cardEditor(selected.type)" :preview="cardView(selected.type)"
+            :template="definition(selected)" :editor="cardEditor(selected.type)" :preview="cardView(selected.type)"
             :disabled="locked || !!form" @details="applyCardDetails" @validity="configValid = $event" @style-validity="styleValid = $event" @appearance="updateSelected({ appearance: $event })" @remove="removeFromLayout" />
         </section>
 

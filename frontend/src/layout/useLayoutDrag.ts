@@ -119,10 +119,10 @@ export function useLayoutDrag(grid: () => HTMLElement | undefined, viewport: () 
       el.append(copy)
     } else {
       el.classList.add('layout-drag-label')
-      const icon = current.target.querySelector('svg')?.cloneNode(true)
+      const icon = current.target.querySelector('.ico')?.cloneNode(true)
       if (icon) el.append(icon)
       const label = document.createElement('span')
-      label.textContent = current.target.closest('.lib-row')?.querySelector('strong')?.textContent ?? '组件'
+      label.textContent = current.target.closest('.lib-row, .template-choice')?.querySelector('strong')?.textContent ?? '组件'
       el.append(label)
     }
     floatWidth = source ? source.width : (current.rect.w * m.stepX - m.gapX) * m.scale

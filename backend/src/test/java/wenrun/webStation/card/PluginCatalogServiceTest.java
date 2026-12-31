@@ -16,8 +16,8 @@ class PluginCatalogServiceTest {
 
     @Test
     void onlyExposesCompiledTypesAndFallsBackWhenOldOverridesNoLongerFit() {
-        var saved = new PluginCatalogMapper.Row("link", true, "保留名称", null, "retired-style", 1, 2, 7);
-        var foreign = new PluginCatalogMapper.Row("not-compiled", true, "无代码", null, null, null, null, 0);
+        var saved = new PluginCatalogMapper.Row("link", true, "保留名称", null, "retired-style", 1, 2, 7, 10, false, null, null);
+        var foreign = new PluginCatalogMapper.Row("not-compiled", true, "无代码", null, null, null, null, 0, 10, false, null, null);
         when(mapper.list()).thenReturn(List.of(foreign, saved));
         var entries = catalog.adminList();
         assertThat(entries).hasSize(1);
@@ -30,8 +30,8 @@ class PluginCatalogServiceTest {
 
     @Test
     void readsTheLockedListingAndNeverRequiresItForInstalledDefinitions() {
-        when(mapper.lockShared("link")).thenReturn(new PluginCatalogMapper.Row("link", false, null, null, null, null, null, 0));
-        assertThatThrownBy(() -> catalog.lockForCreation(List.of("link"))).isInstanceOfSatisfying(RequestFailure.class,
+        when(mapper.lockShared("link")).thenReturn(new PluginCatalogMapper.Row("link", false, null, null, null, null, null, 0, 10, false, null, null));
+        assertThatThrownBy(() -> catalog.lockForWrite(List.of(new CardService.Create("link", "a", null, null, null)), List.of())).isInstanceOfSatisfying(RequestFailure.class,
                 failure -> assertThat(failure.code()).isEqualTo("PLUGIN_NOT_LISTED"));
         verify(mapper).lockShared("link");
         assertThat(catalog.installedFor(List.of("link")).getFirst().defaultSize()).isEqualTo(new CardDefinition.Size(6, 1));

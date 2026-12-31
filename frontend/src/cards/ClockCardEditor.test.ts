@@ -20,7 +20,7 @@ describe('时钟类型配置', () => {
       definition, initial: { title: '时钟', style, config: {} },
       disabled: false, stale: false, formId: 'clock-form',
     }))
-    expect(html).toContain('时钟类型')
+    expect(html).toContain('更换款式')
     for (const option of definition.styles) expect(html).toContain(option.label)
     expect(html).toContain(style === 'world' ? '世界城市' : style === 'analog' ? '经典指针没有额外设置项' : '时间格式')
   })

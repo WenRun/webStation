@@ -60,10 +60,10 @@ public class CardService {
     public CardSnapshot create(SessionIdentity identity, long baseRevision, Create input) {
         // 个人卡片始终私有。
         workspaces.lockWriterAccount(identity);
-        var template = catalog.lockForCreation(List.of(input.type())).get(input.type());
+        var resolved = catalog.lockForWrite(List.of(input), List.of()).defaults(input);
         long revision = workspaces.lockOwnedWorkspace(identity);
         workspaces.requireRevision(revision, baseRevision);
-        CardRow row = rules.prepareNew(identity.workspaceId(), input, template.defaultStyle());
+        CardRow row = rules.prepareNew(identity.workspaceId(), resolved, resolved.style());
         var usage = cards.measureUsage(identity.workspaceId());
         rules.checkQuota(usage.cardCount() + 1, usage.dataBytes() + row.getDataBytes());
         requireOne(cards.insert(row));
@@ -73,11 +73,22 @@ public class CardService {
     @Transactional
     public CardSnapshot update(SessionIdentity identity, String id, long baseRevision, Edit input) {
         rules.rejectPublication(input);
-        long revision = workspaces.lockForWrite(identity);
+        workspaces.lockWriterAccount(identity);
+        var selection = catalog.lockForWrite(List.of(), input.style() == null ? List.of() : List.of(input.style()));
+        long revision = workspaces.lockOwnedWorkspace(identity);
         CardRow existing = findOwned(identity, id);
         workspaces.requireRevision(revision, baseRevision);
         CardRow updated = rules.prepareEdit(existing, input);
         if (updated != existing) {
+            selection.checkSwitch(existing, updated);
+            if (!existing.getStyle().equals(updated.getStyle())) {
+                // 数据管理无法调整位置，已放置的卡片必须先在画布留出目标款式的空间。
+                var min = rules.definition(updated.getType()).minimum(updated.getStyle());
+                if (layouts.findSavedPositions(identity.workspaceId()).stream()
+                        .anyMatch(p -> p.cardId().equals(id) && (p.w() < min.w() || p.h() < min.h())))
+                    throw new RequestFailure(HttpStatus.UNPROCESSABLE_CONTENT, "GRID_MIN_SIZE",
+                            "请先在布局配置中将卡片放大至 " + min.w() + "×" + min.h() + " 或更大。");
+            }
             // 只在资料变大时再查配额；超限工作区仍可缩减资料。
             int growth = updated.getDataBytes() - existing.getDataBytes();
             if (growth > 0) {

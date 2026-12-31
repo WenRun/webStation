@@ -13,7 +13,8 @@ import { typeIcon } from '../app/icons'
 import { notify } from '../app/toast'
 import { CARD_TITLE_LIMIT, codePointLength } from '../cards/linkDraft'
 import { cardEditor, cardView } from '../cards/registry'
-import { knownTemplates } from '../cards/catalog'
+import TemplatePicker from '../cards/TemplatePicker.vue'
+import { forInstance, initialDraft, instanceLabel, knownTemplates } from '../cards/catalog'
 import PageHeading from '../workspace/PageHeading.vue'
 
 // 输入停顿后再发起搜索，避免每个字符都请求一次列表。
@@ -123,7 +124,7 @@ const preview = computed(() => editor.value && cardView(editor.value.definition.
 
 const definitions = computed(() => knownTemplates(state.value?.templates ?? previous.value?.templates ?? [],
   state.value?.list.installed ?? previous.value?.list.installed ?? []))
-const creatable = computed(() => definitions.value.filter(template => cardEditor(template.type)))
+const creatable = computed(() => (shown.value?.templates ?? []).filter(template => cardEditor(template.type)))
 const counts = computed(() => {
   const loaded = shown.value?.list.counts
   return { total: loaded?.total ?? 0, placed: loaded?.placed ?? 0 }
@@ -183,7 +184,7 @@ function startCreate(definition: CardTemplate) {
   if (blocked.value || !state.value) return
   formError.value = ''
   picking.value = false
-  editor.value = { definition, revision: state.value.list.revision, initial: { title: '', style: definition.defaultStyle, config: {} } }
+  editor.value = { definition, revision: state.value.list.revision, initial: initialDraft(definition) }
 }
 
 async function perform(run: (signal: AbortSignal) => Promise<void>) {
@@ -200,7 +201,8 @@ async function perform(run: (signal: AbortSignal) => Promise<void>) {
     const messages: Record<string, string> = {
       REVISION_CONFLICT: '资料已在别处更新，本次操作没有保存。请取消当前操作并刷新列表，再按最新资料重试。',
       CARD_NOT_FOUND: '卡片已删除或不可访问，请刷新列表。',
-      PLUGIN_NOT_LISTED: '此组件已下架，不能新建；请取消操作并刷新目录。',
+      PLUGIN_NOT_LISTED: '该款式已下架，请取消操作并刷新目录。',
+      GRID_MIN_SIZE: '当前卡片尺寸不足，请先在布局配置中放大卡片再更换款式。',
       CARD_COUNT_LIMIT: '已达 1000 张卡片上限，请删除不需要的卡片后再新建。',
       CARD_DATA_LIMIT: '工作区卡片资料已达 2 MiB 限额，请缩减资料后重试。',
       INVALID_CARD_TITLE: '请输入有效的卡片名称，不超过 64 个字符。',
@@ -237,7 +239,7 @@ function openEdit(card: CardSummary) {
       return
     }
     // 编辑以详情快照为基准，不用可能早于单卡数据的列表修订号。
-    editor.value = { id: card.id, definition, revision: snapshot.revision, initial: snapshot.card }
+    editor.value = { id: card.id, definition: forInstance(definition, shown.value?.templates ?? [], snapshot.card.style, snapshot.card.style), revision: snapshot.revision, initial: snapshot.card }
   })
 }
 
@@ -247,7 +249,7 @@ function submitCard(draft: CardDraft) {
   if (!active || !list) return
   void perform(async (signal) => {
     if (active.id) await saveCard(list.viewer.username, active.id, active.revision, draft, signal)
-    else await createCard(list.viewer.username, active.definition.type, active.revision, draft, signal)
+    else await createCard(list.viewer.username, active.definition.type, active.revision, { ...draft, appearance: active.initial.appearance }, signal)
     if (signal.aborted) return
     notify(active.id ? '卡片已保存。' : '卡片已新建，尚未放置。')
     // 清除筛选，让新建卡片出现在列表第一页。
@@ -326,7 +328,7 @@ function confirmDelete() {
                   <span class="icon-small" aria-hidden="true"><StationIcon :name="typeIcon(templateFor(card.type)?.icon)" /></span>
                   <div>
                     <strong>{{ card.title }}</strong>
-                    <small>{{ templateFor(card.type)?.name ?? card.type }}</small>
+                    <small>{{ instanceLabel(templateFor(card.type), card) }}</small>
                   </div>
                 </div>
               </td>
@@ -363,9 +365,7 @@ function confirmDelete() {
     </section>
 
     <AppDialog v-if="picking" title="选择组件" description="选择要新建的卡片类型。" @close="clearAction">
-      <button v-for="template in creatable" :key="template.type" class="button template-option" type="button" @click="startCreate(template)">
-        <span><strong>{{ template.name }}</strong><small>{{ template.description }}</small></span>
-      </button>
+      <TemplatePicker :templates="creatable" @choose="startCreate" />
     </AppDialog>
 
     <AppDialog v-if="editor && activeEditor" :title="`${editor.id ? '编辑' : '新建'}${editor.definition.name}卡`" :locked="blocked" @close="clearAction">

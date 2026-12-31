@@ -12,10 +12,14 @@ import wenrun.webStation.http.RequestFailure;
 final class WeatherCardPlugin implements CardPlugin {
     private static final CardDefinition DEFINITION = new CardDefinition("weather", "1.0.0", 1,
             "天气", "城市天气、预报及空气质量", "weather",
-            List.of(new CardDefinition.Style("current", "实时天气"), new CardDefinition.Style("wide", "横向天气"),
-                    new CardDefinition.Style("hourly", "逐小时预报"), new CardDefinition.Style("weekly", "七日天气"),
-                    new CardDefinition.Style("air", "空气质量"), new CardDefinition.Style("sunset", "日出日落"),
-                    new CardDefinition.Style("alert", "天气预警"), new CardDefinition.Style("weeklist", "纵向天气预报")),
+            List.of(new CardDefinition.Style("current", "实时天气", "当前温度与近期天气趋势", 6, 4, 4, 2),
+                    new CardDefinition.Style("wide", "横向天气", "横向排列的天气概览", 10, 2, 6, 2),
+                    new CardDefinition.Style("hourly", "逐小时预报", "未来数小时的天气与降水概率", 9, 3, 6, 2),
+                    new CardDefinition.Style("weekly", "七日天气", "一周天气和每日温度范围", 12, 3, 7, 2),
+                    new CardDefinition.Style("air", "空气质量", "空气质量指数与细颗粒物", 5, 3, 4, 2),
+                    new CardDefinition.Style("sunset", "日出日落", "日出、日落与白昼时长", 6, 3, 4, 2),
+                    new CardDefinition.Style("alert", "天气预警", "所选城市的官方预警", 6, 4, 4, 2),
+                    new CardDefinition.Style("weeklist", "纵向天气预报", "逐日排列的一周天气", 6, 5, 4, 3)),
             "current", new CardDefinition.Size(6, 4), new CardDefinition.Size(4, 2));
 
     @Override

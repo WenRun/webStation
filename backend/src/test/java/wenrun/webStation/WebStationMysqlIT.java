@@ -177,7 +177,12 @@ class WebStationMysqlIT {
         jdbc.update("UPDATE site_settings SET media_storage = JSON_OBJECT('backend', 'none'), publishing_workspace_id = ? WHERE id = 1", workspaceId);
         jdbc.update("UPDATE card_instances SET is_public = TRUE WHERE id = ?", existingCard.id());
         assertThat(get("/readyz").statusCode()).isEqualTo(503);
-        assertThat(DatabaseMigration.migrate(dataSource).migrationsExecuted).isEqualTo(3);
+        assertThat(Flyway.configure().dataSource(dataSource).target("18").load().migrate().migrationsExecuted).isEqualTo(3);
+        jdbc.update("UPDATE plugin_catalog SET listed=FALSE,default_style='world',name_override='跨时区',default_width=10 WHERE type='clock'");
+        assertThat(DatabaseMigration.migrate(dataSource).migrationsExecuted).isOne();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM plugin_catalog WHERE type LIKE 'clock.%' AND listed=FALSE AND default_width=10", Long.class)).isEqualTo(10);
+        assertThat(jdbc.queryForObject("SELECT name_override FROM plugin_catalog WHERE type='clock.world'", String.class)).isEqualTo("跨时区");
+        jdbc.update("UPDATE plugin_catalog SET listed=TRUE,default_width=NULL,name_override=NULL WHERE type LIKE 'clock.%'");
         assertThat(publishingWorkspace(jdbc)).isNotBlank().isNotEqualTo(workspaceId);
         assertThat(workspaces.findGuest().revision()).isZero();
         assertThat(jdbc.queryForObject("SELECT media_storage->>'$.backend' FROM site_settings WHERE id=1", String.class)).isEqualTo("none");
@@ -872,7 +877,7 @@ class WebStationMysqlIT {
         var b = cardOwner("CardOwnerB");
         var templates = successData(api("GET", "/api/me/plugins", a.cookie(), null, null));
         assertThat(templates).isEqualTo(successData(api("GET", "/api/me/plugins", b.cookie(), null, null)));
-        assertThat(templates.size()).isEqualTo(4);
+        assertThat(templates.size()).isEqualTo(20);
         JsonNode linkTemplate = null;
         for (JsonNode template : templates) {
             if ("link".equals(template.path("type").stringValue())) linkTemplate = template;
@@ -1938,6 +1943,65 @@ class WebStationMysqlIT {
     }
 
     @Test
+    void variantListingIsAtomicAndOnlyRestrictsNewCardsAndSwitches() throws Exception {
+        var admin = layoutOwner("TemplateAdmin");
+        var user = layoutOwner("TemplateOwner");
+        var jdbc = new JdbcTemplate(dataSource);
+        String previous = publishingWorkspace(jdbc);
+        try {
+            assignPublishingFixture(jdbc, admin);
+            assertError(patchTemplate(admin, "clock.world", Map.of("baseRevision", 0, "defaultStyle", "digital")), 422, "INVALID_PLUGIN_DEFAULTS");
+            assertError(patchTemplate(admin, "weather.current", Map.of("baseRevision", 0, "defaultConfig", Map.of("city", "上海"))),
+                    422, "INVALID_PLUGIN_DEFAULTS");
+            var world = successData(patchTemplate(admin, "clock.world", Map.of("baseRevision", 0, "recommended", true,
+                    "sortOrder", 5, "defaultWidth", 11, "defaultAppearance", Map.of("opacity", 0.8),
+                    "defaultConfig", Map.of("cities", List.of("london")))));
+            assertThat(world.path("template").path("templateId").stringValue()).isEqualTo("clock.world");
+            var cards = List.of(Map.of("clientId", "a", "type", "clock", "style", "world", "title", "跨时区", "config", Map.of()),
+                    Map.of("clientId", "b", "type", "clock", "style", "clear", "title", "本地", "config", Map.of()));
+            var positions = List.of(temporaryPosition("a", 0, 0, 9, 3), temporaryPosition("b", 9, 0, 5, 1));
+            var ids = successData(putLayout(user, 0, positions, cards, List.of())).path("newCardIds");
+            String a = ids.path("a").stringValue(), b = ids.path("b").stringValue();
+            var saved = successData(api("GET", "/api/me/cards/" + a, user.cookie(), null, null)).path("card");
+            assertThat(saved.path("config").path("cities").get(0).stringValue()).isEqualTo("london");
+            assertThat(saved.path("appearance").path("opacity").asDouble()).isEqualTo(0.8);
+            var switchToWorld = Map.of("cardId", b, "style", "world");
+            var placed = List.of(position(a, 0, 0, 9, 3), position(b, 9, 0, 5, 1));
+            assertError(putLayout(user, 1, placed, List.of(), List.of(switchToWorld)), 422, "GRID_MIN_SIZE");
+            var batchPath = "/api/admin/plugins/listing";
+            for (int rev : List.of(0, 1)) {
+                var request = json.writeValueAsString(Map.of("listed", false, "confirm", true, "items", List.of(
+                        Map.of("templateId", "clock.analog", "baseRevision", 0),
+                        Map.of("templateId", "clock.world", "baseRevision", rev))));
+                assertError(api("PUT", batchPath, user.cookie(), user.token(), request), 403, "FORBIDDEN");
+                var response = api("PUT", batchPath, admin.cookie(), admin.token(), request);
+                if (rev == 0) {
+                    assertError(response, 409, "PLUGIN_CATALOG_CONFLICT");
+                    assertThat(jdbc.queryForObject("SELECT listed FROM plugin_catalog WHERE type='clock.analog'", Boolean.class)).isTrue();
+                } else assertThat(successData(response).size()).isEqualTo(2);
+            }
+            var available = successData(api("GET", "/api/me/plugins", user.cookie(), null, null));
+            assertThat(available.size()).isEqualTo(18);
+            assertThat(available.toString()).contains("clock.clear").doesNotContain("clock.world", "clock.analog");
+            assertError(putGuest(admin, 0, positions, cards, List.of()), 409, "PLUGIN_NOT_LISTED");
+            assertError(putLayout(user, 1, placed, List.of(), List.of(switchToWorld)), 409, "PLUGIN_NOT_LISTED");
+            assertError(api("PATCH", "/api/me/cards/" + b, user.cookie(), user.token(),
+                    json.writeValueAsString(Map.of("baseRevision", 1, "style", "world"))), 409, "PLUGIN_NOT_LISTED");
+            // 模拟升级前小于现行下限的世界时钟。即使已下架，也能保持原尺寸移动和编辑。
+            jdbc.update("UPDATE layout_items SET w=4,h=1 WHERE card_id=?", a);
+            var legacy = List.of(position(a, 1, 0, 4, 1), position(b, 9, 0, 5, 1));
+            successData(putLayout(user, 1, legacy, List.of(), List.of(Map.of("cardId", a, "style", "world", "title", "保留原款"))));
+            assertThat(home(user).toString()).contains("保留原款");
+            successData(putLayout(user, 2, placed, List.of(), List.of(Map.of("cardId", a, "style", "digital"))));
+        } finally {
+            jdbc.update("UPDATE site_settings SET publishing_workspace_id = ? WHERE id = 1", previous);
+            jdbc.update("UPDATE plugin_catalog SET listed=TRUE, revision=0, default_config=NULL, default_appearance=NULL, "
+                    + "recommended=FALSE, default_width=NULL, sort_order=IF(type='clock.world',30,10) WHERE type IN ('clock.world','clock.analog')");
+            jdbc.update("UPDATE users SET role='MEMBER' WHERE id=?", admin.account().id());
+        }
+    }
+
+    @Test
     void changesOnlyCompiledTemplateDefaultsAndAuditsTheOperationWithoutLeakingInput() throws Exception {
         var admin = layoutOwner("CatalogDefaultsAdmin");
         var owner = layoutOwner("CatalogDefaultsOwner");
@@ -2022,10 +2086,10 @@ class WebStationMysqlIT {
             for (var user : List.of(publisher, owner)) {
                 // 链接下架后，时钟、搜索框和天气仍可用。
                 var remaining = successData(api("GET", "/api/me/plugins", user.cookie(), null, null));
-                assertThat(remaining.size()).isEqualTo(3);
+                assertThat(remaining.size()).isEqualTo(19);
                 assertThat(remaining.get(0).path("type").stringValue()).isEqualTo("clock");
-                assertThat(remaining.get(1).path("type").stringValue()).isEqualTo("search");
-                assertThat(remaining.get(2).path("type").stringValue()).isEqualTo("weather");
+                assertThat(remaining.get(10).path("type").stringValue()).isEqualTo("search");
+                assertThat(remaining.get(11).path("type").stringValue()).isEqualTo("weather");
                 assertError(postLink(user, 1, "旧新增表单", Map.of("wanUrl", "https://example.test/") ), 409, "PLUGIN_NOT_LISTED");
             }
             var previousOwnerLayout = layout(owner);
@@ -2099,7 +2163,7 @@ class WebStationMysqlIT {
 
     private JsonNode adminPlugin(CardOwner admin) throws Exception {
         var items = successData(api("GET", "/api/admin/plugins", admin.cookie(), null, null));
-        assertThat(items.size()).isEqualTo(4);
+        assertThat(items.size()).isEqualTo(20);
         JsonNode link = null;
         for (JsonNode item : items) {
             if ("link".equals(item.path("template").path("type").stringValue())) link = item;
@@ -2450,6 +2514,7 @@ class WebStationMysqlIT {
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V15__add_media_storage.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V16__guest_workspace.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V17__add_weather_plugin_catalog.sql")).isNotNull();
+            assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V19__split_card_templates.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V18__add_qweather_settings.sql")).isNotNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V15__guest_workspace.sql")).isNull();
             assertThat(jar.getEntry("BOOT-INF/classes/db/migration/V14__add_card_appearance.sql")).isNotNull();

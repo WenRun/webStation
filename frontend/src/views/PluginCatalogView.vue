@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, shallowRef, watch, watchEffect } from 'vue'
 import { useRouter } from 'vue-router'
-import { ApiError, loadAdminPlugins, savePluginDefaults, savePluginListing, type PluginCatalogEntry } from '../app/api'
+import { ApiError, loadAdminPlugins, savePluginDefaults, saveTemplateListings, type CardAppearance, type PluginCatalogEntry } from '../app/api'
 import { announceSessionChange } from '../app/session'
 import AppDialog from '../app/dialog/AppDialog.vue'
 import ConfirmDialog from '../app/dialog/ConfirmDialog.vue'
-import { typeIcon } from '../app/icons'
+import TemplatePreview from '../cards/TemplatePreview.vue'
+import { matchesTemplate } from '../cards/catalog'
+import { DEFAULT_CITY_IDS, WORLD_CITIES } from '../cards/clockTime'
+import CardStyleEditor from '../layout/CardStyleEditor.vue'
 import StationIcon from '../app/StationIcon.vue'
 import { notify } from '../app/toast'
 import { COLUMNS, MAX_ROWS } from '../station/grid'
@@ -19,8 +22,22 @@ const { value: state, pending, error, refresh, clear } = useAdminRead(async (vie
   return { viewer, plugins }
 })
 const editing = shallowRef<PluginCatalogEntry>()
-const confirmation = shallowRef<PluginCatalogEntry>()
+const confirmation = shallowRef<PluginCatalogEntry[]>()
+const query = ref(''), category = ref('')
+const selected = ref<string[]>([])
+const order = ref(100), recommended = ref(false)
+const appearance = ref<CardAppearance>({}), validStyle = ref(true)
+const format = ref('24'), unit = ref('C'), cities = ref<string[]>([])
 const editName = ref(''), editDescription = ref(''), editStyle = ref('')
+const showFormat = computed(() => editing.value?.template.type === 'clock' && ['digital','flip','calendar','aurora'].includes(editStyle.value))
+const categories = computed(() => [...new Map(state.value?.plugins.map(({ template: t }) => [t.type, t.category]))])
+const filtered = computed(() => (state.value?.plugins ?? [])
+  .filter(({ template: t }) => (!category.value || category.value === t.type) && matchesTemplate(t, query.value))
+  .sort(({ template: a }, { template: b }) => a.type.localeCompare(b.type) || Number(b.recommended) - Number(a.recommended) || a.sortOrder - b.sortOrder))
+const checked = computed(() => filtered.value.filter(row => selected.value.includes(row.template.templateId)))
+const toList = computed(() => checked.value.filter(row => !row.listed))
+const toDelist = computed(() => checked.value.filter(row => row.listed))
+watch([query, category, state], () => { selected.value = [] })
 const editWidth = ref<number | string>(1), editHeight = ref<number | string>(1)
 const busy = ref(false), conflict = ref(false), problem = ref('')
 let operation: AbortController | undefined
@@ -46,14 +63,17 @@ const locked = computed(() => busy.value)
 const listLocked = computed(() => locked.value || !!editing.value || !!confirmation.value || conflict.value)
 const listed = computed(() => state.value?.plugins.filter(row => row.listed).length ?? 0)
 
-function styleLabel(entry: PluginCatalogEntry) {
-  return entry.template.styles.find(style => style.id === entry.template.defaultStyle)?.label ?? entry.template.defaultStyle
-}
-
 function configure(entry: PluginCatalogEntry) {
   if (listLocked.value) return
   const template = entry.template
   editing.value = entry
+  order.value = template.sortOrder
+  recommended.value = template.recommended
+  appearance.value = template.defaultAppearance ?? {}
+  validStyle.value = true
+  format.value = template.defaultConfig?.format === '12' ? '12' : '24'
+  unit.value = template.defaultConfig?.unit === 'F' ? 'F' : 'C'
+  cities.value = Array.isArray(template.defaultConfig?.cities) ? [...template.defaultConfig.cities] : [...DEFAULT_CITY_IDS]
   editName.value = template.name
   editDescription.value = template.description
   editStyle.value = template.defaultStyle
@@ -62,13 +82,7 @@ function configure(entry: PluginCatalogEntry) {
   problem.value = ''
 }
 
-function askDelist(entry: PluginCatalogEntry) {
-  if (listLocked.value || !entry.listed) return
-  confirmation.value = entry
-  problem.value = ''
-}
-
-async function run(message: string, save: (username: string, signal: AbortSignal) => Promise<PluginCatalogEntry>) {
+async function run(message: string, save: (username: string, signal: AbortSignal) => Promise<PluginCatalogEntry[]>) {
   const current = state.value
   if (!current || locked.value || conflict.value) return
   const request = new AbortController()
@@ -79,8 +93,8 @@ async function run(message: string, save: (username: string, signal: AbortSignal
     const updated = await save(current.viewer.username, request.signal)
     if (request.signal.aborted) return
     notify(message)
-    // 写入成功后用返回值替换目录里的一项；state 变化会一并收起弹窗和确认框。
-    state.value = { ...current, plugins: current.plugins.map(row => row.template.type === updated.template.type ? updated : row) }
+    const byId = new Map(updated.map(row => [row.template.templateId, row]))
+    state.value = { ...current, plugins: current.plugins.map(row => byId.get(row.template.templateId) ?? row) }
   } catch (failure) {
     if (request.signal.aborted) return
     const api = failure instanceof ApiError ? failure : undefined
@@ -101,22 +115,25 @@ function submit() {
   const w = Number(editWidth.value), h = Number(editHeight.value)
   if (!Number.isInteger(w) || !Number.isInteger(h) || w < entry.template.minSize.w || w > COLUMNS
       || h < entry.template.minSize.h || h > MAX_ROWS) { problem.value = '请输入组件允许范围内的整数宽高。'; return }
-  void run('组件默认值已保存。', (username, signal) => savePluginDefaults(username, entry.template.type, entry.revision, {
+  if (!validStyle.value || !Number.isInteger(order.value)) { problem.value = '请检查排序值与默认外观。'; return }
+  if (editStyle.value === 'world' && !cities.value.length) { problem.value = '请至少选择一个世界城市。'; return }
+  const defaultConfig = entry.template.type === 'weather' ? { unit: unit.value } : showFormat.value ? { format: format.value }
+    : editStyle.value === 'world' ? { cities: cities.value } : null
+  void run('组件默认值已保存。', async (username, signal) => [await savePluginDefaults(username, entry.template.templateId, entry.revision, {
+    sortOrder: order.value, recommended: recommended.value, defaultConfig, defaultAppearance: appearance.value,
     name: editName.value, description: editDescription.value, defaultStyle: editStyle.value, defaultWidth: w, defaultHeight: h,
-  }, signal))
+  }, signal)])
 }
 
-function listing(entry: PluginCatalogEntry, listedNow: boolean) {
-  // 下架必须来自确认框；重新上架直接生效。
-  const confirmed = !listedNow && confirmation.value === entry
-  if (!listedNow && !confirmed || listedNow && listLocked.value) return
-  void run(listedNow ? '组件已重新上架，原默认设置已恢复使用。' : '组件已下架。已有卡片仍可使用。',
-    (username, signal) => savePluginListing(username, entry.template.type, entry.revision, listedNow, confirmed, signal))
+function listing(rows: PluginCatalogEntry[], listedNow: boolean) {
+  if (!rows.length || (listedNow ? listLocked.value : confirmation.value !== rows)) return
+  void run(listedNow ? '已上架所选模板。' : '已下架所选模板，已有卡片仍可使用。',
+    (username, signal) => saveTemplateListings(username, rows, listedNow, signal))
 }
 </script>
 
 <template>
-  <PageHeading title="组件库" lead="仅管理随应用发布的组件。默认值只用于新建，下架不影响已有卡片和已发布的访客首页。" />
+  <PageHeading title="组件库" lead="逐款设置新卡默认值。下架后不能新建或切换到该款式，已有卡片和访客首页保持原样。" />
   <p v-if="pending" class="page-state" role="status">正在载入组件目录…</p>
   <p v-else-if="error instanceof ApiError && error.status === 403" class="page-state" role="alert">仅站点管理员可维护组件库。</p>
   <template v-else-if="state">
@@ -126,31 +143,44 @@ function listing(entry: PluginCatalogEntry, listedNow: boolean) {
       <button class="button" type="button" :disabled="locked" @click="refresh">重新载入组件目录</button>
     </p>
     <div class="data-stats" aria-label="组件统计">
-      <div class="metric">全部插件<strong>{{ state.plugins.length }}</strong></div>
+      <div class="metric">全部模板<strong>{{ state.plugins.length }}</strong></div>
       <div class="metric">已上架<strong>{{ listed }}</strong></div>
       <div class="metric">已下架<strong>{{ state.plugins.length - listed }}</strong></div>
     </div>
+    <div class="catalog-tools">
+      <label class="search"><StationIcon name="search" /><input v-model="query" type="search" aria-label="搜索组件" placeholder="搜索名称、说明或标识" /></label>
+      <select v-model="category" aria-label="组件分类">
+        <option value="">全部分类</option>
+        <option v-for="[id, name] in categories" :key="id" :value="id">{{ name }}</option>
+      </select>
+      <label><input type="checkbox" :checked="!!filtered.length && checked.length === filtered.length" :disabled="listLocked || !filtered.length"
+        @change="selected = checked.length === filtered.length ? [] : filtered.map(row => row.template.templateId)" /> 全选当前结果</label>
+      <button class="button" :disabled="listLocked || !toList.length" @click="listing(toList, true)">批量上架 ({{ toList.length }})</button>
+      <button class="button danger" :disabled="listLocked || !toDelist.length" @click="confirmation = toDelist">批量下架 ({{ toDelist.length }})</button>
+    </div>
+    <p v-if="!filtered.length" class="page-state">没有匹配的组件。</p>
     <div class="plugin-grid">
-      <article v-for="row in state.plugins" :key="row.template.type" class="panel plugin-card" :aria-labelledby="`plugin-${row.template.type}`">
+      <article v-for="row in filtered" :key="row.template.templateId" class="panel plugin-card" :aria-label="row.template.name">
         <div class="plugin-card-top">
-          <div class="plugin-card-identity">
-            <span class="plugin-icon" aria-hidden="true"><StationIcon :name="typeIcon(row.template.icon)" /></span>
-            <div>
-              <h2 :id="`plugin-${row.template.type}`">{{ row.template.name }}</h2>
-              <p><code>{{ row.template.type }}</code> · v{{ row.template.releaseVersion }}</p>
-            </div>
-          </div>
+          <label class="plugin-card-identity">
+            <input v-model="selected" type="checkbox" :disabled="listLocked" :value="row.template.templateId" :aria-label="'选择' + row.template.name" />
+            {{ row.template.category }} · 排序 {{ row.template.sortOrder }}{{ row.template.recommended ? ' · 推荐' : '' }}
+          </label>
           <span class="pill" :class="{ neutral: !row.listed }">{{ row.listed ? '已上架' : '已下架' }}</span>
+        </div>
+        <TemplatePreview :template="row.template" />
+        <div class="plugin-card-identity">
+          <div><h2>{{ row.template.name }}</h2><p>{{ row.template.templateId }} · v{{ row.template.releaseVersion }}</p></div>
         </div>
         <p class="plugin-description">{{ row.template.description }}</p>
         <dl class="plugin-attributes">
           <div><dt>默认尺寸</dt><dd>{{ row.template.defaultSize.w }} × {{ row.template.defaultSize.h }}</dd></div>
-          <div><dt>默认样式</dt><dd>{{ styleLabel(row) }}</dd></div>
+          <div><dt>最小尺寸</dt><dd>{{ row.template.minSize.w }} × {{ row.template.minSize.h }}</dd></div>
         </dl>
         <div class="plugin-card-actions">
           <button class="button subtle" type="button" :disabled="listLocked" @click="configure(row)">编辑</button>
-          <button v-if="row.listed" class="button danger" type="button" :disabled="listLocked" @click="askDelist(row)">下架</button>
-          <button v-else class="button primary" type="button" :disabled="listLocked" @click="listing(row, true)">上架</button>
+          <button v-if="row.listed" class="button danger" type="button" :disabled="listLocked" @click="confirmation = [row]">下架</button>
+          <button v-else class="button primary" type="button" :disabled="listLocked" @click="listing([row], true)">上架</button>
         </div>
       </article>
     </div>
@@ -165,7 +195,7 @@ function listing(entry: PluginCatalogEntry, listedNow: boolean) {
         <label class="field">组件说明
           <input id="plugin-description" v-model="editDescription" maxlength="400" :disabled="locked || conflict" />
         </label>
-        <label class="field">默认样式
+        <label v-if="editing.template.styles.length > 1" class="field">默认样式
           <select id="plugin-style" v-model="editStyle" :disabled="locked || conflict">
             <option v-for="style in editing.template.styles" :key="style.id" :value="style.id">{{ style.label }}</option>
           </select>
@@ -180,11 +210,37 @@ function listing(entry: PluginCatalogEntry, listedNow: boolean) {
               required :disabled="locked || conflict" />
           </label>
         </div>
+        <div class="form-pair">
+          <label class="field">分类内排序（小值优先）
+            <input v-model.number="order" type="number" required min="0" max="9999" step="1" :disabled="locked || conflict" />
+          </label>
+          <label><input v-model="recommended" type="checkbox" :disabled="locked || conflict" /> 推荐置顶</label>
+        </div>
+        <label v-if="showFormat" class="field">默认时间格式
+          <select v-model="format" :disabled="locked || conflict"><option value="24">24 小时制</option><option value="12">12 小时制</option></select>
+        </label>
+        <label v-if="editing.template.type === 'weather'" class="field">默认温度单位
+          <select v-model="unit" :disabled="locked || conflict"><option value="C">摄氏度</option><option value="F">华氏度</option></select>
+        </label>
+        <fieldset v-if="editStyle === 'world'" class="card-styles" :disabled="locked || conflict">
+          <legend>默认世界城市（按勾选顺序，最多三个）</legend>
+          <div class="clock-city-options">
+            <label v-for="city in WORLD_CITIES" :key="city.id" class="clock-city-option">
+              <input v-model="cities" type="checkbox" :value="city.id" :disabled="cities.length >= 3 && !cities.includes(city.id)" />{{ city.name }}
+            </label>
+          </div>
+        </fieldset>
         <p class="plugin-help">
-          最小尺寸 {{ editing.template.minSize.w }} × {{ editing.template.minSize.h }}；标识 {{ editing.template.type }} 和版本只读。
+          最小尺寸 {{ editing.template.minSize.w }} × {{ editing.template.minSize.h }}；标识 {{ editing.template.templateId }} 和版本只读。
         </p>
         <p v-if="problem" class="form-error" role="alert">{{ problem }}</p>
       </form>
+      <details class="template-appearance">
+        <summary>默认外观</summary>
+        <CardStyleEditor :initial="editing.template.defaultAppearance ?? undefined" :disabled="locked || conflict"
+          @change="appearance = $event" @validity="validStyle = $event" />
+        <button class="button" type="reset" form="inspector-style-form" :disabled="locked || conflict">恢复默认外观</button>
+      </details>
       <template #actions>
         <button v-if="conflict" class="button" type="button" :disabled="locked" @click="refresh">重新载入组件目录</button>
         <button v-else class="button" type="button" :disabled="locked" @click="clearDraft">取消</button>
@@ -193,7 +249,7 @@ function listing(entry: PluginCatalogEntry, listedNow: boolean) {
     </AppDialog>
 
     <ConfirmDialog v-if="confirmation" title="下架组件"
-      :message="`确认下架「${confirmation.template.name}」？下架后不能新建此类卡片，已打开的新增表单也会被拒绝；已有卡片仍可展示、编辑和重新摆放。`"
+      :message="`确认下架「${confirmation.map(row => row.template.name).join('、')}」？下架后不能新建此类卡片，也不能从其他款式切换到这些模板。已有卡片仍可展示、编辑和重新摆放。`"
       confirm-label="确认下架" danger :busy="busy" @confirm="listing(confirmation, false)" @cancel="clearDraft" />
   </template>
   <div v-else-if="error" class="page-state">
@@ -201,3 +257,11 @@ function listing(entry: PluginCatalogEntry, listedNow: boolean) {
     <button class="button" type="button" @click="refresh">重试</button>
   </div>
 </template>
+
+<style scoped>
+.catalog-tools { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:16px 0; font-size:13px; }
+.catalog-tools .search { flex:1 1 180px; min-width:0; }
+.catalog-tools select { width:auto; border:1px solid var(--line); border-radius:8px; padding:8px; color:inherit; background:white; }
+.plugin-card-top label { font-size:12px; color:var(--muted); }
+.template-appearance summary { padding:12px 0; font-weight:700; cursor:pointer; }
+</style>

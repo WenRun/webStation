@@ -7,7 +7,7 @@ import wenrun.webStation.http.RequestFailure;
 @Service
 public class PublicSiteService {
     // 有新的必需迁移时同步更新版本，避免未建表就被标记为就绪。
-    private static final String REQUIRED_SCHEMA = "18";
+    private static final String REQUIRED_SCHEMA = "19";
     private final SiteMapper site;
 
     public PublicSiteService(SiteMapper site) {

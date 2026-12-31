@@ -208,10 +208,10 @@
 
 /* ---------- 布局配置：组件库、画布、属性抽屉 ---------- */
 /* 卡片属性是侧拉抽屉，不再是常驻第三栏；画布占满其余空间。横向裁剪让关闭态抽屉平移出可视区时不再撑宽文档。 */
-.builder { display: grid; gap: 11px; grid-template-columns: 178px minmax(0, 1fr); align-items: start; position: relative; overflow-x: clip; }
+.builder { display: grid; gap: 11px; grid-template-columns: 258px minmax(0, 1fr); align-items: start; position: relative; overflow-x: clip; }
 /* 左列自成一格：站点配置入口与组件库顺序堆叠，行高互不牵连。 */
 .side-col { display: grid; gap: 11px; align-items: start; align-content: start; min-width: 0; }
-.library-items { padding: 8px; display: grid; gap: 6px; }
+.library-items { padding: 8px; display: grid; gap: 6px; grid-template-columns: minmax(0,1fr); max-height: clamp(300px, 100svh - 348px, 790px); overflow-y: auto; }
 .lib-heading { margin: 4px 2px 0; color: var(--muted); font-size: 11px; font-weight: 730; }
 .lib-row { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 5px 6px; border-radius: 8px; border: 1px solid #e5ece6; }
 .lib-text { display: block; flex: 1; min-width: 0; line-height: 1.2; }
@@ -343,16 +343,16 @@
 @media (max-width: 1250px) {
   .admin-screen { grid-template-columns: 158px minmax(0, 1fr); }
   .admin-content { padding-inline: 15px; }
-  .builder { grid-template-columns: 147px minmax(0, 1fr); gap: 8px; }
+  .builder { grid-template-columns: 226px minmax(0, 1fr); gap: 8px; }
 }
 @media (max-width: 1160px) {
-  .builder { grid-template-columns: 147px minmax(0, 1fr); }
+  .builder { grid-template-columns: 226px minmax(0, 1fr); }
 }
 @media (max-width: 1000px) {
   .admin-screen { grid-template-columns: 132px minmax(0, 1fr); }
   .admin-sidebar .brand { margin-inline: 1px; font-size: 17px; }
   .work-badge .avatar { display: none; }
-  .builder { grid-template-columns: 145px minmax(0, 1fr); }
+  .builder { grid-template-columns: 211px minmax(0, 1fr); }
 }
 @media (max-width: 720px) {
   .admin-screen { display: block; }
@@ -368,7 +368,7 @@
   .board-scroll { max-height: 440px; max-height: min(58svh, 440px); }
   .lib-row .editor-handle, .lib-row .lib-add { width: 34px; height: 34px; }
   .lib-row .editor-handle .ico { width: 16px; height: 16px; }
-  .library-items { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .library-items { grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: 35svh; }
   .library-items > :is(.lib-heading, .search, .small-note, .text-button) { grid-column: 1 / -1; }
   .preview-tools { left: 8px; right: 8px; bottom: 8px; }
 }

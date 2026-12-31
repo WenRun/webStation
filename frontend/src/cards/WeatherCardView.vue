@@ -8,8 +8,8 @@ import WeatherIcon from './WeatherIcon.vue'
 import './weather.css'
 import '../styles/tile.css'
 
-const props = defineProps<{ title: string; variant: string; config?: Record<string, unknown>; cardId?: string; navigation?: CardNavigation }>()
-const data = ref<WeatherData | null>(null)
+const props = defineProps<{ title: string; variant: string; config?: Record<string, unknown>; cardId?: string; navigation?: CardNavigation; sample?: WeatherData }>()
+const data = ref<WeatherData | null>(props.sample ?? null)
 const preview = inject(weatherPreviewKey, false)
 let generation = 0
 let timer: ReturnType<typeof setInterval> | undefined
@@ -17,7 +17,7 @@ let delay: ReturnType<typeof setTimeout> | undefined
 let request: AbortController | undefined
 watch(() => preview ? [props.config?.city, props.config?.unit, props.config?.latitude, props.config?.longitude, props.variant] : [],
   ([city, unit, latitude, longitude, style]) => {
-    if (!preview) return
+    if (!preview || props.sample) return
     generation++
     const current = generation
     request?.abort()
@@ -43,7 +43,7 @@ watch(() => preview ? [props.config?.city, props.config?.unit, props.config?.lat
     }, 350)
   }, { immediate: true })
 watch(() => [props.cardId, props.navigation?.personal, props.variant] as const, ([id, personal, style]) => {
-  if (preview) return
+  if (preview || props.sample) return
   generation++
   data.value = null
   if (timer) clearInterval(timer)
@@ -136,9 +136,9 @@ const headingIcon: Record<string, string> = { hourly: 'clock', weekly: 'calendar
       <div><a href="https://developer.qweather.com/attribution.html" target="_blank" rel="noopener noreferrer">和风天气归因</a>
         <p v-for="item in data.attributions?.filter(a => !a.startsWith('https://'))" :key="item">{{ item }}</p></div>
     </details>
-    <a v-if="data && data.source !== 'qweather' && variant === 'alert' && data.alerts !== null" class="wx-attribution wx-nws"
+    <a v-if="!sample && data && data.source !== 'qweather' && variant === 'alert' && data.alerts !== null" class="wx-attribution wx-nws"
       href="https://www.weather.gov/" target="_blank" rel="noopener noreferrer">NWS</a>
-    <a v-if="data" class="wx-attribution" :href="data.source === 'qweather' ? 'https://www.qweather.com/' : 'https://open-meteo.com/'" target="_blank" rel="noopener noreferrer"
+    <a v-if="!sample && data" class="wx-attribution" :href="data.source === 'qweather' ? 'https://www.qweather.com/' : 'https://open-meteo.com/'" target="_blank" rel="noopener noreferrer"
        :aria-label="data.source === 'qweather' ? '天气数据来源 和风天气' : '天气数据来源 Open-Meteo'">{{ data.source === 'qweather' ? '和风天气' : 'Open-Meteo' }}</a>
   </article>
 </template>

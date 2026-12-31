@@ -19,7 +19,6 @@ import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import wenrun.webStation.account.SessionIdentity;
-import wenrun.webStation.card.CardDefinition;
 import wenrun.webStation.card.PluginCatalogService;
 import wenrun.webStation.card.CardService;
 
@@ -40,9 +39,9 @@ class CardController {
         this.json = json;
     }
 
-    /** 登录后只返回已上架模板与生效默认值，现有卡片的代码定义由本人数据快照提供。 */
+    /** 登录后按分类顺序只返回已上架的独立卡片模板与生效默认值，现有卡片的代码定义由本人数据快照提供。 */
     @GetMapping("/plugins")
-    List<CardDefinition> plugins() {
+    List<PluginCatalogService.Template> plugins() {
         return plugins.listed();
     }
 
