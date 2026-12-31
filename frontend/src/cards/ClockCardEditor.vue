@@ -53,6 +53,16 @@ function save() {
         :disabled="disabled" :readonly="stale" aria-describedby="card-title-hint" />
       <small id="card-title-hint">最多 {{ CARD_TITLE_LIMIT }} 个字符。</small>
     </label>
+    <!-- 类型沿用组件库定义；默认选中目录值，每张卡独立保存，切换后显示对应设置。 -->
+    <fieldset class="card-styles" :disabled="disabled || stale">
+      <legend>时钟类型</legend>
+      <div class="card-style-options">
+        <label v-for="option in definition.styles" :key="option.id">
+          <input v-model="fields.style" type="radio" :value="option.id" />
+          <span class="card-swatch">{{ option.label }}</span>
+        </label>
+      </div>
+    </fieldset>
     <fieldset v-if="hasFormatSetting" class="card-styles" :disabled="disabled || stale">
       <legend>时间格式</legend>
       <div class="card-style-options">

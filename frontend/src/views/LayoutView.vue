@@ -335,13 +335,13 @@ function applyDetails(details: CardDraft) {
   notify('资料已应用到草稿，尚未保存到首页。')
 }
 
-// 属性表单只更新名称与组件内容，布局与平台字段不随表单改变。
+// 配置可修改卡片类型对应的 style；坐标、尺寸和平台字段保持不变。
 function applyCardDetails(details: CardDraft) {
-  updateSelected({ title: details.title, config: details.config })
+  updateSelected({ title: details.title, style: details.style, config: details.config })
 }
 
 // 两个页签分别合并到最新草稿，应用配置时保留该实例刚刚调整的样式。
-function updateSelected(patch: Pick<CardDraft, 'title' | 'config'> | { appearance: CardAppearance }) {
+function updateSelected(patch: CardDraft | { appearance: CardAppearance }) {
   const current = draft.value, id = selectedId.value
   if (!current || locked.value || !selectedPosition.value) return false
   draft.value = { ...current, cards: current.cards.map(card => card.id === id ? { ...card, ...patch } : card) }
